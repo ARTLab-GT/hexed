@@ -374,7 +374,6 @@ void Solver::write_state(std::string file_name) {
 }
 
 void Solver::calc_jacobian() {
-  acc_mesh->valid().assert_valid();
   _preti_masks = acc_mesh->preti_masks(basis, _namespace->get<int>("preti"));
   // compute element jacobians
   auto& elements = acc_mesh->elements();
@@ -499,7 +498,6 @@ void Solver::update_wall_dist(Int n_iter) {
 }
 
 void Solver::initialize(std::string(expr)) {
-  acc_mesh->assert_valid();
   std::vector<std::string> state_vars;
   for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) state_vars.push_back("momentum" + std::to_string(i_dim));
   state_vars.push_back("density");

@@ -25,24 +25,20 @@ TEST_CASE("Tree meshing", "[.slow]") {
     REQUIRE_THROWS(mesh.add_tree(bcs));
   }
   REQUIRE(mesh.elements().size() == 1);
-  mesh.valid().assert_valid();
   SECTION("refinement") {
     mesh.update();
     REQUIRE(mesh.elements().size() == 8);
-    mesh.valid().assert_valid();
     mesh.update([](hexed::Element& elem){
       auto np = elem.nominal_position();
       return np[0] == 0 && np[1] == 0 && np[2] == 0;
     });
     REQUIRE(mesh.elements().size() == 15);
-    mesh.valid().assert_valid();
     // refining this element should refine 3 face neighbors and 3 edge neighbors
     mesh.update([](hexed::Element& elem){
       auto np = elem.nominal_position();
       return elem.refinement_level() == 2 && np[0] == 1 && np[1] == 1 && np[2] == 1;
     });
     REQUIRE(mesh.elements().size() == 64);
-    mesh.valid().assert_valid();
     mesh.update([](hexed::Element& elem){
       auto np = elem.nominal_position();
       return elem.refinement_level() == 1 && np[0] == 1 && np[1] == 1 && np[2] == 1;
@@ -51,37 +47,26 @@ TEST_CASE("Tree meshing", "[.slow]") {
       auto np = elem.nominal_position();
       return elem.refinement_level() == 2 && np[0] == 2 && np[1] == 2 && np[2] == 2;
     });
-    mesh.valid().assert_valid();
     REQUIRE(mesh.elements().size() == 78);
   }
   SECTION("unrefinement") {
     for (int i = 0; i < 3; ++i) mesh.update();
     REQUIRE(mesh.elements().size() == 512);
-    mesh.valid().assert_valid();
     auto predicate = [](hexed::Element& elem) {
       auto np = elem.nominal_position();
       int thresh = hexed::math::pow(2, elem.refinement_level())/2;
       return    (np[0] <  thresh && np[1] <  thresh && np[2] <  thresh)
              || (np[0] >= thresh && np[1] >= thresh && np[2] >= thresh);
     };
-    mesh.set_unref_locks(hexed::criteria::always);
-    // this should do nothing because we just locked unrefinement for all the elements
-    mesh.update(hexed::criteria::never, predicate);
-    REQUIRE(mesh.elements().size() == 512);
-    mesh.set_unref_locks(); // no longer locked
-    // now unrefinement should work
     mesh.update(hexed::criteria::never, predicate);
     REQUIRE(mesh.elements().size() == 6*64 + 2*8);
-    mesh.valid().assert_valid();
     // this should do nothing because of ref level smoothing
     mesh.update(hexed::criteria::never, predicate);
     REQUIRE(mesh.elements().size() == 6*64 + 2*8);
-    mesh.valid().assert_valid();
     // simultaneous refinement and unrefinement
     mesh.update([](hexed::Element& elem){return elem.refinement_level() == 2;},
                 [](hexed::Element& elem){return elem.refinement_level() == 3;});
     REQUIRE(mesh.elements().size() == 6*8 + 2*64);
-    mesh.valid().assert_valid();
     SECTION("neighbors with different ref levels") {
       hexed::Accessible_mesh mesh1({1, 5, 3, hexed::config::max_row_size}, .7, hexed::laminar);
       mesh1.add_boundary_condition(std::make_shared<hexed::Copy>());
@@ -92,10 +77,8 @@ TEST_CASE("Tree meshing", "[.slow]") {
       mesh1.update();
       mesh1.update([](hexed::Element& elem){return elem.nominal_position()[0] < 2;});
       REQUIRE(mesh1.elements().size() == 4*8 + 4*64);
-      mesh1.valid().assert_valid();
       mesh1.update(hexed::criteria::never, hexed::criteria::always);
       REQUIRE(mesh1.elements().size() == 4*1 + 4*8);
-      mesh1.valid().assert_valid();
     }
   }
   SECTION("no diagonally-connected elements") {
@@ -203,7 +186,6 @@ TEST_CASE("mesh I/O") {
     REQUIRE(sum_vertices(0) == Catch::Approx(correct_sum_vertices(0)));
     REQUIRE(sum_vertices(1) == Catch::Approx(correct_sum_vertices(1)));
     REQUIRE(area == Catch::Approx(.8*.8 - hexed::constants::pi*.1*.1/4).margin(1e-5));
-    mesh.valid().assert_valid();
     // refine the mesh and check that it's the same as refining the original mesh
     mesh.update([](hexed::Element& elem){return elem.tree->center()(0) > .5;});
     mesh.visualize("default", "io_test_refined_reconstructed");
@@ -213,7 +195,6 @@ TEST_CASE("mesh I/O") {
       if (elems[i_elem].get_is_deformed()) ++n_def_after;
       else                                 ++n_car_after;
     }
-    mesh.valid().assert_valid();
     REQUIRE(n_car_after == correct_n_car_after);
     REQUIRE(n_def_after == correct_n_def_after);
   }

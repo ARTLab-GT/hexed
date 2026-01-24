@@ -821,7 +821,7 @@ void Accessible_mesh::_fit_surface() {
     auto& elem_list = def.elements();
     Int elems_sz = elem_list.size();
     // delete boundary connections so we can add new elements in their place
-    disconnect_boundary(2*params.n_dim);
+    erase_if(_bound_cons, [this](Boundary_connection& con){return con.boundary_condition() == 2*params.n_dim;});
     auto& all_elems = elements();
     #pragma omp parallel for
     for (int i_elem = 0; i_elem < all_elems.size(); ++i_elem) {
@@ -1552,34 +1552,14 @@ void Accessible_mesh::_connect(Element* coarse, std::vector<Element*> fine,
   _connect(elems, dir, context);
 }
 
-void Accessible_mesh::connect_cartesian(int ref_level, std::array<Int, 2> serial_n, Connection_direction direction,
-                                        std::array<bool, 2> is_deformed) {
-  std::array<Element*, 2> el_ar;
-  for (int i_side : {0, 1}) el_ar[i_side] = &element(ref_level, is_deformed[i_side], serial_n[i_side]);
-  _connect(el_ar, direction);
+void Accessible_mesh::_connect_boundary(int ref_level, bool is_deformed, Int element_serial_n, int i_dim,
+                                        int face_sign, int bc_serial_n) {
+  // create boundary condition
+  HEXED_ASSERT(bc_serial_n < int(bound_conds.size()), "demand for non-existent `Boundary_condition`");
+  Face& face = element(ref_level, is_deformed, element_serial_n).face(2*i_dim + face_sign);
+  _bound_cons.emplace_back(face, bc_serial_n, bound_conds[bc_serial_n]->n_prescribed(params.n_dim));
 }
 
-void Accessible_mesh::connect_deformed(int ref_level, std::array<Int, 2> serial_n,
-                                       Connection_direction direction) {
-  if ((direction.i_dim[0] == direction.i_dim[1]) && (direction.face_sign[0] == direction.face_sign[1])) {
-    HEXED_THROW("attempt to connect faces of same sign along same dimension which is forbidden")
-  }
-  std::array<Element*, 2> el_ar;
-  for (int i_side : {0, 1}) {
-    el_ar[i_side] = &def.elems.at(ref_level, serial_n[i_side]);
-  }
-  _connect(el_ar, direction);
-}
-
-void Accessible_mesh::connect_hanging(int coarse_ref_level, Int coarse_serial, std::vector<Int> fine_serial,
-                                      Connection_direction dir, bool coarse_deformed,
-                                      std::vector<bool> fine_deformed, std::array<bool, 2> stretch) {
-  std::vector<Element*> fine;
-  for (int i_fine = 0; i_fine < (int)fine_serial.size(); ++i_fine) {
-    fine.push_back(&element(coarse_ref_level + 1, fine_deformed[i_fine], fine_serial[i_fine]));
-  }
-  _connect(&element(coarse_ref_level, coarse_deformed, coarse_serial), fine, dir, stretch);
-}
 
 next::Sequence<Neighbor_connection&> Accessible_mesh::neighbor_connections(bool is_deformed) {
   return next::Sequence<Neighbor_connection&>::vector_view(_neighbor_cons[is_deformed]);
@@ -1593,43 +1573,6 @@ int Accessible_mesh::add_boundary_condition(std::shared_ptr<Flow_bc> flow_bc) {
   bound_conds.push_back(flow_bc);
   // no reason to delete boundary conditions, so the serial number can just be the index
   return bound_conds.size() - 1;
-}
-
-void Accessible_mesh::connect_boundary(int ref_level, bool is_deformed, Int element_serial_n, int i_dim,
-                                       int face_sign, int bc_serial_n) {
-  // create boundary condition
-  HEXED_ASSERT(bc_serial_n < int(bound_conds.size()), "demand for non-existent `Boundary_condition`");
-  Face& face = element(ref_level, is_deformed, element_serial_n).face(2*i_dim + face_sign);
-  _bound_cons.emplace_back(face, bc_serial_n, bound_conds[bc_serial_n]->n_prescribed(params.n_dim));
-}
-
-void Accessible_mesh::disconnect_boundary(int bc_sn) {
-  erase_if(_bound_cons, [bc_sn](Boundary_connection& con){return con.boundary_condition() == bc_sn;});
-}
-
-void Accessible_mesh::cleanup() {
-  purge();
-}
-
-Mesh::Connection_validity Accessible_mesh::valid() {
-  auto& elems = elements();
-  const int n_faces = 2*params.n_dim;
-  // count up the number of faces with problems
-  int n_missing = 0;
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    for (int i_face = 0; i_face < n_faces; ++i_face) {
-      if (!elems[i_elem].is_connected(i_face)) ++n_missing;
-    }
-  }
-  return {0, n_missing};
-}
-
-void Accessible_mesh::assert_valid() {
-  auto v = valid();
-  VIS_ASSERT(v.n_redundant == 0 && v.n_missing == 0, format_str(200,
-    "invalid mesh connectivity with %i redundancies and %i unconnected faces",
-    v.n_redundant, v.n_missing
-  ));
 }
 
 //! \cond helper classes and functions for Accessible_mesh::extrude
@@ -1839,10 +1782,16 @@ void Accessible_mesh::extrude(bool collapse, bool force) {
   }
   // create the planned connections
   for (auto con_plan : con_plans) {
-    connect_deformed(con_plan.ref_level, con_plan.serial_ns, con_plan.dir);
+    _connect({&def.elems.at(con_plan.ref_level, con_plan.serial_ns[0]),
+              &def.elems.at(con_plan.ref_level, con_plan.serial_ns[1])},
+             con_plan.dir);
   }
   for (auto ref_plan : ref_con_plans) {
-    connect_hanging(ref_plan.coarse_ref, ref_plan.coarse_sn, ref_plan.fine_sn, ref_plan.dir, true, std::vector<bool>(n_vert/4, true), ref_plan.stretch);
+    std::vector<Element*> fine;
+    for (int i_fine = 0; i_fine < (int)ref_plan.fine_sn.size(); ++i_fine) {
+      fine.push_back(&element(ref_plan.coarse_ref + 1, true, ref_plan.fine_sn[i_fine]));
+    }
+    _connect(&element(ref_plan.coarse_ref, true, ref_plan.coarse_sn), fine, ref_plan.dir, ref_plan.stretch);
   }
   con_plans.clear();
   {
@@ -1854,7 +1803,9 @@ void Accessible_mesh::extrude(bool collapse, bool force) {
     }
   }
   for (auto con_plan : con_plans) {
-    connect_deformed(con_plan.ref_level, con_plan.serial_ns, con_plan.dir);
+    _connect({&def.elems.at(con_plan.ref_level, con_plan.serial_ns[0]),
+              &def.elems.at(con_plan.ref_level, con_plan.serial_ns[1])},
+             con_plan.dir);
   }
   auto verts = _blocks.verts();
   _n_verts = verts.size();
@@ -1875,16 +1826,6 @@ void Accessible_mesh::connect_rest(int bc_sn) {
       }
     }
   }
-}
-
-std::vector<Mesh::elem_handle> Accessible_mesh::elem_handles() {
-  std::vector<Mesh::elem_handle> handles;
-  for (bool is_deformed : {0, 1}) {
-    for (auto ref_sn : container(is_deformed).elem_handles()) {
-      handles.push_back({ref_sn[0], is_deformed, ref_sn[1]});
-    }
-  }
-  return handles;
 }
 
 Element& Accessible_mesh::add_elem(bool is_deformed, Tree& t, int aniso_ref_level, int surface_face) {
@@ -1910,7 +1851,7 @@ void Accessible_mesh::add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bc
   int sn = elem.record;
   for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
     for (int sign = 0; sign < 2; ++sign) {
-      connect_boundary(0, 0, sn, i_dim, sign, tree_bcs[2*i_dim + sign]);
+      _connect_boundary(0, 0, sn, i_dim, sign, tree_bcs[2*i_dim + sign]);
     }
   }
   _n_verts = _blocks.verts().size();
@@ -1967,14 +1908,6 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
   connect_rest(surf_bc_sn);
   _n_verts = _blocks.verts().size();
   printers::info("  done.\n");
-}
-
-void Accessible_mesh::set_unref_locks(std::function<bool(Element&)> lock_if) {
-  auto& elems = elements();
-  #pragma omp parallel for
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    elems[i_elem].unrefinement_locked = lock_if(elems[i_elem]);
-  }
 }
 
 // forms connections for new tree elements of type `element_t` starting with the `starting_at`th one
@@ -2631,7 +2564,7 @@ void Accessible_mesh::execute_adaptation() {
   connect_new<Element>(0);
   connect_new<Deformed_element>(0);
   purge();
-  connect_rest(surface_bc_sn());
+  connect_rest(2*params.n_dim);
   {
     auto verts = _blocks.verts();
     #pragma omp parallel for
@@ -2711,7 +2644,6 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
         Lock::Set s(inside.lock);
         if (inside.record == 0) inside.record = extruded.record;
         else inside.record = std::max(inside.record, extruded.record);
-        inside.unrefinement_locked = inside.unrefinement_locked || extruded.unrefinement_locked;
       }
     }
     // delete extruded elements
@@ -2738,7 +2670,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
             bool is_def = false; // whether the putative unrefined element will be deformed
             Tree* parent;
             if (!elem.tree->is_root()) { // can't unrefine the root
-              unref = !elem.unrefinement_locked;
+              unref = true;
               parent = elem.tree->parent();
               // only unrefine if all the existing siblings agree and have the same ref level
               for (Tree* child : parent->children()) {
@@ -3174,7 +3106,7 @@ Accessible_mesh::Accessible_mesh(std::string file_name, std::vector<std::shared_
   connect_new<Element>(0);
   connect_new<Deformed_element>(0);
   purge();
-  connect_rest(surface_bc_sn());
+  connect_rest(2*params.n_dim);
 }
 
 void write_polymesh_file(std::string dir_name, std::string name, std::string cls, int n_entries,

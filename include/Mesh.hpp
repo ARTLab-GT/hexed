@@ -12,15 +12,11 @@
 
 namespace hexed {
 
-/*! \details
- * Represents a collection of interconnected elements. This class is an interface which supports
- * only manipulation of the mesh itself, not access to the elements it contains. One common theme
- * in this interface is the use of "serial numbers" to identify objects owned by the `Mesh` object.
- * These "serial numbers" are unique (among objects of a specified class), nonnegative, and permanent,
- * but otherwise arbitrary. Unlike indices, which are expected to be consecutive, the serial numbers
- * remain valid regardless of any addition or deletion of objects. They are also preferable to
- * pointers or references because they preclude (illegal) attempts to relate objects owned by different
- * meshes.
+/*! \brief High-level interface that supports modifying the mesh structure but not accessing element state data.
+ * \details A `Solver` object provides access to a `Mesh` object to allow high-level mesh operations
+ * like adaptive refinement sweeps or adding some surface geometry to be performed.
+ * Any operations that involve individual elements or their state data must be performed by the `Solver`,
+ * which has an `Accessible_mesh` object to enable these operations.
  */
 class Mesh {
   public:
@@ -28,76 +24,9 @@ class Mesh {
   //! \returns Nominal size (\f$\Delta h\f$) of elements with refinement level 0.
   virtual double root_size() = 0;
 
-  /*!
-   * Specify that two elements are connected via a Cartesian face. Note: although the interface
-   * is stipulated to be Cartesian, the elements themselves can be deformed
-   */
-  virtual void connect_cartesian(int ref_level, std::array<Int, 2> serial_n, Connection_direction dir,
-                                 std::array<bool, 2> is_deformed = {false, false}) = 0;
-  //! Specify that two elements are connected via a deformed face. Requires both elements to be deformed.
-  virtual void connect_deformed(int ref_level, std::array<Int, 2> serial_n, Connection_direction direction) = 0;
-  /*!
-   * specify that an element of refinement level `coarse_ref_level` is connected to some elements of refinement level
-   * `coarse_ref_level + 1`.
-   * Coarse element comes first in `Connection_direction`.
-   * `coarse_deformed` and `fine_deformed` specify whether the elements are Cartesian or deformed.
-   * If any of the elements are Cartesian, the entire face is assumed to be Cartesian.
-   * In this case, all the vertices must occupy their nominal positions and the `Connection_direction` must be appropriate for a Cartesian connection.
-   * If these requirements are not satisfied, the invocation is incorrect.
-   * The number of fine elements can be any power of 2 (with a maximum of 2^(`n_dim - 1`)).
-   * In order to match the faces when less than the maximum number of elements is used,
-   * `stretch` specifies along which dimensions the fine elements are to be stretched to match the coarse.
-   * Only the first `n_dim - 1` elements of `stretch` are meaningful.
-   * The rest are ignored.
-   */
-  virtual void connect_hanging(int coarse_ref_level, Int coarse_serial, std::vector<Int> fine_serial, Connection_direction,
-                               bool coarse_deformed = false, std::vector<bool> fine_deformed = {false, false, false, false},
-                               std::array<bool, 2> stretch = {false, false}) = 0;
-  /*! \brief Acquires owenership of `*flow_bc` and adds it as a boundary condition.
-   * Returns a serial number which uniquely identifies the new boundary condition among this `Mesh`'s boundary conditions.
-   * It is recommended to use this with `new`, like the constructor for `std::unique_ptr`.
-   */
-  virtual int add_boundary_condition(std::shared_ptr<Flow_bc> flow_bc) = 0;
-  /*!
-   * Connect a face of an element to a boundary condition. This BC will now be applied to that face. `i_dim` and `face_sign`
-   * are used to identify which face of the element is participating in the boundary condition.
-   */
-  virtual void connect_boundary(int ref_level, bool is_deformed, Int element_serial_n, int i_dim, int face_sign, int bc_serial_n) = 0;
-  //! delete all boundary connections involving a certain boundary condition
-  virtual void disconnect_boundary(int bc_sn) = 0;
-  //! connects all yet-unconnected faces to a boundary condition specified by serial number
-  virtual void connect_rest(int bc_sn) = 0;
-  /*!
-   * Extrudes a layer of elements from unconnected faces:
-   * 1. Extrudes one deformed element from every unconnected face of every deformed element.
-   * 2. Connects the new elements to the faces they were generated from.
-   * 3. Connects the new elements to each other to maintain the connectivity of the faces they were generated from.
-   * 4. If the parent elements have any boundary connections,
-   *    those are also applied to the corresponding faces of the extruded elements.
-   * When this is complete, the number of unconnected faces (of deformed elements) remains unchanged,
-   * but the unconnected faces now belong to new, extruded elements which can be snapped to surface geometry
-   * in a well-conditioned fashion.
-   * If `collapse == true` then the new elements will be collapsed in the extrusion direction,
-   * such that they have zero volume and exist purely on the extruded face.
-   * If `force == false` (default) then in a tree mesh, only tree elements will be extruded from
-   * (which is necessary because some of the extruded elements from the previous refinement sweep may have non-surface-facing
-   * exposed faces).
-   * If `force == true` then all exposed faces will be extruded from.
-   */
-  virtual void extrude(bool collapse = false, bool force = false) = 0;
-  //! \brief Does some work that has to happen after you manually add elements and/or connections.
-  virtual void cleanup() = 0;
-  //! \}
-
-  //! \name Automated tree meshing
-  //! \{
   /*! \brief Initializes meshing with bin/quad/[octree](https://en.wikipedia.org/wiki/Octree) topology.
    * \details Creates a tree initialized with one element with ref level 0.
-   * Technically, free-form elements can also be created in the same mesh,
-   * but they will not be connected to the tree.
    * Only one tree can be created.
-   * Connections and boundary conditions are set automatically for tree elements,
-   * so tree meshes should always automatically be valid unless you explicitly invalidate it with `Mesh::disconnect_boundary`.
    * \param extremal_bcs Boundary conditions to apply to elements
    *   with exposed faces at the extremal boundaries of the tree.
    *   Takes ownership of objects that the vector entries point to.
@@ -123,8 +52,6 @@ class Mesh {
    */
   virtual void set_surface(std::shared_ptr<Surface_geom> geometry, std::shared_ptr<Flow_bc> surface_bc,
                            Eigen::VectorXd flood_fill_start = Eigen::VectorXd::Zero(3)) = 0;
-  //!< sets the `Element::unrefinement_locked` member of all elements
-  virtual void set_unref_locks(std::function<bool(Element&)> lock_if = criteria::never) = 0;
   /*! \brief Updates tree mesh based on user-supplied (un)refinement criteria.
    * \details Evaluates `refine_criterion` and `unrefine_criterion` on every element in the tree (if a tree exists).
    * Whenever `refine_criterion` is `true` and `unrefine_criterion` is `false`, that element is refined.
@@ -151,38 +78,11 @@ class Mesh {
                                             std::function<bool(Element&, int)> unrefine_criterion,
                                             bool set_floor) = 0;
   virtual void execute_adaptation() = 0;
-  virtual int surface_bc_sn() = 0; //!< what is the serial number of the geometry surface BC?
   //! \}
 
   //! \name observers
   //!\{
   virtual int n_elements() = 0; //!< \brief number of elements currently in the mesh
-  //! An object to provide information about whether the mesh connectivity is valid and if not, why.
-  class Connection_validity {
-    public:
-    const int n_redundant; //!< number of redundant connections, counting each participating face as one
-    const int n_missing; //!< number of missing connections
-    //! returns true if connectivity is valid
-    inline operator bool() {return (n_redundant == 0) && (n_missing == 0);}
-    //! if connectivity is invalid, throw an exception with a helpful message
-    inline void assert_valid() {
-      if (!*this) {
-        auto message = "Invalid mesh with " + std::to_string(n_redundant) + " redundant connections and "
-                       + std::to_string(n_missing) + " missing connections.";
-        throw std::runtime_error(message);
-      }
-    }
-  };
-  /*! \brief Returns a `Connection_validity` object describing whether the mesh connectivity is valid.
-   * \details Suggested uses:
-   * - `if (mesh.valid()) {\\...do something that requires a valid mesh}`
-   * - `mesh.valid().assert_valid();`
-   */
-  virtual Connection_validity valid() = 0;
-  //! minimum information required to identify an element
-  struct elem_handle {int ref_level; bool is_deformed; int serial_n;};
-  //! get handles for all elements currently in the mesh, in no particular order (mostly for testing/debugging)
-  virtual std::vector<elem_handle> elem_handles() = 0;
   //! \brief Obtain performance data.
   virtual const Stopwatch_tree& stopwatch_tree() const = 0;
   //!\}

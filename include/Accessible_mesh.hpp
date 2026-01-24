@@ -84,6 +84,8 @@ class Accessible_mesh : public Mesh {
   void _connect(std::array<Element*, 2>, Connection_direction, std::string context = "");
   void _connect(Element*, std::vector<Element*>, Connection_direction,
                 std::array<bool, 2> = {false, false}, std::string context = "");
+  void _connect_boundary(int ref_level, bool is_deformed, Int element_serial_n, int i_dim, int face_sign,
+                         int bc_serial_n);
 
   void _offset_vertices(double, bool strategy);
   Mat<3> _get_snapping_target(next::Vertex&, Mat<3>);
@@ -125,33 +127,21 @@ class Accessible_mesh : public Mesh {
   //! access all elements, both Cartesian and deformed
   Sequence<Element&>& elements() {return elems;}
   Sequence<Kernel_element&>& kernel_elements() {return kernel_elems;}
-  void connect_cartesian(int ref_level, std::array<Int, 2> serial_n, Connection_direction dir,
-                         std::array<bool, 2> is_deformed = {false, false}) override;
-  void connect_deformed(int ref_level, std::array<Int, 2> serial_n, Connection_direction direction) override;
-  void connect_hanging(int coarse_ref_level, Int coarse_serial, std::vector<Int> fine_serial, Connection_direction,
-                       bool coarse_deformed = false, std::vector<bool> fine_deformed = {false, false, false, false},
-                       std::array<bool, 2> stretch = {false, false}) override;
   next::Sequence<Neighbor_connection&> neighbor_connections(bool is_deformed);
   next::Sequence<std::vector<Face_refinement>&> face_refinements();
-  int add_boundary_condition(std::shared_ptr<Flow_bc>) override;
-  void connect_boundary(int ref_level, bool is_deformed, Int element_serial_n, int i_dim, int face_sign,
-                        int bc_serial_n) override;
-  void disconnect_boundary(int bc_sn) override;
-  void cleanup() override;
+  int add_boundary_condition(std::shared_ptr<Flow_bc>);
   next::Sequence<next::Vertex&> shape_vertices() {return _blocks.verts();}
   next::Sequence<next::Vertex&> shape_boundary_vertices() {return _blocks.boundary_verts();}
 
   void add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, Mat<> origin = Mat<>::Zero(3)) override;
   void set_surface(std::shared_ptr<Surface_geom> geometry, std::shared_ptr<Flow_bc> surface_bc,
                    Eigen::VectorXd flood_fill_start = Eigen::VectorXd::Zero(3)) override;
-  void set_unref_locks(std::function<bool(Element&)> lock_if = criteria::never) override;
   bool update(std::function<bool(Element&)> refine_criterion = criteria::always,
               std::function<bool(Element&)> unrefine_criterion = criteria::never) override;
   Adaptation_result plan_adaptation(std::function<bool(Element&, int)> refine_criterion,
                                     std::function<bool(Element&, int)> unrefine_criterion,
                                     bool set_floor) override;
   void execute_adaptation() override;
-  inline int surface_bc_sn() override {return surf_bc_sn;}
   inline Surface_geom& surface_geometry() {return *surf_geom;}
 
   /*! \brief Creates a mask that allows kernel operations to be performed on a subset of the elements.
@@ -202,14 +192,10 @@ class Accessible_mesh : public Mesh {
   //! \returns a view of all connections between an element and a boundary condition
   next::Sequence<Boundary_connection&> boundary_connections();
   inline int n_elements() override {return elements().size();}
-  Connection_validity valid() override;
-  //! \brief if any invalid mesh connections are found, throws an exception with a diagnostic visualization
-  void assert_valid();
   //! convenience typedef for the Vector_view used to access Vertex objects
   //! \note test for this is in `test_Solver.cpp` so that the result can be visualized
-  void extrude(bool collapse = false, bool force = false) override;
-  void connect_rest(int bc_sn) override;
-  std::vector<elem_handle> elem_handles() override;
+  void extrude(bool collapse = false, bool force = false);
+  void connect_rest(int bc_sn);
   void write(std::string file_name) override;
   void export_polymesh(std::string dir_name) override;
   void visualize_deformed(std::string format, std::string file_name, double time = 0);

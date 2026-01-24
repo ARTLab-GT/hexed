@@ -193,7 +193,7 @@ void Case::_visualize(std::string suffix) {
         if (!edges || (_vari("vis_edges") && _vari("n_dim") + (v == "field") > 2)) {
           std::string file_name = wd + name + suffix;
           if (v == "surface") {
-            _solver().visualize_surface(format, file_name, _solver().mesh().surface_bc_sn(), vis_expr, n_sample, edges);
+            _solver().visualize_surface(format, file_name, 2*_vari("n_dim"), vis_expr, n_sample, edges);
           } else if (v == "field") {
             _solver().visualize_field(format, file_name, vis_expr, n_sample, edges);
             if (_vari("vis_lts_constraints")) {
@@ -896,7 +896,7 @@ Case::Case(std::string input_script)
   }));
 
   _inter.variables->create<std::string>("bounds_surface", new Namespace::Heisenberg<std::string>([this]() {
-    _solver().bounds_surface(_vars("bounds_surface_vars"), _solver().mesh().surface_bc_sn(), _vari("vis_n_sample"));
+    _solver().bounds_surface(_vars("bounds_surface_vars"), 2*_vari("n_dim"), _vari("vis_n_sample"));
     return "";
   }));
   _inter.variables->create<std::string>("integrate_field", new Namespace::Heisenberg<std::string>([this]() {
@@ -904,7 +904,7 @@ Case::Case(std::string input_script)
     return "";
   }));
   _inter.variables->create<std::string>("integrate_surface", new Namespace::Heisenberg<std::string>([this]() {
-    _solver().integrate_surface(_vars("integrand_surface"), _solver().mesh().surface_bc_sn());
+    _solver().integrate_surface(_vars("integrand_surface"), 2*_vari("n_dim"));
     return "";
   }));
 
