@@ -992,7 +992,7 @@ Case::Case(std::string input_script)
    * named `integral_surface_var` where `var` is the name of the variable.
   "*/
   _inter.variables->create("integrate_surface", new Namespace::Heisenberg<std::string>([this]() {
-    _solver().integrate_surface(_vars("integrand_surface"), _solver().mesh().surface_bc_sn());
+    _solver().integrate_surface(_vars("integrand_surface"), 2*_vari("n_dim"));
     return "";
   }));
 
