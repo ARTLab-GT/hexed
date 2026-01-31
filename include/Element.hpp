@@ -56,7 +56,6 @@ class Element : public Kernel_element, public Mortal {
   double uncertainty = 0; //!< \brief refinement algorithms should set this value to some uncertainty metric
   static constexpr bool is_deformed = false; //!< \brief is this `Element` subclass deformed?
   Reciprocal_ptr<Element, Tree> tree; //!< \brief `Tree` this element was created from
-  bool unrefinement_locked = false; //!< \brief if this is set to `true`, `Mesh_interface::update()` won't unrefine it
   //! \brief if `true`, this element has a face on the surface which was not properly snapped
   bool snapping_problem = false;
   //! \brief once any faces of this element have been snapped to the surface, set this to `false`
