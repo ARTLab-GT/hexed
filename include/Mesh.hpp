@@ -78,7 +78,6 @@ class Mesh {
                                             std::function<bool(Element&, int)> unrefine_criterion,
                                             bool set_floor) = 0;
   virtual void execute_adaptation() = 0;
-  //! \}
 
   //! \name observers
   //!\{

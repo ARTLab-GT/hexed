@@ -9,27 +9,8 @@ namespace hexed {
  * \note Jacobian matrix is nontrivial.
  */
 class Deformed_element : public Element {
-  int n_qpoint;
-  // jacobian data (first `n_dim*n_dim*n_qpoints` are `reference_level_normals`
-  // and rest is `jacobian_determinant`)
-  Eigen::VectorXd jac_dat;
-
   public:
-  bool degenerate = 0;
-  static constexpr bool is_deformed = true;
-
   Deformed_element(Storage_params, Tree&, int aniso_ref_level = 0);
-  virtual inline bool get_is_deformed() {return is_deformed;} //!< \brief for determining whether a pointer is deformed
-  //! \brief sets the Jacobian based on the current vertex and face node locations
-  virtual void set_jacobian(const Basis& basis);
-
-  double* reference_level_normals() override;
-  double* jacobian_determinant() override;
-
-  double jacobian(int i_dim, int j_dim, int i_qpoint) const override;
-  double jacobian_determinant(int i_qpoint) const override;
-
-  bool deformed() const override;
 };
 
 }
