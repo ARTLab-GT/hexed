@@ -561,8 +561,7 @@ void Accessible_mesh::_fit_surface() {
           rl[i_dim] += 1;
           Array<Int> np = elem.nominal_position().copy();
           np[i_dim] = 2*np[i_dim] + !i_sign;
-          Int inside_sn = _add_element(rl, true, np, 1, next::Mesh_blocks::no_face, *elem.tree->graft(rl, np));
-          Element& inside = def.elems.at(elem.refinement_level(), inside_sn);
+          Element& inside = _add_element(rl, true, np, 1, next::Mesh_blocks::no_face, *elem.tree->graft(rl, np));
           set_vertices(inside);
           inside.active_shape().is_new = false;
           inside.active_shape().for_matching = true;
@@ -570,8 +569,7 @@ void Accessible_mesh::_fit_surface() {
           elem.face_record[2*i_dim + !i_sign] = inside_ind;
           new_elems.push_back(&inside);
           np[i_dim] += math::sign(i_sign);
-          Int surface_sn = _add_element(rl, true, np, 1, bf, *inside.tree->graft(rl, np));
-          Element& surface = def.elems.at(elem.refinement_level(), surface_sn);
+          Element& surface = _add_element(rl, true, np, 1, bf, *inside.tree->graft(rl, np));
           Int surface_ind = new_elems.size();
           new_elems.push_back(&surface);
           set_vertices(surface);
@@ -599,8 +597,7 @@ void Accessible_mesh::_fit_surface() {
               if (m != -1) {
                 Array<Int> np_match = elem.nominal_position().copy();
                 Tree* t = inside.tree->graft(elem.tree->anisotropic_refinement_level(), np_match);
-                Int sn = _add_element(t->anisotropic_refinement_level(), true, np_match, 1, bf, *t);
-                Element& match_elem = def.elems.at(elem.refinement_level(), sn);
+                Element& match_elem = _add_element(t->anisotropic_refinement_level(), true, np_match, 1, bf, *t);
                 set_vertices(match_elem);
                 match_elem.active_shape().is_new = true;
                 match_elem.active_shape().for_matching = true;
@@ -845,8 +842,7 @@ void Accessible_mesh::_fit_surface() {
           np[i_face/2] /= 2;
         }
         Tree* t = elem.tree->graft(elem.tree->anisotropic_refinement_level(), np);
-        Int sn = _add_element(t->anisotropic_refinement_level(), true, np, 1, i_face, *t);
-        Element& new_elem = def.elems.at(elem.refinement_level(), sn);
+        Element& new_elem = _add_element(t->anisotropic_refinement_level(), true, np, 1, i_face, *t);
         for (int j_face = 0; j_face < 2*params.n_dim; ++j_face) new_elem.face_record[j_face] = -1;
         new_elem.active_shape().extruded_direction = i_face;
         new_elem.active_shape().for_matching = elem.active_shape().for_matching;
@@ -1403,14 +1399,14 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, double root_size_arg
   _stopwatch.work_units_completed = 1;
 }
 
-int Accessible_mesh::_add_element(int ref_level, bool is_deformed, Array<Int> position,
-                                  int aniso_ref_level, int surface_face, Tree& t) {
+Element& Accessible_mesh::_add_element(int ref_level, bool is_deformed, Array<Int> position,
+                                       int aniso_ref_level, int surface_face, Tree& t) {
   return _add_element(Array<int>::make_uniform({params.n_dim}, ref_level), is_deformed, position, aniso_ref_level,
                       surface_face, t);
 }
 
-int Accessible_mesh::_add_element(Array<int> ref_level, bool is_deformed, Array<Int> position,
-                                  int aniso_ref_level, int surface_face, Tree& t) {
+Element& Accessible_mesh::_add_element(Array<int> ref_level, bool is_deformed, Array<Int> position,
+                                       int aniso_ref_level, int surface_face, Tree& t) {
   HEXED_ASSERT(tree, "All meshes need a tree now.")
   HEXED_ASSERT((Int)position.size() == params.n_dim, "`position` has wrong size")
   HEXED_ASSERT(ref_level.equal(t.anisotropic_refinement_level()), "Refinement levels do not match.")
@@ -1418,7 +1414,7 @@ int Accessible_mesh::_add_element(Array<int> ref_level, bool is_deformed, Array<
   Element& elem = element(ref_level.extreme(0), is_deformed, sn);
   elem.create_shape(_blocks, surface_face);
   if (is_deformed) elem.create_fake(_blocks);
-  return sn;
+  return elem;
 }
 
 Element& Accessible_mesh::element(int ref_level, bool is_deformed, int serial_n) {
@@ -1658,10 +1654,9 @@ void Accessible_mesh::extrude(bool collapse, bool force) {
     nom_pos[face.i_dim] += 2*face.face_sign - 1;
     const int ref_level = face.elem.refinement_level();
     Tree* t = face.elem.tree->graft(face.elem.tree->anisotropic_refinement_level(), nom_pos);
-    int sn = _add_element(ref_level, true, nom_pos, face.elem.aniso_ref_level() + 1, 2*face.i_dim + face.face_sign,
-                          *t);
+    auto& elem = _add_element(ref_level, true, nom_pos, face.elem.aniso_ref_level() + 1, 2*face.i_dim + face.face_sign,
+                              *t);
     Connection_direction dir {{face.i_dim, face.i_dim}, {!face.face_sign, bool(face.face_sign)}};
-    auto& elem = def.elems.at(ref_level, sn);
     elem.record = new_elems.size();
     new_elems.push_back(&elem);
     elem.needs_snapping = !force;
@@ -1832,11 +1827,7 @@ void Accessible_mesh::connect_rest(int bc_sn) {
 }
 
 Element& Accessible_mesh::add_elem(bool is_deformed, Tree& t, int aniso_ref_level, int surface_face) {
-  int sn = _add_element(t.anisotropic_refinement_level(), is_deformed, t.coordinates(), aniso_ref_level,
-                        surface_face, t);
-  auto& elem = element(t.refinement_level(), is_deformed, sn);
-  elem.record = sn; // put the serial number in the record so it can be used for connections
-  return elem;
+  return _add_element(t.anisotropic_refinement_level(), is_deformed, t.coordinates(), aniso_ref_level, surface_face, t);
 }
 
 void Accessible_mesh::_add_tree_bcs(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs) {
