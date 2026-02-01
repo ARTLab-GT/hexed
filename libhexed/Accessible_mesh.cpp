@@ -1585,13 +1585,13 @@ struct Empty_face {
 };
 struct Connection_plan {
   int ref_level;
-  std::array<Int, 2> serial_ns;
+  std::array<Int, 2> elem_indices;
   Connection_direction dir;
 };
 struct Refined_connection_plan {
   int coarse_ref;
-  Int coarse_sn;
-  std::vector<Int> fine_sn;
+  Int coarse_index;
+  std::vector<Int> fine_indices;
   Connection_direction dir;
   std::array<bool, 2> stretch;
 };
@@ -1652,6 +1652,7 @@ void Accessible_mesh::extrude(bool collapse, bool force) {
   }
   // create extruded elements
   const int n_record = 4;
+  std::vector<Element*> new_elems;
   for (auto face : empty_faces) {
     auto nom_pos = face.elem.nominal_position();
     nom_pos[face.i_dim] += 2*face.face_sign - 1;
@@ -1661,7 +1662,8 @@ void Accessible_mesh::extrude(bool collapse, bool force) {
                           *t);
     Connection_direction dir {{face.i_dim, face.i_dim}, {!face.face_sign, bool(face.face_sign)}};
     auto& elem = def.elems.at(ref_level, sn);
-    elem.record = sn;
+    elem.record = new_elems.size();
+    new_elems.push_back(&elem);
     elem.needs_snapping = !force;
     elem.fake_shape()->extruded_direction = 2*face.i_dim + face.face_sign;
     std::array<Element*, 2> el_arr {&elem, &face.elem};
@@ -1725,8 +1727,8 @@ void Accessible_mesh::extrude(bool collapse, bool force) {
 
   #define CONNECT_SAME_CONFORMING \
     if (vert.record[j_record] == ref_level) { \
-      std::array<Int, 2> sn {vert.record[i_record + 1], vert.record[j_record + 1]}; \
-      con_plans.push_back({ref_level, sn, dir}); /* add prospective connection */ \
+      std::array<Int, 2> inds {vert.record[i_record + 1], vert.record[j_record + 1]}; \
+      con_plans.push_back({ref_level, inds, dir}); /* add prospective connection */ \
       /* erase unconnected face record to prevent duplicate connections */ \
       vert.record.erase(vert.record.begin() + j_record, vert.record.begin() + j_record + n_record); \
       vert.record.erase(vert.record.begin() + i_record, vert.record.begin() + i_record + n_record); \
@@ -1741,17 +1743,17 @@ void Accessible_mesh::extrude(bool collapse, bool force) {
       } \
       int which_fine = vert.record[j_record] > vert.record[i_record]; \
       int rec [] {i_record, j_record}; \
-      /* ref_level, sn, i_face, extrude_dim */ \
-      std::vector<Int> sn(n_vert/4); \
+      /* ref_level, inds, i_face, extrude_dim */ \
+      std::vector<Int> inds(n_vert/4); \
       Int* vert_rec = vert.record.data() + rec[which_fine]; \
-      sn[0] = vert_rec[1]; \
+      inds[0] = vert_rec[1]; \
       int stretch_dim = 0; \
       int face_dim = vert_rec[2]/2; \
       int face_sign = vert_rec[2]%2; \
       int extr_dim = vert_rec[3]/2; \
       int extr_sign = vert_rec[3]%2; \
       if (nd == 3) { \
-        auto& elem = def.elems.at(vert_rec[0], sn[0]); \
+        auto& elem = def.elems.at(vert_rec[0], inds[0]); \
         int free_dim = 3 - face_dim - extr_dim; \
         int iv = face_sign*math::pow(2, nd - 1 - face_dim) \
                  + (1 - extr_sign)*math::pow(2, nd - 1 - extr_dim) \
@@ -1762,14 +1764,16 @@ void Accessible_mesh::extrude(bool collapse, bool force) {
                      format_str(1000, "`fine_vert.record.size() == %li != n_record == %li` (position = [%e, %e, %e])", \
                                 fine_vert.record.size(), n_record, \
                                 fine_vert.point({})[0], fine_vert.point({})[1], fine_vert.point({})[2]).c_str()); \
-        sn[1] = fine_vert.record[1]; \
+        inds[1] = fine_vert.record[1]; \
         stretch_dim = extr_dim > free_dim; \
         fine_vert.record.erase(fine_vert.record.begin(), fine_vert.record.begin() + n_record); \
       } \
       std::array<bool, 2> stretch {false, false}; \
       stretch[stretch_dim] = true; \
       Int* coarse_rec = vert.record.data() + rec[!which_fine]; \
-      ref_con_plans.push_back({(int)coarse_rec[0], coarse_rec[1], sn, {{(int)coarse_rec[2]/2, face_dim}, {bool(coarse_rec[2]%2), bool(face_sign)}}, stretch}); \
+      ref_con_plans.push_back({(int)coarse_rec[0], coarse_rec[1], inds, \
+                               {{(int)coarse_rec[2]/2, face_dim}, \
+                                {bool(coarse_rec[2]%2), bool(face_sign)}}, stretch}); \
       /* erase unconnected face record to prevent duplicate connections */ \
       vert.record.erase(vert.record.begin() + j_record, vert.record.begin() + j_record + n_record); \
       vert.record.erase(vert.record.begin() + i_record, vert.record.begin() + i_record + n_record); \
@@ -1784,30 +1788,27 @@ void Accessible_mesh::extrude(bool collapse, bool force) {
   }
   // create the planned connections
   for (auto con_plan : con_plans) {
-    _connect({&def.elems.at(con_plan.ref_level, con_plan.serial_ns[0]),
-              &def.elems.at(con_plan.ref_level, con_plan.serial_ns[1])},
-             con_plan.dir);
+    _connect({new_elems[con_plan.elem_indices[0]], new_elems[con_plan.elem_indices[1]]}, con_plan.dir);
   }
   for (auto ref_plan : ref_con_plans) {
     std::vector<Element*> fine;
-    for (int i_fine = 0; i_fine < (int)ref_plan.fine_sn.size(); ++i_fine) {
-      fine.push_back(&element(ref_plan.coarse_ref + 1, true, ref_plan.fine_sn[i_fine]));
+    for (int i_fine = 0; i_fine < (int)ref_plan.fine_indices.size(); ++i_fine) {
+      fine.push_back(new_elems[ref_plan.fine_indices[i_fine]]);
     }
-    _connect(&element(ref_plan.coarse_ref, true, ref_plan.coarse_sn), fine, ref_plan.dir, ref_plan.stretch);
+    _connect(new_elems[ref_plan.coarse_index], fine, ref_plan.dir, ref_plan.stretch);
   }
   con_plans.clear();
   {
     auto verts = _blocks.verts(); // note: need to rebuild vertex vector because face connections above have `eat`en vertices
     VERTEX_LOOP(CONNECT_SAME_CONFORMING)
     for (int i_vert = 0; i_vert < verts.size(); ++i_vert) {
-      HEXED_ASSERT(verts[i_vert].record.empty(), format_str(100, "vertex detected with %lu unprocessed connection requests",
-                                                            verts[i_vert].record.size()/n_record).c_str());
+      HEXED_ASSERT(verts[i_vert].record.empty(), str_cat("Vertex detected with ",
+                                                         Int(verts[i_vert].record.size()/n_record),
+                                                         " unprocessed connection requests."))
     }
   }
   for (auto con_plan : con_plans) {
-    _connect({&def.elems.at(con_plan.ref_level, con_plan.serial_ns[0]),
-              &def.elems.at(con_plan.ref_level, con_plan.serial_ns[1])},
-             con_plan.dir);
+    _connect({new_elems[con_plan.elem_indices[0]], new_elems[con_plan.elem_indices[1]]}, con_plan.dir);
   }
   auto verts = _blocks.verts();
   _n_verts = verts.size();
