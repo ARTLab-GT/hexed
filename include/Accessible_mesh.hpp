@@ -80,8 +80,7 @@ class Accessible_mesh : public Mesh {
   void _connect(std::array<Element*, 2>, Connection_direction, std::string context = "");
   void _connect(Element*, std::vector<Element*>, Connection_direction,
                 std::array<bool, 2> = {false, false}, std::string context = "");
-  void _connect_boundary(int ref_level, bool is_deformed, Int element_serial_n, int i_dim, int face_sign,
-                         int bc_serial_n);
+  void _connect_boundary(Element&, int i_dim, int face_sign, int bc_serial_n);
 
   void _offset_vertices(double, bool strategy);
   Mat<3> _get_snapping_target(next::Vertex&, Mat<3>);

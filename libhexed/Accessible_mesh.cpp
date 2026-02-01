@@ -955,7 +955,7 @@ void Accessible_mesh::_fit_surface() {
       auto& elem = elem_list[i_elem];
       for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
         if (elem.active_shape().boundary_face() != i_face && !elem.is_connected(i_face)) {
-          _bound_cons.emplace_back(elem.face(i_face), i_face, bound_conds[i_face]->n_prescribed(params.n_dim));
+          _connect_boundary(elem, i_face/2, i_face%2, i_face);
         }
       }
     }
@@ -1540,11 +1540,9 @@ void Accessible_mesh::_connect(Element* coarse, std::vector<Element*> fine,
   _connect(elems, dir, context);
 }
 
-void Accessible_mesh::_connect_boundary(int ref_level, bool is_deformed, Int element_serial_n, int i_dim,
-                                        int face_sign, int bc_serial_n) {
-  // create boundary condition
+void Accessible_mesh::_connect_boundary(Element& elem, int i_dim, int face_sign, int bc_serial_n) {
   HEXED_ASSERT(bc_serial_n < int(bound_conds.size()), "demand for non-existent `Boundary_condition`");
-  Face& face = element(ref_level, is_deformed, element_serial_n).face(2*i_dim + face_sign);
+  Face& face = elem.face(2*i_dim + face_sign);
   _bound_cons.emplace_back(face, bc_serial_n, bound_conds[bc_serial_n]->n_prescribed(params.n_dim));
 }
 
@@ -1660,8 +1658,7 @@ void Accessible_mesh::extrude(bool collapse, bool force) {
         if (f.neighbor_connection()) {
           if (f.neighbor_connection()->opposite_face(f).boundary_connection()) {
             int bc_sn = f.neighbor_connection()->opposite_face(f).boundary_connection()->boundary_condition();
-            auto& bound_face = elem.face(2*j_dim + face_sign);
-            _bound_cons.emplace_back(bound_face, bc_sn, bound_conds[bc_sn]->n_prescribed(params.n_dim));
+            _connect_boundary(elem, j_dim, face_sign, bc_sn);
             connected_boundary = true;
           }
         }
@@ -1807,9 +1804,7 @@ void Accessible_mesh::connect_rest(int bc_sn) {
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
     for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
-      if (!elem.is_connected(i_face)) {
-        _bound_cons.emplace_back(elem.face(i_face), bc_sn, bound_conds[bc_sn]->n_prescribed(params.n_dim));
-      }
+      if (!elem.is_connected(i_face)) _connect_boundary(elem, i_face/2, i_face%2, bc_sn);
     }
   }
 }
@@ -1826,10 +1821,9 @@ void Accessible_mesh::add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bc
   tree.reset(new Tree(params.n_dim, root_sz, origin));
   tree->update_indices();
   auto& elem = _add_element(*tree, false);
-  int sn = elem.record;
   for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
     for (int sign = 0; sign < 2; ++sign) {
-      _connect_boundary(0, 0, sn, i_dim, sign, tree_bcs[2*i_dim + sign]);
+      _connect_boundary(elem, i_dim, sign, tree_bcs[2*i_dim + sign]);
     }
   }
   _n_verts = _blocks.verts().size();
@@ -1902,9 +1896,7 @@ void Accessible_mesh::connect_new(int start_at, bool is_deformed) {
           auto neighbs = elem.tree->find_connection_neighbors(i_face);
           if (neighbs.valid()) _connect(neighbs.elements(), neighbs.direction, "connect_new");
         } else if (!n && elem.active_shape().boundary_face() != i_face) {
-          auto& bound_face = elem.face(i_face);
-          int bc_sn = tree_bcs[i_face];
-          _bound_cons.emplace_back(bound_face, bc_sn, bound_conds[bc_sn]->n_prescribed(params.n_dim));
+          _connect_boundary(elem, i_face/2, i_face%2, tree_bcs[i_face]);
         }
       }
     }
