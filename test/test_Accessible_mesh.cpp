@@ -124,8 +124,8 @@ TEST_CASE("mesh I/O") {
     mesh.plan_adaptation([](hexed::Element& elem, int i_dim){return elem.has_wall();},
                          [](hexed::Element&, int){return false;}, true);
     mesh.execute_adaptation();
-    REQUIRE(mesh.cartesian().elements().size() == 6);
-    REQUIRE(mesh.deformed().elements().size() == 13);
+    REQUIRE(mesh.categorized_elements(0).size() == 6);
+    REQUIRE(mesh.categorized_elements(1).size() == 13);
     mesh.write("io_test");
     mesh.visualize("default", "io_test_orig");
     // compute the sum of the vertex coordinates of all elements (counting each vertex once for each element using it)
@@ -159,8 +159,8 @@ TEST_CASE("mesh I/O") {
     hexed::Accessible_mesh mesh("io_test", extr_bcs, hexed::laminar, geom, std::make_shared<hexed::Nonpenetration>());
     mesh.visualize("default", "io_test_reconstructed");
     REQUIRE(mesh.root_size() == Catch::Approx(0.8));
-    REQUIRE(mesh.cartesian().elements().size() == 6);
-    REQUIRE(mesh.deformed().elements().size() == 13);
+    REQUIRE(mesh.categorized_elements(0).size() == 6);
+    REQUIRE(mesh.categorized_elements(1).size() == 13);
     auto& elems = mesh.elements();
     int rl1 = 0;
     int rl2 = 0;

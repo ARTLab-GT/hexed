@@ -15,11 +15,12 @@ namespace hexed {
  */
 class Accessible_mesh : public Mesh {
   Storage_params params;
+  Storage_params _def_params; // storage params for deformed elements which need 1 extra stage
   int n_vert;
   double root_sz;
   std::array<std::vector<std::unique_ptr<Element>>, 2> _elements; // {cartesian, deformed}
-  Mesh_by_type<Element> car;
-  Mesh_by_type<Element> def;
+  std::array<Vector_view<Element&, std::unique_ptr<Element>, ptr_convert<Element&, std::unique_ptr<Element>>>, 2>
+    _dereferenced_elems;
   // create a `Vector_view` that can look at `def.elements()` as `Element&`s.
   Concatenation<Element&> elems;
   Vector_view<Kernel_element&, Element&, &trivial_convert<Kernel_element&, Element&>, Sequence> kernel_elems;
@@ -61,12 +62,9 @@ class Accessible_mesh : public Mesh {
 
   // visualizes the mesh and returns the same string (used to manipulate `HEXED_ASSERT`)
   std::string _vis_return(std::string);
-  Element_container& container(bool is_deformed);
   Element& _add_element(Tree&, bool is_deformed, int surface_face = next::Mesh_blocks::no_face);
   bool intersects_surface(Tree*);
   bool is_surface(Tree*);
-  // gets either `car` or `def`
-  Mesh_by_type<Element>& mbt(bool is_def);
   // connects new elements in `mbt<element_t>()`. helper function for `refine`
   void connect_new(int start_at, bool is_deformed);
   // refines a tree and sets the flood fill status for any children that intersect the surface
@@ -113,20 +111,15 @@ class Accessible_mesh : public Mesh {
                   std::shared_ptr<Surface_geom> = {}, std::shared_ptr<Flow_bc> surface_bc = {});
   inline double root_size() override {return root_sz;}
   inline Storage_params storage_params() {return params;}
-  //! \returns a View_by_type containing only the Cartesian elements in the mesh
-  inline View_by_type<Element>& cartesian() {return car;}
-  //! \returns a View_by_type containing only the deformed elements in the mesh
-  inline View_by_type<Element>&  deformed() {return def;}
-  //! Access an element. If the parameters to not describe an existing element, throw an exception.
-  Element& element(int ref_level, bool is_deformed, int serial_n);
-  //! access all elements, both Cartesian and deformed
-  Sequence<Element&>& elements() {return elems;}
-  Sequence<Kernel_element&>& kernel_elements() {return kernel_elems;}
+  inline Sequence<Element&>& categorized_elements(bool is_deformed) {return _dereferenced_elems[is_deformed];}
+  //! \brief access all elements, both Cartesian and deformed
+  inline Sequence<Element&>& elements() {return elems;}
+  inline Sequence<Kernel_element&>& kernel_elements() {return kernel_elems;}
   next::Sequence<Neighbor_connection&> neighbor_connections(bool is_deformed);
   next::Sequence<std::vector<Face_refinement>&> face_refinements();
   int add_boundary_condition(std::shared_ptr<Flow_bc>);
-  next::Sequence<next::Vertex&> shape_vertices() {return _blocks.verts();}
-  next::Sequence<next::Vertex&> shape_boundary_vertices() {return _blocks.boundary_verts();}
+  inline next::Sequence<next::Vertex&> shape_vertices() {return _blocks.verts();}
+  inline next::Sequence<next::Vertex&> shape_boundary_vertices() {return _blocks.boundary_verts();}
 
   void add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, Mat<> origin = Mat<>::Zero(3)) override;
   void set_surface(std::shared_ptr<Surface_geom> geometry, std::shared_ptr<Flow_bc> surface_bc,

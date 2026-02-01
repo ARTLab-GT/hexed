@@ -245,9 +245,6 @@ class Solver {
   //! functions that compute some form of output data
   //!\{
 
-  //! \brief evaluate arbitrary functions at arbitrary locations
-  std::vector<double> sample(int ref_level, bool is_deformed, int serial_n, int i_qpoint, const Qpoint_func&);
-  std::vector<double> sample(int ref_level, bool is_deformed, int serial_n, const Element_func&); //!< \overload
   //! \brief compute bounds of an expression over a boundary surface
   void bounds_surface(std::string expression, int bc_sn, int n_sample);
   //! \brief obtain performance data

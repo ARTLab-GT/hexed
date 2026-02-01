@@ -41,13 +41,6 @@ std::string Accessible_mesh::_vis_return(std::string str) {
   return str;
 }
 
-Element_container& Accessible_mesh::container(bool is_deformed) {
-  Element_container* containers [] {&car.elems, &def.elems};
-  return *containers[is_deformed];
-}
-
-Mesh_by_type<Element>& Accessible_mesh::mbt(bool is_def) {return is_def ? def : car;}
-
 namespace dijkstra {
   struct Node {
     next::Vertex* vert;
@@ -293,18 +286,18 @@ void Accessible_mesh::_fit_surface() {
   _blocks.edges_2d();
   _blocks.faces_3d();
   auto all_verts = _blocks.verts();
-  auto& elems = def.elements();
+  auto& elem_view = _dereferenced_elems[1];
   #pragma omp parallel for
-  for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    elems[i_elem].active_shape().is_new = elems[i_elem].is_extruded();
+  for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
+    elem_view[i_elem].active_shape().is_new = elem_view[i_elem].is_extruded();
   }
   #pragma omp parallel for
   for (auto& vert : all_verts) {
     vert.set_pos(vert.nominal_position());
   }
   #pragma omp parallel for
-  for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    auto& elem = elems[i_elem];
+  for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
+    auto& elem = elem_view[i_elem];
     elem.snapping_problem = false;
   }
   _offset_vertices(.01, false);
@@ -501,8 +494,8 @@ void Accessible_mesh::_fit_surface() {
   }
 
   #pragma omp parallel for
-  for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    if (elems[i_elem].is_extruded()) elems[i_elem].active_shape().is_new = true;
+  for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
+    if (elem_view[i_elem].is_extruded()) elem_view[i_elem].active_shape().is_new = true;
   }
   #pragma omp parallel for
   for (auto& vert : all_verts) {
@@ -510,17 +503,17 @@ void Accessible_mesh::_fit_surface() {
   }
   _offset_vertices(.01, false);
   #pragma omp parallel for
-  for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    elems[i_elem].active_shape().is_new = false;
+  for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
+    elem_view[i_elem].active_shape().is_new = false;
   }
-  Int elems_sz = elems.size();
+  Int elems_sz = elem_view.size();
   #pragma omp parallel for
-  for (Int i_elem = 0; i_elem < elems_sz; ++i_elem) elems[i_elem].record = 0;
+  for (Int i_elem = 0; i_elem < elems_sz; ++i_elem) elem_view[i_elem].record = 0;
 
   std::vector<Element*> new_elems;
   if (params.n_dim == 3) {
     for (Int i_element = 0; i_element < elems_sz; ++i_element) {
-      auto& elem = elems[i_element];
+      auto& elem = elem_view[i_element];
       for (int i_face = 0; i_face < 6; ++i_face) elem.face_record[i_face] = -1;
       if (elem.fake_shape()) {
         if (elem.fake_shape()->boundary_face_3d()) {
@@ -676,24 +669,24 @@ void Accessible_mesh::_fit_surface() {
         }
       }
     }
-    for (int i_element = 0; i_element < elems.size(); ++i_element) {
-      if (elems[i_element].record == 2) continue;
+    for (int i_element = 0; i_element < elem_view.size(); ++i_element) {
+      if (elem_view[i_element].record == 2) continue;
       for (int i_vert = 0; i_vert < 8; ++i_vert) {
-        HEXED_ASSERT(std::isfinite(elems[i_element].active_shape().vertex(i_vert).unwarped_point().squaredNorm()),
+        HEXED_ASSERT(std::isfinite(elem_view[i_element].active_shape().vertex(i_vert).unwarped_point().squaredNorm()),
                      "Vertex pos is not finite.")
-        if (elems[i_element].fake_shape()) {
-          HEXED_ASSERT(std::isfinite(elems[i_element].fake_shape()->vertex(i_vert).unwarped_point().squaredNorm()),
+        if (elem_view[i_element].fake_shape()) {
+          HEXED_ASSERT(std::isfinite(elem_view[i_element].fake_shape()->vertex(i_vert).unwarped_point().squaredNorm()),
                        "Vertex pos is not finite.")
         }
       }
     }
-    for (Int i_element = 0; i_element < elems.size(); ++i_element) {
-      if (elems[i_element].record == 2) {
-        elems[i_element].destroy_shape();
+    for (Int i_element = 0; i_element < elem_view.size(); ++i_element) {
+      if (elem_view[i_element].record == 2) {
+        elem_view[i_element].destroy_shape();
       } else {
         for (int i_vert = 0; i_vert < 8; ++i_vert) {
-          Mat<3> p = elems[i_element].active_shape().vertex(i_vert).unwarped_point();
-          elems[i_element].shape().vertex(i_vert).set_pos(p);
+          Mat<3> p = elem_view[i_element].active_shape().vertex(i_vert).unwarped_point();
+          elem_view[i_element].shape().vertex(i_vert).set_pos(p);
         }
       }
     }
@@ -819,7 +812,7 @@ void Accessible_mesh::_fit_surface() {
   _offset_vertices(.001, false);
 
   { // add another layer of extruded elements to improve mesh quality on sharp edges
-    auto& elem_list = def.elements();
+    auto& elem_list = _dereferenced_elems[1];
     Int elems_sz = elem_list.size();
     new_elems.clear();
     // delete boundary connections so we can add new elements in their place
@@ -1080,8 +1073,8 @@ void Accessible_mesh::_fit_surface() {
   for (next::Edge* edge : edges_3d) edge->reset();
   for (auto& face : faces_3d) face.reset();
   #define CHECK_QUALITY \
-    for (int i_elem = 0; i_elem < elems.size(); ++i_elem) { \
-      auto& elem = elems[i_elem]; \
+    for (int i_elem = 0; i_elem < elem_view.size(); ++i_elem) { \
+      auto& elem = elem_view[i_elem]; \
       if (!elem.active_shape().acceptable_quality()) { \
         visualize("default", "failed_mesh", 0.); \
         elem.active_shape().visualize("default", "bad_elem"); \
@@ -1138,8 +1131,8 @@ void Accessible_mesh::_fit_surface() {
   }
   ++_stopwatch["update"]["fit surface"].work_units_completed;
   #pragma omp parallel for
-  for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    auto& elem = elems[i_elem];
+  for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
+    auto& elem = elem_view[i_elem];
     if (elem.active_shape().boundary_block()) {
       elem.snapping_problem = elem.snapping_problem || elem.active_shape().boundary_block()->snapping_problem;
     }
@@ -1149,9 +1142,9 @@ void Accessible_mesh::_fit_surface() {
     }
   }
   #pragma omp parallel for
-  for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    elems[i_elem].active_shape().is_new = false;
-    elems[i_elem].remember_pos();
+  for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
+    elem_view[i_elem].active_shape().is_new = false;
+    elem_view[i_elem].remember_pos();
   }
   {
     auto new_all_verts = _blocks.verts();
@@ -1161,8 +1154,8 @@ void Accessible_mesh::_fit_surface() {
       vert.wall_distance = (vert.point({}) - resize(surf_geom->nearest_point(vert.point({})).point(), 3)).norm();
     }
   }
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    auto& elem = elems[i_elem];
+  for (int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
+    auto& elem = elem_view[i_elem];
     if (!elem.active_shape().acceptable_quality()) {
       visualize("default", "failed_mesh", 0.);
       elem.active_shape().visualize("default", "bad_elem");
@@ -1214,7 +1207,7 @@ void Accessible_mesh::_optimize(int min_pow, int max_pow, bool check_snapping) {
   watch.start();
   double last_time = 0;
   std::string message;
-  auto& def_elems = deformed().elements();
+  auto& def_elems = _dereferenced_elems[1];
   double objective = 0;
   #pragma omp parallel for reduction(+:objective)
   for (int i_elem = 0; i_elem < def_elems.size(); ++i_elem) {
@@ -1372,11 +1365,11 @@ Storage_params incr_res_cache(Storage_params params) {
 
 Accessible_mesh::Accessible_mesh(Storage_params params_arg, double root_size_arg, Turbulence_model turb)
 : params{params_arg}
+, _def_params(incr_res_cache(params_arg))
 , n_vert{math::pow(2, params.n_dim)}
 , root_sz{root_size_arg}
-, car{params, root_sz}
-, def{incr_res_cache(params), root_sz}
-, elems{car.elements(), def.elements()}
+, _dereferenced_elems{_elements[0], _elements[1]}
+, elems{_dereferenced_elems[0], _dereferenced_elems[1]}
 , kernel_elems{elems}
 , surf_bc_sn{-1} // set to -1 to prevent uninitialized comparisons
 , verts_are_reset{false}
@@ -1400,15 +1393,12 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, double root_size_arg
 }
 
 Element& Accessible_mesh::_add_element(Tree& t, bool is_deformed, int surface_face) {
-  int sn = container(is_deformed).emplace(t, 0, is_deformed);
-  Element& elem = element(t.refinement_level(), is_deformed, sn);
+  Storage_params p = is_deformed ? _def_params : params;
+  _elements[is_deformed].push_back(std::make_unique<Element>(p, t, 0, is_deformed));
+  Element& elem = *_elements[is_deformed].back();
   elem.create_shape(_blocks, surface_face);
   if (is_deformed) elem.create_fake(_blocks);
   return elem;
-}
-
-Element& Accessible_mesh::element(int ref_level, bool is_deformed, int serial_n) {
-  return container(is_deformed).at(ref_level, serial_n);
 }
 
 void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
@@ -1622,7 +1612,7 @@ void Accessible_mesh::extrude(bool collapse, bool force) {
 
   // decide which faces to extrude from
   std::vector<Empty_face> empty_faces;
-  auto& elems = def.elements();
+  auto& elems = _dereferenced_elems[1];
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     if (!elems[i_elem].is_extruded() || (!tree || force)) {
       for (int i_dim = 0; i_dim < nd; ++i_dim) {
@@ -1733,7 +1723,7 @@ void Accessible_mesh::extrude(bool collapse, bool force) {
       int extr_dim = vert_rec[3]/2; \
       int extr_sign = vert_rec[3]%2; \
       if (nd == 3) { \
-        auto& elem = def.elems.at(vert_rec[0], inds[0]); \
+        auto& elem = *new_elems[inds[0]]; \
         int free_dim = 3 - face_dim - extr_dim; \
         int iv = face_sign*math::pow(2, nd - 1 - face_dim) \
                  + (1 - extr_sign)*math::pow(2, nd - 1 - extr_dim) \
@@ -1884,10 +1874,8 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
 
 // forms connections for new tree elements of type `element_t` starting with the `starting_at`th one
 void Accessible_mesh::connect_new(int start_at, bool is_deformed) {
-  auto& m = mbt(is_deformed);
-  auto elems = m.elems.elements();
-  for (int i_elem = start_at; i_elem < elems.size(); ++i_elem) {
-    auto& elem = elems[i_elem];
+  for (int i_elem = start_at; i_elem < _dereferenced_elems[is_deformed].size(); ++i_elem) {
+    auto& elem = _dereferenced_elems[is_deformed][i_elem];
     if (elem.tree) {
       for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
         if (elem.is_connected(i_face)) continue;
@@ -1912,9 +1900,8 @@ void Accessible_mesh::refine_set_status(Tree* t) {
 
 // performs the actual refinement for all elements where the record has been set to 1
 void Accessible_mesh::refine_by_record(bool is_deformed, int start, int end) {
-  auto& elems = container(is_deformed).element_view();
   for (int i_elem = start; i_elem < end; ++i_elem) {
-    auto& elem = elems[i_elem];
+    auto& elem = _dereferenced_elems[is_deformed][i_elem];
     if (elem.tree) {
       if (elem.record == 1) {
         elem.record = 2;
@@ -2221,11 +2208,9 @@ void Accessible_mesh::deform() {
   } while (changed);
   // add new elements
   for (bool is_deformed : {0, 1}) {
-    auto& cont = container(is_deformed);
-    auto& cont_elems = cont.element_view();
-    int sz = cont_elems.size();
-    for (int i_elem = 0; i_elem < sz; ++i_elem) {
-      auto& elem = cont_elems[i_elem];
+    auto& elem_view = _dereferenced_elems[is_deformed];
+    for (int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
+      auto& elem = elem_view[i_elem];
       if (elem.record == 3) {
         _add_element(*elem.tree, !is_deformed).record = 0;
         elem.record = 2;
@@ -2238,8 +2223,9 @@ void Accessible_mesh::deform() {
 void Accessible_mesh::purge() {
   if (tree) {
     // delete old elements
-    car.elems.purge();
-    def.elems.purge();
+    for (int is_def : {0, 1}) {
+      std::erase_if(_elements[is_def], [](std::unique_ptr<Element>& elem){return elem->record == 2;});
+    }
     // delete dangling connections
     for (int is_def : {0, 1}) {
       std::erase_if(_neighbor_cons[is_def], [](Neighbor_connection& con){return !con.alive();});
@@ -2482,10 +2468,10 @@ void Accessible_mesh::execute_adaptation() {
     for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) elems[i_elem].record = 0;
     // do coarsening first to minimize memory requirements
     for (bool is_deformed : {0, 1}) {
-      auto& elems = container(is_deformed).element_view();
-      Int n_elem = elems.size();
+      auto& elem_view = _dereferenced_elems[is_deformed];
+      Int n_elem = elem_view.size();
       for (Int i_elem = 0; i_elem < n_elem; ++i_elem) {
-        auto& elem = elems[i_elem];
+        auto& elem = elem_view[i_elem];
         if (elem.tree && elem.record == 0) {
           std::vector<bool> coarsen_dims(params.n_dim);
           for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
@@ -2509,10 +2495,10 @@ void Accessible_mesh::execute_adaptation() {
     }
     purge();
     for (bool is_deformed : {0, 1}) {
-      auto& elems = container(is_deformed).element_view();
-      Int n_elem = elems.size();
+      auto& elem_view = _dereferenced_elems[is_deformed];
+      Int n_elem = elem_view.size();
       for (Int i_elem = 0; i_elem < n_elem; ++i_elem) {
-        auto& elem = elems[i_elem];
+        auto& elem = elem_view[i_elem];
         if (elem.tree && elem.record == 0) {
           std::vector<bool> ref_dims(params.n_dim);
           for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
@@ -2623,17 +2609,18 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
     purge();
     tree->delete_grafts();
     int n_orig [2];
+    // count how many elements there are before adding, so we know where the new ones start
+    for (bool is_deformed : {0, 1}) n_orig[is_deformed] = _dereferenced_elems[is_deformed].size();
     // refine elements
-    for (bool is_deformed : {0, 1}) n_orig[is_deformed] = container(is_deformed).element_view().size(); // count how many elements there are before adding, so we know where the new ones start
     for (bool is_deformed : {0, 1}) refine_by_record(is_deformed, 0, n_orig[is_deformed]);
     bool changed;
     // unrefinement
     do {
       changed = false;
       for (bool is_deformed : {0, 1}) {
-        auto& cont_elems = container(is_deformed).element_view();
+        auto& elem_view = _dereferenced_elems[is_deformed];
         for (int i_elem = 0; i_elem < n_orig[is_deformed]; ++i_elem) {
-          auto& elem = cont_elems[i_elem];
+          auto& elem = elem_view[i_elem];
           if (elem.record == -1 && !elem.is_extruded()) {
             bool unref = false;
             bool is_def = false; // whether the putative unrefined element will be deformed
@@ -2675,10 +2662,10 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
     }
     // un-flood-fill any new surface elements
     for (bool is_deformed : {0, 1}) {
-      auto& cont_elems = container(is_deformed).element_view();
+      auto& elem_view = _dereferenced_elems[is_deformed];
       #pragma omp parallel for
-      for (int i_elem = n_orig[is_deformed]; i_elem < cont_elems.size(); ++i_elem) {
-        auto& elem = cont_elems[i_elem];
+      for (int i_elem = n_orig[is_deformed]; i_elem < elem_view.size(); ++i_elem) {
+        auto& elem = elem_view[i_elem];
         if (!elem.is_extruded() && elem.record != 2) if (is_surface(elem.tree.get())) elem.record = 2;
       }
     }
@@ -2727,11 +2714,10 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
       }
       // add new elements
       for (bool is_deformed : {0, 1}) {
-        auto& cont = container(is_deformed);
-        auto& cont_elems = cont.element_view();
-        int sz = cont_elems.size();
+        auto& elem_view = _dereferenced_elems[is_deformed];
+        int sz = elem_view.size();
         for (int i_elem = 0; i_elem < sz; ++i_elem) {
-          auto& elem = cont_elems[i_elem];
+          auto& elem = elem_view[i_elem];
           if (exists(elem.tree.get())) {
             for (int i_face = 0; i_face < 2*nd; ++i_face) {
               for (Tree* neighbor : elem.tree->find_neighbors(compute_direction(nd, i_face))) {
@@ -2759,7 +2745,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
           }
         }
       }
-      for (bool is_deformed : {0, 1}) refine_by_record(is_deformed, 0, container(is_deformed).element_view().size());
+      for (bool is_deformed : {0, 1}) refine_by_record(is_deformed, 0, _dereferenced_elems[is_deformed].size());
     } while (changed);
     purge();
     connect_new(0, false);
@@ -2815,8 +2801,8 @@ Accessible_mesh::Masked_mesh::Masked_mesh(Accessible_mesh& mesh, const Basis& ba
     }
   }
   _masked_elems.populate(mesh.elems, [&](Element& elem){return elem.mask() >= mesh._mask_levels;});
-  _masked_car_elems.populate(mesh.car.elements(), [&](Element& elem){return elem.mask() >= mesh._mask_levels;});
-  _masked_def_elems.populate(mesh.def.elements(), [&](Element& elem){return elem.mask() >= mesh._mask_levels;});
+  _masked_car_elems.populate(mesh._dereferenced_elems[0], [&](Element& elem){return elem.mask() >= mesh._mask_levels;});
+  _masked_def_elems.populate(mesh._dereferenced_elems[1], [&](Element& elem){return elem.mask() >= mesh._mask_levels;});
   std::vector<Hard_kernel_connection>* vecs [2] {&kernel_mesh.car_connections, &kernel_mesh.def_connections};
   for (bool is_def : {0, 1}) {
     for (Int i_con = 0; i_con < (Int)mesh._neighbor_cons[is_def].size(); ++i_con) {
@@ -2909,7 +2895,7 @@ void Accessible_mesh::write(std::string name) {
   std::string names [2] {"cartesian", "deformed"};
   hsize_t dims[2];
   Int n_shape = 0;
-  dims[0] = container(true).element_view().size();
+  dims[0] = _dereferenced_elems[1].size();
   dims[1] = 2*params.n_dim;
   auto corner_dset = file.createDataSet("elements/glued corners", hdf5_utils::type<double>(), H5::DataSpace(2, dims));
   auto& all_elems = elements();
@@ -2919,12 +2905,12 @@ void Accessible_mesh::write(std::string name) {
     all_elems[i_elem].active_shape().is_new = false;
   }
   for (bool is_def : {0, 1}) {
-    auto& elems = container(is_def).element_view();
-    dims[0] = elems.size();
+    auto& elem_view = _dereferenced_elems[is_def];
+    dims[0] = elem_view.size();
     dims[1] = 1 + is_def;
     auto elem_dset = file.createDataSet("elements/" + names[is_def], hdf5_utils::type<Int>(), H5::DataSpace(2, dims));
-    for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-      auto& elem = elems[i_elem];
+    for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
+      auto& elem = elem_view[i_elem];
       hdf5_utils::write(elem_dset, i_elem, 0, elem.tree->total_index());
       if (is_def) {
         std::array<std::vector<double>, 2> corners;
@@ -2959,8 +2945,8 @@ void Accessible_mesh::write(std::string name) {
   dims[1] = 3*params.n_face_qpoint();
   auto bb_dset = file.createDataSet("warping", hdf5_utils::type<double>(), H5::DataSpace(2, dims));
   Int i_bb = 0;
-  for (Int i_elem = 0; i_elem < def.elems.element_view().size(); ++i_elem) {
-    auto& elem = def.elems.element_view()[i_elem];
+  for (Int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
+    auto& elem = _dereferenced_elems[1][i_elem];
     if (elem.fake_shape()) if (!elem.fake_shape()->is_new) {
       Int i_shape = elem.fake_shape()->record;
       elem.fake_shape()->is_new = true;
