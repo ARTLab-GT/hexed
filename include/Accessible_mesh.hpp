@@ -62,11 +62,7 @@ class Accessible_mesh : public Mesh {
   // visualizes the mesh and returns the same string (used to manipulate `HEXED_ASSERT`)
   std::string _vis_return(std::string);
   Element_container& container(bool is_deformed);
-  Element& _add_element(int ref_level, bool is_deformed, Array<Int> position,
-                        int aniso_ref_level, int surface_face, Tree&);
-  Element& _add_element(Array<int> ref_level, bool is_deformed, Array<Int> position,
-                        int aniso_ref_level, int surface_face, Tree&);
-  Element& add_elem(bool is_deformed, Tree&, int aniso_ref_level, int surface_face = next::Mesh_blocks::no_face);
+  Element& _add_element(Tree&, bool is_deformed, int surface_face = next::Mesh_blocks::no_face);
   bool intersects_surface(Tree*);
   bool is_surface(Tree*);
   // gets either `car` or `def`
