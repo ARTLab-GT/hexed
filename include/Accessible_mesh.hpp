@@ -2,10 +2,10 @@
 #define HEXED_ACCESSIBLE_MESH_HPP_
 
 #include "Mesh.hpp"
-#include "Mesh_by_type.hpp"
 #include "Tree.hpp"
 #include "Kernel_mesh.hpp"
 #include "Gauss_lobatto.hpp"
+#include "Sequences.hpp"
 
 namespace hexed {
 
