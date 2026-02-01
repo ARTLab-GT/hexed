@@ -17,10 +17,9 @@ class Accessible_mesh : public Mesh {
   Storage_params params;
   int n_vert;
   double root_sz;
-  Mesh_by_type<         Element> car;
-  Mesh_by_type<Deformed_element> def;
+  Mesh_by_type<Element> car;
+  Mesh_by_type<Element> def;
   // create a `Vector_view` that can look at `def.elements()` as `Element&`s.
-  Vector_view<Element&, Deformed_element&, &trivial_convert<Element&, Deformed_element&>, Sequence> def_as_car;
   Concatenation<Element&> elems;
   Vector_view<Kernel_element&, Element&, &trivial_convert<Kernel_element&, Element&>, Sequence> kernel_elems;
   std::vector<std::shared_ptr<Flow_bc>> bound_conds;
@@ -70,9 +69,9 @@ class Accessible_mesh : public Mesh {
   bool intersects_surface(Tree*);
   bool is_surface(Tree*);
   // gets either `car` or `def`
-  template<typename element_t> Mesh_by_type<element_t>& mbt();
+  Mesh_by_type<Element>& mbt(bool is_def);
   // connects new elements in `mbt<element_t>()`. helper function for `refine`
-  template<typename element_t> void connect_new(int start_at);
+  void connect_new(int start_at, bool is_deformed);
   // refines a tree and sets the flood fill status for any children that intersect the surface
   void refine_set_status(Tree*);
   void refine_by_record(bool is_deformed, int start, int end);
@@ -119,9 +118,9 @@ class Accessible_mesh : public Mesh {
   inline double root_size() override {return root_sz;}
   inline Storage_params storage_params() {return params;}
   //! \returns a View_by_type containing only the Cartesian elements in the mesh
-  inline View_by_type<         Element>& cartesian() {return car;}
+  inline View_by_type<Element>& cartesian() {return car;}
   //! \returns a View_by_type containing only the deformed elements in the mesh
-  inline View_by_type<Deformed_element>&  deformed() {return def;}
+  inline View_by_type<Element>&  deformed() {return def;}
   //! Access an element. If the parameters to not describe an existing element, throw an exception.
   Element& element(int ref_level, bool is_deformed, int serial_n);
   //! access all elements, both Cartesian and deformed

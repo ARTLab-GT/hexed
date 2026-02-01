@@ -41,8 +41,8 @@ Element::Element(Storage_params params_arg, Tree& t, bool mobile_vertices, int a
   _vertex_data(0) = 1./_vertex_data(0);
 }
 
-Element::Element(Storage_params params_arg, Tree& t, int aniso_r_level)
-: Element(params_arg, t, false, aniso_r_level, false)
+Element::Element(Storage_params params_arg, Tree& t, int aniso_r_level, bool is_deformed)
+: Element(params_arg, t, false, aniso_r_level, is_deformed)
 {}
 
 bool Element::is_extruded() {return tree.value().is_graft();}

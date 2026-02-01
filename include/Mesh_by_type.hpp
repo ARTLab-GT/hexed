@@ -3,7 +3,6 @@
 
 #include "Storage_params.hpp"
 #include "Element.hpp"
-#include "Deformed_element.hpp"
 #include "Element_container.hpp"
 #include "Tree.hpp"
 #include "utils.hpp"

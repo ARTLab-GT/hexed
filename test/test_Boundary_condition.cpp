@@ -82,7 +82,7 @@ TEST_CASE("Nonpenetration") {
   const int row_size = hexed::config::max_row_size;
   hexed::Storage_params params {3, 4, 2, row_size};
   hexed::Tree tree(3, 1.);
-  hexed::Deformed_element element {params, tree};
+  hexed::Element element(params, tree, true);
   hexed::Nonpenetration nonpen;
   hexed::Boundary_connection con(element.face(2), 0, 0);
   for (int i_qpoint = 0; i_qpoint < row_size; ++i_qpoint) {
@@ -124,7 +124,7 @@ TEST_CASE("No_slip") {
   const int row_size = hexed::config::max_row_size;
   hexed::Storage_params params {3, 4, 2, row_size};
   hexed::Tree tree(3, 1.);
-  hexed::Deformed_element element {params, tree};
+  hexed::Element element(params, tree, true);
   hexed::Boundary_connection con(element.face(0), 0, 3);
   for (int i_qpoint = 0; i_qpoint < row_size; ++i_qpoint) {
     for (int i_dim = 0; i_dim < 2; ++i_dim) con.normal()(i_dim)[i_qpoint] = .7/std::sqrt(2.);

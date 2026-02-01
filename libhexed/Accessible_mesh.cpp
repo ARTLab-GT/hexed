@@ -46,8 +46,7 @@ Element_container& Accessible_mesh::container(bool is_deformed) {
   return *containers[is_deformed];
 }
 
-template<> Mesh_by_type<         Element>& Accessible_mesh::mbt() {return car;}
-template<> Mesh_by_type<Deformed_element>& Accessible_mesh::mbt() {return def;}
+Mesh_by_type<Element>& Accessible_mesh::mbt(bool is_def) {return is_def ? def : car;}
 
 namespace dijkstra {
   struct Node {
@@ -562,21 +561,21 @@ void Accessible_mesh::_fit_surface() {
           Array<Int> np = elem.nominal_position().copy();
           np[i_dim] = 2*np[i_dim] + !i_sign;
           Int inside_sn = _add_element(rl, true, np, 1, next::Mesh_blocks::no_face, *elem.tree->graft(rl, np));
-          Deformed_element& inside = def.elems.at(elem.refinement_level(), inside_sn);
+          Element& inside = def.elems.at(elem.refinement_level(), inside_sn);
           set_vertices(inside);
           inside.active_shape().is_new = false;
           inside.active_shape().for_matching = true;
           elem.face_record[2*i_dim + !i_sign] = inside_sn;
           np[i_dim] += math::sign(i_sign);
           Int surface_sn = _add_element(rl, true, np, 1, bf, *inside.tree->graft(rl, np));
-          Deformed_element& surface = def.elems.at(elem.refinement_level(), surface_sn);
+          Element& surface = def.elems.at(elem.refinement_level(), surface_sn);
           set_vertices(surface);
           surface.active_shape().is_new = false;
           surface.active_shape().for_matching = true;
           _connect({&inside, &surface}, Connection_direction{{i_dim, i_dim}, {i_sign, !i_sign}}, "inside to surface");
           _extrude_cons[1].emplace_back(&_neighbor_cons[1].back());
           elem.record = 2;
-          std::vector<Deformed_element*> matched_elems(6, nullptr);
+          std::vector<Element*> matched_elems(6, nullptr);
           for (int i_vert = 0; i_vert < 8; ++i_vert) {
             HEXED_ASSERT(std::isfinite(inside.active_shape().vertex(i_vert).unwarped_point().squaredNorm()),
                          "Vertex pos is not finite.")
@@ -596,7 +595,7 @@ void Accessible_mesh::_fit_surface() {
                 Array<Int> np_match = elem.nominal_position().copy();
                 Tree* t = inside.tree->graft(elem.tree->anisotropic_refinement_level(), np_match);
                 Int sn = _add_element(t->anisotropic_refinement_level(), true, np_match, 1, bf, *t);
-                Deformed_element& match_elem = def.elems.at(elem.refinement_level(), sn);
+                Element& match_elem = def.elems.at(elem.refinement_level(), sn);
                 set_vertices(match_elem);
                 match_elem.active_shape().is_new = true;
                 match_elem.active_shape().for_matching = true;
@@ -663,7 +662,7 @@ void Accessible_mesh::_fit_surface() {
               }
             }
           }
-          std::vector<Deformed_element*> check_elems {&elem, &inside, &surface};
+          std::vector<Element*> check_elems {&elem, &inside, &surface};
           for (auto p : matched_elems) if (p) check_elems.push_back(p);
           for (auto e : check_elems) {
             for (int i_vert = 0; i_vert < 8; ++i_vert) {
@@ -828,7 +827,7 @@ void Accessible_mesh::_fit_surface() {
       for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) all_elems[i_elem].face_record[i_face] = -1;
     }
     for (int i_elem = 0; i_elem < elems_sz; ++i_elem) {
-      Deformed_element& elem = elem_list[i_elem];
+      Element& elem = elem_list[i_elem];
       auto i_face = elem.active_shape().boundary_face();
       if (i_face != next::Mesh_blocks::no_face) {
         // undo the extra refinement level added for inside/surface elements
@@ -841,7 +840,7 @@ void Accessible_mesh::_fit_surface() {
         }
         Tree* t = elem.tree->graft(elem.tree->anisotropic_refinement_level(), np);
         Int sn = _add_element(t->anisotropic_refinement_level(), true, np, 1, i_face, *t);
-        Deformed_element& new_elem = def.elems.at(elem.refinement_level(), sn);
+        Element& new_elem = def.elems.at(elem.refinement_level(), sn);
         for (int j_face = 0; j_face < 2*params.n_dim; ++j_face) new_elem.face_record[j_face] = -1;
         new_elem.active_shape().extruded_direction = i_face;
         new_elem.active_shape().for_matching = elem.active_shape().for_matching;
@@ -888,7 +887,7 @@ void Accessible_mesh::_fit_surface() {
     Int cons_sz = _neighbor_cons[1].size();
     Int face_refs_sz = _face_refs.size();
     for (int i_elem = 0; i_elem < elems_sz; ++i_elem) {
-      Deformed_element& elem = elem_list[i_elem];
+      Element& elem = elem_list[i_elem];
       int i_face = get_i_face(elem);
       if (i_face >= 0) {
         Element& new_elem = def.elems.at(elem.refinement_level(), elem.face_record[i_face]);
@@ -1374,8 +1373,7 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, double root_size_arg
 , root_sz{root_size_arg}
 , car{params, root_sz}
 , def{incr_res_cache(params), root_sz}
-, def_as_car{def.elements()}
-, elems{car.elements(), def_as_car}
+, elems{car.elements(), def.elements()}
 , kernel_elems{elems}
 , surf_bc_sn{-1} // set to -1 to prevent uninitialized comparisons
 , verts_are_reset{false}
@@ -1409,13 +1407,10 @@ int Accessible_mesh::_add_element(Array<int> ref_level, bool is_deformed, Array<
   HEXED_ASSERT(tree, "All meshes need a tree now.")
   HEXED_ASSERT((Int)position.size() == params.n_dim, "`position` has wrong size")
   HEXED_ASSERT(ref_level.equal(t.anisotropic_refinement_level()), "Refinement levels do not match.")
-  int sn = container(is_deformed).emplace(t, aniso_ref_level);
+  int sn = container(is_deformed).emplace(t, aniso_ref_level, is_deformed);
   Element& elem = element(ref_level.extreme(0), is_deformed, sn);
   elem.create_shape(_blocks, surface_face);
-  if (is_deformed) {
-    t.def_elem = &def.elems.at(ref_level.extreme(0), sn);
-    elem.create_fake(_blocks);
-  }
+  if (is_deformed) elem.create_fake(_blocks);
   return sn;
 }
 
@@ -1577,7 +1572,7 @@ int Accessible_mesh::add_boundary_condition(std::shared_ptr<Flow_bc> flow_bc) {
 
 //! \cond helper classes and functions for Accessible_mesh::extrude
 struct Empty_face {
-  Deformed_element& elem;
+  Element& elem;
   int i_dim;
   int face_sign;
 };
@@ -1899,8 +1894,8 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
   delete_bad_extrusions();
   deform();
   purge();
-  connect_new<         Element>(0);
-  connect_new<Deformed_element>(0);
+  connect_new(0, false);
+  connect_new(0, true);
   extrude(true);
   connect_rest(surf_bc_sn);
   _fit_surface();
@@ -1911,9 +1906,8 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
 }
 
 // forms connections for new tree elements of type `element_t` starting with the `starting_at`th one
-template<typename element_t>
-void Accessible_mesh::connect_new(int start_at) {
-  auto& m = mbt<element_t>();
+void Accessible_mesh::connect_new(int start_at, bool is_deformed) {
+  auto& m = mbt(is_deformed);
   auto elems = m.elems.elements();
   for (int i_elem = start_at; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
@@ -2561,8 +2555,8 @@ void Accessible_mesh::execute_adaptation() {
     changed = plan_adaptation([](Element&, int){return false;}, [](Element&, int){return false;}, false).changed;
     if (changed) printers::info("[subsweep]", true);
   }
-  connect_new<Element>(0);
-  connect_new<Deformed_element>(0);
+  connect_new(0, false);
+  connect_new(0, true);
   purge();
   connect_rest(2*params.n_dim);
   {
@@ -2793,13 +2787,13 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
       for (bool is_deformed : {0, 1}) refine_by_record(is_deformed, 0, container(is_deformed).element_view().size());
     } while (changed);
     purge();
-    connect_new<         Element>(0);
-    connect_new<Deformed_element>(0);
+    connect_new(0, false);
+    connect_new(0, true);
     delete_bad_extrusions();
     deform();
     purge();
-    connect_new<         Element>(0);
-    connect_new<Deformed_element>(0);
+    connect_new(0, false);
+    connect_new(0, true);
     ++_stopwatch["update"]["refinement"].work_units_completed;
   }
   extrude(true);
@@ -3083,12 +3077,11 @@ Accessible_mesh::Accessible_mesh(std::string file_name, std::vector<std::shared_
     for (Int i_elem = 0; i_elem < (Int)dims[0]; ++i_elem) {
       Tree* t = tree->find_index(hdf5_utils::read<Int>(elem_dset, i_elem, 0));
       HEXED_ASSERT(t, "Tree index not found.")
-      Int sn = container(is_def).emplace(*t, 0);
+      Int sn = container(is_def).emplace(*t, 0, is_def);
       Element& elem = element(t->refinement_level(), is_def, sn);
       elem.create_shape(_blocks);
       elem.record = 0;
       if (is_def) {
-        t->def_elem = &def.elems.at(t->refinement_level(), sn);
         Int fake_shape = hdf5_utils::read<Int>(elem_dset, i_elem, 1);
         if (fake_shape >= 0) {
           std::array<std::vector<double>, 2> corners;
@@ -3103,8 +3096,8 @@ Accessible_mesh::Accessible_mesh(std::string file_name, std::vector<std::shared_
       }
     }
   }
-  connect_new<Element>(0);
-  connect_new<Deformed_element>(0);
+  connect_new(0, false);
+  connect_new(0, true);
   purge();
   connect_rest(2*params.n_dim);
 }

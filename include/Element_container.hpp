@@ -6,7 +6,6 @@
 #include "math.hpp"
 #include "Sequences.hpp"
 #include "Element.hpp"
-#include "Deformed_element.hpp"
 #include "Tree.hpp"
 
 namespace hexed
@@ -23,7 +22,7 @@ class Element_container
    * Construct an element, add it to the container, and return a permanent, arbitrary
    * serial number which is unique among elements of the same refinement level.
    */
-  virtual int emplace(Tree&, int aniso_ref_level = 0) = 0;
+  virtual int emplace(Tree&, int aniso_ref_level = 0, bool is_deformed = false) = 0;
   //! access an element by refinement level and serial number
   virtual Element& at(int ref_level, int serial_n) = 0;
   virtual Sequence<Element&>& element_view() = 0;
@@ -33,15 +32,11 @@ class Element_container
   virtual int purge(std::function<bool(Element&)> predicate = [](Element& elem){return elem.record == 2;}) = 0;
 };
 
-/*!
- * An implementation of `Element_container` which holds elements of a definite type
- * (namely, `Element` or `Deformed_element`). Supports more advanced access methods.
- */
 template <typename element_t>
 class Complete_element_container : public Element_container
 {
-  typedef std::unique_ptr<element_t> ptr_t;
-  static element_t& convert(ptr_t& ptr) {return *ptr;}
+  typedef std::unique_ptr<Element> ptr_t;
+  static Element& convert(ptr_t& ptr) {return *ptr;}
   Storage_params params;
   double spacing;
   int next_sn;
@@ -55,23 +50,27 @@ class Complete_element_container : public Element_container
   : params{storage_params}, spacing{root_spacing}, next_sn{0}, view{vec}
   {}
 
-  int emplace(Tree& tree, int aniso_ref_level = 0) override
+  int emplace(Tree& tree, int aniso_ref_level = 0, bool is_deformed = false) override
   {
-    vec.emplace_back(new element_t {params, tree, aniso_ref_level});
+    if (is_deformed) {
+      vec.push_back(std::make_unique<Element>(params, tree, aniso_ref_level, true));
+    } else {
+      vec.push_back(std::make_unique<Element>(params, tree, aniso_ref_level, false));
+    }
     serial_ns.push_back(next_sn++);
     return serial_ns.back();
   }
 
-  element_t& at(int ref_level, int serial_n) override
+  Element& at(int ref_level, int serial_n) override
   {
     auto range = std::equal_range(serial_ns.begin(), serial_ns.end(), serial_n);
     HEXED_ASSERT(range.second - range.first == 1, "could not find unique element with specified serial number");
-    element_t& elem = *vec[range.first - serial_ns.begin()];
+    Element& elem = *vec[range.first - serial_ns.begin()];
     HEXED_ASSERT(elem.refinement_level() == ref_level, "could not find element with specified refinement level");
     return elem;
   }
 
-  typedef Vector_view<element_t&, ptr_t, &convert> view_t; //!< convenience typedef
+  typedef Vector_view<Element&, ptr_t, &convert> view_t; //!< convenience typedef
   //! Provides a `Vector_view` which can be used to efficiently iterate through the elements, in order of creation (oldest first)
   view_t elements()
   {
@@ -83,7 +82,7 @@ class Complete_element_container : public Element_container
   int purge(std::function<bool(Element&)> predicate = [](Element& elem){return elem.record == 2;}) override
   {
     int old_size = vec.size();
-    std::vector<std::unique_ptr<element_t>> new_vec;
+    std::vector<std::unique_ptr<Element>> new_vec;
     std::vector<int> new_sns;
     for (int i_elem = 0; i_elem < old_size; ++i_elem) {
       if (!predicate(*vec[i_elem])) {

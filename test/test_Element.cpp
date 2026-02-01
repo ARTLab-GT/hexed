@@ -1,6 +1,5 @@
 #include <catch2/catch_all.hpp>
 #include <hexed/Element.hpp>
-#include <hexed/Deformed_element.hpp>
 #include <hexed/Equidistant.hpp>
 #include <hexed/Tree.hpp>
 #include <hexed/Gauss_lobatto.hpp>
@@ -126,7 +125,7 @@ TEST_CASE("Element (Cartesian)") {
 TEST_CASE("Element (deformed)") {
   hexed::Storage_params params {2, 2, 2, 4};
   hexed::Tree tree(2, 1.);
-  hexed::Deformed_element element(params, tree);
+  hexed::Element element(params, tree, 0, true);
 
   // test that accessing the data doesn't segfault
   element.reference_level_normals()[0] = 0.;
@@ -145,7 +144,7 @@ TEST_CASE("Element (deformed)") {
 
   SECTION("position calculation") {
     hexed::Tree tree0(2, 1., hexed::Mat<2>{.03, .02});
-    hexed::Deformed_element elem(params2, tree0);
+    hexed::Element elem(params2, tree0, 0, true);
     elem.create_shape(blocks2d);
     auto p = elem.shape().vertex(3).point({});
     p[0] = 0.63;
@@ -165,7 +164,7 @@ TEST_CASE("Element (deformed)") {
 
     hexed::Gauss_legendre leg_basis {row_size};
     hexed::Tree tree1(3, .2);
-    hexed::Deformed_element elem1(params3, tree1);
+    hexed::Element elem1(params3, tree1, 0, true);
     SECTION("dimensionality must match") {
       REQUIRE_THROWS(elem1.create_shape(blocks2d));
     }
@@ -180,8 +179,8 @@ TEST_CASE("Element (deformed)") {
   SECTION("splitting") {
     hexed::Tree tree0(2, 1., hexed::Mat<2>{.01, .02});
     hexed::Tree tree1(2, 1., hexed::Mat<2>{.01, .02});
-    hexed::Deformed_element elem0(params2, tree0);
-    hexed::Deformed_element elem1(params2, tree1);
+    hexed::Element elem0(params2, tree0, 0, true);
+    hexed::Element elem1(params2, tree1, 1, true);
     elem0.create_shape(blocks2d, hexed::next::Mesh_blocks::no_face);
     elem1.create_shape(blocks2d, hexed::next::Mesh_blocks::no_face);
     elem0.create_fake(blocks2d);
@@ -201,8 +200,8 @@ TEST_CASE("Element (deformed)") {
   SECTION("jacobian calculation") {
     hexed::Tree tree0(2, .2);
     hexed::Tree& tree1 = *tree0.graft(hexed::Array<int>::make_uniform({2}, 0), hexed::Array<hexed::Int>::make(1, 1));
-    hexed::Deformed_element elem0(params2, tree0);
-    hexed::Deformed_element elem1(params2, tree1);
+    hexed::Element elem0(params2, tree0, 0, true);
+    hexed::Element elem1(params2, tree1, 0, true);
     elem0.create_shape(blocks2d);
     elem0.shape().vertex(3).set_pos(hexed::Mat<3>{0.8*0.2, 0.8*0.2, 0.});
     elem1.create_shape(blocks2d, 2);
@@ -238,7 +237,7 @@ TEST_CASE("Element (deformed)") {
     REQUIRE(elem0.vertex_time_step_scale(3) == Catch::Approx(.2/2*(.8*.8 - .2*.2)/std::sqrt(.8*.8 + .2*.2)));
 
     hexed::Tree tree2(3, .2);
-    hexed::Deformed_element elem2(params3, tree2);
+    hexed::Element elem2(params3, tree2, 0, true);
     elem2.create_shape(blocks3d);
     elem2.shape().vertex(7).set_pos(hexed::Mat<3>{0.8*0.2, 0.8*0.2, 0.8*0.2});
     elem2.set_jacobian(basis);
@@ -252,7 +251,7 @@ TEST_CASE("Element (deformed)") {
 
   SECTION("mean_shape") {
     hexed::Tree tree0(2, .1);
-    hexed::Deformed_element elem0(params2, tree0);
+    hexed::Element elem0(params2, tree0, 0, true);
     elem0.create_shape(blocks2d);
     elem0.shape().vertex(1).set_pos(hexed::Mat<3>{.04, .03, 0.});
     elem0.shape().vertex(2).set_pos(hexed::Mat<3>{.07, 0., 0.});

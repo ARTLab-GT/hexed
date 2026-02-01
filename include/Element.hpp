@@ -21,12 +21,9 @@ class Accessible_mesh;
 
 /*! \brief Stores data associated with one mesh element.
  * \details Container only---does not have implementations of or information about the basis and algorithms.
- * This class represents a Cartesian (i.e., regular) element.
- * See also derived class `Deformed_element`.
  */
 class Element : public Kernel_element, public Mortal {
   protected:
-  // constructor that allows the vertices to be created as mobile, for the  benefit of `Deformed_element`
   Element(Storage_params, Tree&, bool mobile_vertices, int aniso_r_level, bool is_def);
   Mat<3> _compute_pos() const;
   Storage_params params;
@@ -67,7 +64,7 @@ class Element : public Kernel_element, public Mortal {
   bool has_shock;
   bool spread_shock;
 
-  Element(Storage_params, Tree& tree, int aniso_ref_level = 0);
+  Element(Storage_params, Tree& tree, int aniso_ref_level = 0, bool is_deformed = false);
   //! \details Can't copy an Element. Doing so would have to either duplicate or break vertex connections,
   //! both of which seem error prone.
   Element(const Element&) = delete;
@@ -111,10 +108,7 @@ class Element : public Kernel_element, public Mortal {
 
   /*! \brief Compute the Jacobian matrix.
    * \details I.e., derivative of `i_dim`th
-   * physical coordinate wrt `j_dim`th reference coordinate. Trivial for this
-   * class, may be non-trivial for derived (see `Deformed_element`).
-   * For convenience, not performance.
-   * For high-performance, use `double* Deformed_element::jacobian()`
+   * physical coordinate wrt `j_dim`th reference coordinate.
    */
   double jacobian(int i_dim, int j_dim, int i_qpoint) const;
   double jacobian_determinant(int i_qpoint) const;
