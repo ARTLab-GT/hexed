@@ -517,6 +517,7 @@ void Accessible_mesh::_fit_surface() {
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < elems_sz; ++i_elem) elems[i_elem].record = 0;
 
+  std::vector<Element*> new_elems;
   if (params.n_dim == 3) {
     for (Int i_element = 0; i_element < elems_sz; ++i_element) {
       auto& elem = elems[i_element];
@@ -565,10 +566,14 @@ void Accessible_mesh::_fit_surface() {
           set_vertices(inside);
           inside.active_shape().is_new = false;
           inside.active_shape().for_matching = true;
-          elem.face_record[2*i_dim + !i_sign] = inside_sn;
+          Int inside_ind = new_elems.size();
+          elem.face_record[2*i_dim + !i_sign] = inside_ind;
+          new_elems.push_back(&inside);
           np[i_dim] += math::sign(i_sign);
           Int surface_sn = _add_element(rl, true, np, 1, bf, *inside.tree->graft(rl, np));
           Element& surface = def.elems.at(elem.refinement_level(), surface_sn);
+          Int surface_ind = new_elems.size();
+          new_elems.push_back(&surface);
           set_vertices(surface);
           surface.active_shape().is_new = false;
           surface.active_shape().for_matching = true;
@@ -605,7 +610,8 @@ void Accessible_mesh::_fit_surface() {
                          "match to inside");
                 _extrude_cons[1].emplace_back(&_neighbor_cons[1].back());
                 matched_elems[2*j_dim + j_sign] = &match_elem;
-                elem.face_record[2*j_dim + j_sign] = sn;
+                elem.face_record[2*j_dim + j_sign] = new_elems.size();
+                new_elems.push_back(&match_elem);
                 for (bool k_sign : {0, 1}) {
                   int i_vert =   i_sign*math::pow(2, 2 - i_dim)
                                + j_sign*math::pow(2, 2 - j_dim)
@@ -628,8 +634,8 @@ void Accessible_mesh::_fit_surface() {
                                "Vertex pos is not finite.")
                 }
               } else {
-                elem.face_record[2*j_dim + j_sign] = inside_sn;
-                inside.face_record[2*j_dim + j_sign] = surface_sn;
+                elem.face_record[2*j_dim + j_sign] = inside_ind;
+                inside.face_record[2*j_dim + j_sign] = surface_ind;
               }
             }
           }
@@ -714,12 +720,11 @@ void Accessible_mesh::_fit_surface() {
         Element& elem = *con.face(i_side).element();
         if (elem.face_record[dir.i_face(i_side)] >= 0) {
           replace = true;
-          Element* new_elem = &def.elems.at(elem.refinement_level(), elem.face_record[dir.i_face(i_side)]);
+          Element* new_elem = new_elems[elem.face_record[dir.i_face(i_side)]];
           elem_arr[i_side] = new_elem;
           to_connect[i_side] = std::vector<Element*>(4, new_elem);
           if (elem_arr[i_side]->face_record[dir.i_face(i_side)] >= 0) {
-            Element* surf_elem = &def.elems.at(elem.refinement_level(),
-                                               elem_arr[i_side]->face_record[dir.i_face(i_side)]);
+            Element* surf_elem = new_elems[elem_arr[i_side]->face_record[dir.i_face(i_side)]];
             surfaces[i_side] = surf_elem;
             for (int i = 0; i < 2; ++i) {
               int i_bf = surf_elem->active_shape().boundary_face();
@@ -751,24 +756,24 @@ void Accessible_mesh::_fit_surface() {
     // replacing refined connections
     for (int i_ref = 0; i_ref < face_refs_sz; ++i_ref) {
       auto& ref = _face_refs[i_ref][0];
-      std::array<std::vector<Element*>, 2> old_elems = ref.elements();
+      std::array<std::vector<Element*>, 2> old_elements = ref.elements();
       auto dir = ref.get_direction();
       bool replace = false;
-      std::array<std::vector<Element*>, 2> new_elems = old_elems;
+      std::array<std::vector<Element*>, 2> new_elements = old_elements;
       int n_fine = params.n_vertices()/2;
       for (int i_side = 0; i_side < 2; ++i_side) {
         for (int i_elem = 0; i_elem < n_fine; ++i_elem) {
-          int rec = old_elems[i_side][i_elem]->face_record[dir.i_face(i_side)];
-          if (rec >= 0 && old_elems[i_side][i_elem]->deformed()) {
-            Element& elem = def.elems.at(old_elems[i_side][i_elem]->refinement_level(), rec);
-            new_elems[i_side][i_elem] = &elem;
+          Int rec = old_elements[i_side][i_elem]->face_record[dir.i_face(i_side)];
+          if (rec >= 0 && old_elements[i_side][i_elem]->deformed()) {
+            Element& elem = *new_elems[rec];
+            new_elements[i_side][i_elem] = &elem;
             replace = true;
             rec = elem.face_record[dir.i_face(i_side)];
             if (rec >= 0) {
-              Element& surface = def.elems.at(elem.refinement_level(), rec);
+              Element& surface = *new_elems[rec];
               int bf = surface.active_shape().boundary_face();
               if (bf >= 0 && math::row_coordinate(2, 2, bf/2 > 3 - bf/2 - dir.i_dim[i_side], i_elem) == bf%2) {
-                new_elems[i_side][i_elem] = &surface;
+                new_elements[i_side][i_elem] = &surface;
               }
             }
           }
@@ -776,9 +781,9 @@ void Accessible_mesh::_fit_surface() {
       }
       if (replace) {
         for (int i_side = 0; i_side < 2; ++i_side) {
-          for (Element* elem : old_elems[i_side]) elem->face(dir.i_face(i_side)).disconnect();
+          for (Element* elem : old_elements[i_side]) elem->face(dir.i_face(i_side)).disconnect();
         }
-        _connect(new_elems, dir, "hanging replacement");
+        _connect(new_elements, dir, "hanging replacement");
       }
     }
     // connect by shared vertices
@@ -788,7 +793,7 @@ void Accessible_mesh::_fit_surface() {
         std::array<int, 2> dim_arr;
         std::array<bool, 2> sign_arr;
         for (int i_side = 0; i_side < 2; ++i_side) {
-          elem_arr[i_side] = &def.elems.at(vert.record[6*i_side], vert.record[6*i_side + 1]);
+          elem_arr[i_side] = new_elems[vert.record[6*i_side + 1]];
           dim_arr[i_side] = vert.record[6*i_side + 2];
           sign_arr[i_side] = vert.record[6*i_side + 3];
           HEXED_ASSERT(elem_arr[i_side]->record != 2, "attempt to connect with doomed element")
@@ -819,6 +824,7 @@ void Accessible_mesh::_fit_surface() {
   { // add another layer of extruded elements to improve mesh quality on sharp edges
     auto& elem_list = def.elements();
     Int elems_sz = elem_list.size();
+    new_elems.clear();
     // delete boundary connections so we can add new elements in their place
     erase_if(_bound_cons, [this](Boundary_connection& con){return con.boundary_condition() == 2*params.n_dim;});
     auto& all_elems = elements();
@@ -844,7 +850,8 @@ void Accessible_mesh::_fit_surface() {
         for (int j_face = 0; j_face < 2*params.n_dim; ++j_face) new_elem.face_record[j_face] = -1;
         new_elem.active_shape().extruded_direction = i_face;
         new_elem.active_shape().for_matching = elem.active_shape().for_matching;
-        elem.face_record[i_face] = sn;
+        elem.face_record[i_face] = new_elems.size();
+        new_elems.push_back(&new_elem);
         HEXED_ASSERT(!elem.is_connected(i_face), "element face is already connected")
         for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
           Mat<3> pos = elem.active_shape().vertex(i_vert).unwarped_point();
@@ -890,7 +897,7 @@ void Accessible_mesh::_fit_surface() {
       Element& elem = elem_list[i_elem];
       int i_face = get_i_face(elem);
       if (i_face >= 0) {
-        Element& new_elem = def.elems.at(elem.refinement_level(), elem.face_record[i_face]);
+        Element& new_elem = *new_elems[elem.face_record[i_face]];
         std::array<Element*, 2> el_arr {&new_elem, &elem};
         _connect(el_arr, {{i_face/2, i_face/2}, {!(i_face%2), bool(i_face%2)}, 0}, "old to new");
         _extrude_cons[0].emplace_back(&_neighbor_cons[1].back());
@@ -904,7 +911,7 @@ void Accessible_mesh::_fit_surface() {
         if (elem) {
           int i_face = get_i_face(*elem);
           if (i_face >= 0) {
-            el_arr[i_elem] = &def.elems.at(elem->refinement_level(), elem->face_record[i_face]);
+            el_arr[i_elem] = new_elems[elem->face_record[i_face]];
           }
         }
       }
@@ -915,31 +922,31 @@ void Accessible_mesh::_fit_surface() {
         for (auto& ref : _face_refs[i_ref]) {
           int n_fine = params.n_vertices()/2;
           Connection_direction dir = ref.get_direction();
-          auto orig_elems = ref.elements();
+          auto old_elements = ref.elements();
           bool any_connected = false;
           bool all_connected = true;
           bool has_extrude = false;
-          std::array<std::vector<Element*>, 2> new_elems;
+          std::array<std::vector<Element*>, 2> new_elements;
           for (int i_side = 0; i_side < 2; ++i_side) {
-            new_elems[i_side].resize(n_fine, nullptr);
+            new_elements[i_side].resize(n_fine, nullptr);
             for (int i_elem = 0; i_elem < n_fine; ++i_elem) {
-              auto& elem = *orig_elems[i_side][i_elem];
+              auto& elem = *old_elements[i_side][i_elem];
               int i_face = get_i_face(elem);
               if (i_face >= 0) {
                 has_extrude = true;
-                new_elems[i_side][i_elem] = &def.elems.at(elem.refinement_level(), elem.face_record[i_face]);
+                new_elements[i_side][i_elem] = new_elems[elem.face_record[i_face]];
                 int i_dim = i_face/2 > 3 - i_face/2 - dir.i_dim[i_side];
                 int j_elem = i_elem - math::sign(math::row_coordinate(2, 2, i_dim, i_elem))*math::pow(2, 1 - i_dim);
-                new_elems[i_side][j_elem] = new_elems[i_side][i_elem];
-                any_connected = any_connected || new_elems[i_side][i_elem]->is_connected(dir.i_face(i_side));
-                all_connected = all_connected && new_elems[i_side][i_elem]->is_connected(dir.i_face(i_side));
+                new_elements[i_side][j_elem] = new_elements[i_side][i_elem];
+                any_connected = any_connected || new_elements[i_side][i_elem]->is_connected(dir.i_face(i_side));
+                all_connected = all_connected && new_elements[i_side][i_elem]->is_connected(dir.i_face(i_side));
               }
             }
           }
           if (has_extrude) {
             HEXED_ASSERT(any_connected == all_connected,
                          "If any of the elements are already connected then they all must be.")
-            if (!any_connected) _connect(new_elems, dir, "secondary hanging replacment");
+            if (!any_connected) _connect(new_elements, dir, "secondary hanging replacment");
           }
         }
       }

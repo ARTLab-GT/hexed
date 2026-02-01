@@ -17,6 +17,7 @@ class Accessible_mesh : public Mesh {
   Storage_params params;
   int n_vert;
   double root_sz;
+  std::array<std::vector<std::unique_ptr<Element>>, 2> _elements; // {cartesian, deformed}
   Mesh_by_type<Element> car;
   Mesh_by_type<Element> def;
   // create a `Vector_view` that can look at `def.elements()` as `Element&`s.

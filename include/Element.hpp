@@ -49,7 +49,7 @@ class Element : public Kernel_element, public Mortal {
   friend Accessible_mesh; // necessary for `Accessible_mesh::set_mask`... need a better way to do this
 
   public:
-  std::array<int, 6> face_record; //!< \brief for algorithms to book-keep information related to faces
+  std::array<Int, 6> face_record; //!< \brief for algorithms to book-keep information related to faces
   //! \brief Pointer to state data at faces. Must be populated by user
   double uncertainty = 0; //!< \brief refinement algorithms should set this value to some uncertainty metric
   Reciprocal_ptr<Element, Tree> tree; //!< \brief `Tree` this element was created from
