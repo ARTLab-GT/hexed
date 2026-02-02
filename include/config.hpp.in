@@ -29,6 +29,7 @@ constexpr int max_row_size = {[options["max_row_size"]]};
 //! \brief number of threads with which to execute parallel regions
 constexpr int n_threads = {[options["n_threads"]]};
 #endif
+#define HEXED_USE_MPI {[int(options["compiler"] == "openmpi")]}
 #define HEXED_USE_XDMF {[int(options["use_xdmf"])]}
 #define HEXED_USE_TECPLOT {[int(options["use_tecio"])]}
 #define HEXED_USE_NLOPT 0
