@@ -1,5 +1,9 @@
 #include <filesystem>
 #include <cctype>
+#include <hexed/config.hpp>
+#if HEXED_USE_MPI
+#include <mpi.h>
+#endif
 #include <hexed/Case.hpp>
 #include <hexed/Simplex_geom.hpp>
 #include <hexed/read_csv.hpp>
@@ -283,16 +287,49 @@ void Case::_update_monitors() {
   }
 }
 
+void Case::_synch_variables() {
+  #if HEXED_USE_MPI
+  std::vector<std::string> names = _inter.variables->names();
+  std::vector<int> ints;
+  std::vector<double> doubles;
+  std::vector<char> strings;
+  std::vector<char> int_names;
+  std::vector<char> double_names;
+  std::vector<char> string_names;
+  int n_strings = 0;
+  for (std::string name : names) {
+    if (_inter.variables->lookup<int>(name)) {
+      int_names.insert(int_names.end(), name.c_str(), name.c_str() + name.size() + 1);
+      ints.push_back(_vari(name));
+    } else if (_inter.variables->lookup<double>(name)) {
+      double_names.insert(double_names.end(), name.c_str(), name.c_str() + name.size() + 1);
+      doubles.push_back(_vard(name));
+    } else if (_inter.variables->lookup<std::string>(name)) {
+      string_names.insert(string_names.end(), name.c_str(), name.c_str() + name.size() + 1);
+      std::string s = _vars(name);
+      strings.insert(strings.end(), s.c_str(), s.c_str() + s.size() + 1);
+      ++n_strings;
+    } else {
+      HEXED_THROW(str_cat("Variable `", name, "` is not a sendable type."))
+    }
+  }
+  std::vector<int> counts {int(ints.size()), int(doubles.size()), int(strings.size()),
+                           int(int_names.size()), int(double_names.size()), int(string_names.size()), int(n_strings)};
+  MPI_Bcast(counts.data(), 7, MPI_INT, 0, MPI_COMM_WORLD);
+  MPI_Bcast(ints.data(), counts[0], MPI_INT, 0, MPI_COMM_WORLD);
+  MPI_Bcast(doubles.data(), counts[1], MPI_DOUBLE, 0, MPI_COMM_WORLD);
+  MPI_Bcast(strings.data(), counts[2], MPI_CHAR, 0, MPI_COMM_WORLD);
+  MPI_Bcast(int_names.data(), counts[3], MPI_CHAR, 0, MPI_COMM_WORLD);
+  MPI_Bcast(double_names.data(), counts[4], MPI_CHAR, 0, MPI_COMM_WORLD);
+  MPI_Bcast(string_names.data(), counts[5], MPI_CHAR, 0, MPI_COMM_WORLD);
+  #endif
+}
+
 Case::Case(std::string input_script)
 : _start_time{std::chrono::system_clock::to_time_t(std::chrono::system_clock::now())}
 , _log_residual_hist{.4}
 {
   _inter.variables->assign("input_script", input_script);
-  _inter.variables->assign("version_major", config::version_major);
-  _inter.variables->assign("version_minor", config::version_minor);
-  _inter.variables->assign("version_patch", config::version_patch);
-  _inter.variables->assign<std::string>("commit", config::commit);
-  _inter.variables->assign("vis_default_format", Visualizer::default_format);
   _inter.variables->assign<int>("start_time", _start_time);
 
   // create custom Heisenberg variables
@@ -501,6 +538,7 @@ Case::Case(std::string input_script)
                                  transport_models[1], turb_model, _inter.variables));
     _solver().mesh().add_tree(_make_extremal_bcs(), mesh_extremes(all, 0));
     _solver().set_fix_nonphysical(_vari("fix_nonphysical"));
+    _synch_variables();
     return "";
   }));
 

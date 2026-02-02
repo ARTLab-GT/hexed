@@ -9,6 +9,7 @@
 
 namespace hexed {
 
+//! \todo This is clearly an iceberg class.
 class Case {
   std::unique_ptr<Solver> _solver_ptr;
   Solver& _solver();
@@ -34,6 +35,7 @@ class Case {
   std::string _assignment(std::string var_name);
   std::function<bool(Element&, int)> _ref_crit(std::string name);
   void _update_monitors();
+  void _synch_variables();
   public:
   Case(std::string input_script = "interactive.hil");
   Case(const Case&) = delete;

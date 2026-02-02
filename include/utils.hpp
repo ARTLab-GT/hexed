@@ -100,5 +100,10 @@ std::string str_cat(T arg, U... args) {
   return to_string(arg) + str_cat(args...);
 }
 
+//! \brief If compiled with MPI, returns the process rank in `MPI_COMM_WORLD`. If not, returns 0.
+int world_rank();
+//! \brief If compiled with MPI, returns the number of processes in `MPI_COMM_WORLD`. If not, returns 1.
+int world_size();
+
 }
 #endif
