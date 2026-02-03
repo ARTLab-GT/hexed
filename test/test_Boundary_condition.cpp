@@ -10,7 +10,7 @@ TEST_CASE("Freestream") {
   const int row_size = hexed::config::max_row_size;
   hexed::Storage_params params {3, 5, 3, row_size};
   hexed::Tree tree(3, 1.);
-  hexed::Element element {params, tree};
+  hexed::Element element(params, tree, false);
   const int n_qpoint = row_size*row_size;
   hexed::Freestream freestream {hexed::Mat<5>{10., 30., -20., 1.3, 1.2e5}};
   hexed::Boundary_connection con(element.face(2), 0, 0);
@@ -37,7 +37,7 @@ TEST_CASE("Riemann_invariants") {
   const int row_size = hexed::config::max_row_size;
   hexed::Storage_params params {3, 5, 3, row_size};
   hexed::Tree tree(3, 1.);
-  hexed::Element element {params, tree};
+  hexed::Element element(params, tree, false);
   const int n_qpoint = row_size*row_size;
   hexed::Mat<5> fs {10., 30., -20., 1.3, 4e5};
   hexed::Riemann_invariants ri {fs};
@@ -220,7 +220,7 @@ TEST_CASE("Copy") {
   const int row_size = hexed::config::max_row_size;
   hexed::Storage_params params {3, 5, 3, row_size};
   hexed::Tree tree(3, 1.);
-  hexed::Element element {params, tree};
+  hexed::Element element(params, tree, false);
   const int n_qpoint = row_size*row_size;
   hexed::Copy copy;
   hexed::Boundary_connection con(element.face(2), 0, 0);

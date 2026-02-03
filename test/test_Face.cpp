@@ -13,8 +13,8 @@ TEST_CASE("Face") {
   REQUIRE(!f.associated());
   REQUIRE(f.element() == nullptr);
   hexed::Tree tree(3, 1.);
-  hexed::Element elem0(params, tree);
-  hexed::Element elem1(params, tree);
+  hexed::Element elem0(params, tree, false);
+  hexed::Element elem1(params, tree, false);
   f.associate(elem0);
   REQUIRE(f.element() == &elem0);
   REQUIRE(f.associated());
