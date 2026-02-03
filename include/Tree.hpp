@@ -4,7 +4,6 @@
 #include <memory>
 #include "math.hpp"
 #include "Element.hpp"
-#include "Deformed_element.hpp"
 #include "Array.hpp"
 #include "Visualizer.hpp"
 
@@ -56,15 +55,13 @@ class Tree : public Mortal {
   //! \brief Reads a tree from a file previously written with `write()`.
   //! \details New trees will automatically `update_indices()`
   //! (resulting in the same `leaf_index()` and `n_leaves()` as the original)
-  //! but will forget the `Tree::elem`, `Tree::def_elem`, and `Tree::misc_data`.
+  //! but will forget the `Tree::elem` and `Tree::misc_data`.
   //! File extension (`.tree.h5`) is added automatically.
   Tree(std::string file_name);
   virtual ~Tree();
   const int n_dim;
   //! \brief `Element` generated from this tree (to be managed by the user of this class)
   Reciprocal_ptr<Tree, Element> elem;
-  //! \brief if `elem` points to a deformed element, this can also be set to allow it to be accessed as deformed
-  Deformed_element* def_elem = nullptr;
   //! \brief As the name implies, used to store whatever random information you want
   std::vector<int> misc_data;
 

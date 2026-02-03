@@ -21,17 +21,12 @@ class Accessible_mesh;
 
 /*! \brief Stores data associated with one mesh element.
  * \details Container only---does not have implementations of or information about the basis and algorithms.
- * This class represents a Cartesian (i.e., regular) element.
- * See also derived class `Deformed_element`.
  */
 class Element : public Kernel_element, public Mortal {
   protected:
-  // constructor that allows the vertices to be created as mobile, for the  benefit of `Deformed_element`
-  Element(Storage_params, Tree&, bool mobile_vertices, int aniso_r_level, bool is_def);
   Mat<3> _compute_pos() const;
   Storage_params params;
   int n_dim;
-  int _aniso_r_level;
   std::unique_ptr<next::Element_shape> _shape;
 
   private:
@@ -43,6 +38,7 @@ class Element : public Kernel_element, public Mortal {
   Array<double> _vertex_data;
   std::array<double*, 6> faces; //!< layout: [2*i_dim + face_sign][i_var][i_qpoint]
   int _mask;
+  bool _is_def;
   // may contain a fake element that `this` is a subset of
   std::shared_ptr<next::Element_shape> _fake_shape;
   std::vector<Face> _faces;
@@ -51,12 +47,10 @@ class Element : public Kernel_element, public Mortal {
   friend Accessible_mesh; // necessary for `Accessible_mesh::set_mask`... need a better way to do this
 
   public:
-  std::array<int, 6> face_record; //!< \brief for algorithms to book-keep information related to faces
+  std::array<Int, 6> face_record; //!< \brief for algorithms to book-keep information related to faces
   //! \brief Pointer to state data at faces. Must be populated by user
   double uncertainty = 0; //!< \brief refinement algorithms should set this value to some uncertainty metric
-  static constexpr bool is_deformed = false; //!< \brief is this `Element` subclass deformed?
   Reciprocal_ptr<Element, Tree> tree; //!< \brief `Tree` this element was created from
-  bool unrefinement_locked = false; //!< \brief if this is set to `true`, `Mesh_interface::update()` won't unrefine it
   //! \brief if `true`, this element has a face on the surface which was not properly snapped
   bool snapping_problem = false;
   //! \brief once any faces of this element have been snapped to the surface, set this to `false`
@@ -68,24 +62,23 @@ class Element : public Kernel_element, public Mortal {
   bool has_shock;
   bool spread_shock;
 
-  Element(Storage_params, Tree& tree, int aniso_ref_level = 0);
+  Element(Storage_params, Tree& tree, bool is_deformed);
   //! \details Can't copy an Element. Doing so would have to either duplicate or break vertex connections,
   //! both of which seem error prone.
   Element(const Element&) = delete;
   Element& operator=(const Element&) = delete;
   ~Element() = default;
 
-  virtual inline bool get_is_deformed() {return is_deformed;} //!< for determining whether a pointer is deformed
+  inline bool get_is_deformed() {return _is_def;}
   bool is_extruded();
   Storage_params storage_params() const;
   Array<double> position(const Basis&) const;
   Array<double> face_position(const Basis&) const;
-  virtual void set_jacobian(const Basis& basis);
+  void set_jacobian(const Basis& basis);
   double nominal_size() const;
   double nominal_shape(int i_dim) const override;
   double nominal_volume() const;
   int refinement_level();
-  int aniso_ref_level();
   int& desired_refinement(int i_dim);
   int desired_refinement(int i_dim) const;
   Array<int> refinement_floor();
@@ -112,13 +105,10 @@ class Element : public Kernel_element, public Mortal {
 
   /*! \brief Compute the Jacobian matrix.
    * \details I.e., derivative of `i_dim`th
-   * physical coordinate wrt `j_dim`th reference coordinate. Trivial for this
-   * class, may be non-trivial for derived (see `Deformed_element`).
-   * For convenience, not performance.
-   * For high-performance, use `double* Deformed_element::jacobian()`
+   * physical coordinate wrt `j_dim`th reference coordinate.
    */
-  virtual double jacobian(int i_dim, int j_dim, int i_qpoint) const;
-  virtual inline double jacobian_determinant(int i_qpoint) const {return 1.;} //!< \brief determinant of `jacobian`
+  double jacobian(int i_dim, int j_dim, int i_qpoint) const;
+  double jacobian_determinant(int i_qpoint) const;
   //! \brief Effective element dimensions accounting for deformation.
   //! \details layout: [i_dim]
   //! `mean_shape[i_dim]` is the mean over the element of the norm of the `i_dim`th column of the Jacobian matrix.
@@ -153,7 +143,9 @@ class Element : public Kernel_element, public Mortal {
   double* face(int i_face, bool is_ldg) override;
   bool deformed() const override;
   double* reference_level_normals() override;
+  const double* reference_level_normals() const;
   double* jacobian_determinant() override;
+  const double* jacobian_determinant() const;
   double* kernel_face_normal(int i_face) override;
   double* debug_variables() override;
   double& uncert() override;

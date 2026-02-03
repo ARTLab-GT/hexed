@@ -365,7 +365,6 @@ void Solver::write_state(std::string file_name) {
 }
 
 void Solver::calc_jacobian() {
-  acc_mesh->valid().assert_valid();
   _preti_masks = acc_mesh->preti_masks(basis, _namespace->get<int>("preti"));
   // compute element jacobians
   auto& elements = acc_mesh->elements();
@@ -490,7 +489,6 @@ void Solver::update_wall_dist(Int n_iter) {
 }
 
 void Solver::initialize(std::string(expr)) {
-  acc_mesh->assert_valid();
   std::vector<std::string> state_vars;
   for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) state_vars.push_back("momentum" + std::to_string(i_dim));
   state_vars.push_back("density");
@@ -674,8 +672,8 @@ void Solver::update_art_visc_smoothness() {
           }
         }
       }
-      sw_adv["cartesian"].work_units_completed += acc_mesh->cartesian().elements().size();
-      sw_adv["deformed" ].work_units_completed += acc_mesh->deformed ().elements().size();
+      sw_adv["cartesian"].work_units_completed += acc_mesh->categorized_elements(0).size();
+      sw_adv["deformed" ].work_units_completed += acc_mesh->categorized_elements(1).size();
     }
   }
   sw_adv["setup"].work_units_completed += elements.size();
@@ -1330,7 +1328,7 @@ void Solver::update_bound_conds() {
 }
 
 void Solver::compute_lts_constraints() {
-  auto& elems = acc_mesh->deformed().elements();
+  auto& elems = acc_mesh->categorized_elements(1);
   int nd = params.n_dim;
   int nq = params.n_qpoint();
   int n_cheby = _namespace->get<int>("n_cheby_bl");
@@ -1527,16 +1525,6 @@ bool Solver::fix_nonphysical(double stability_ratio, int sub_iter) {
 void Solver::reset_counters() {
   status.fix_nonphys_iters = 0;
   _namespace->assign("fix_iters", 0);
-}
-
-std::vector<double> Solver::sample(int ref_level, bool is_deformed, int serial_n, int i_qpoint,
-                                   const Qpoint_func& func) {
-  return func(acc_mesh->element(ref_level, is_deformed, serial_n), basis, i_qpoint,
-                                _namespace->get<double>("flow_time"));
-}
-
-std::vector<double> Solver::sample(int ref_level, bool is_deformed, int serial_n, const Element_func& func) {
-  return func(acc_mesh->element(ref_level, is_deformed, serial_n), basis, _namespace->get<double>("flow_time"));
 }
 
 std::vector<double> Solver::integral_field(const Qpoint_func& integrand) {

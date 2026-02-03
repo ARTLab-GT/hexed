@@ -5,18 +5,18 @@
 
 namespace hexed {
 
-Element::Element(Storage_params params_arg, Tree& t, bool mobile_vertices, int aniso_r_level, bool is_def)
+Element::Element(Storage_params params_arg, Tree& t, bool is_def)
 : params(params_arg)
 , n_dim(params.n_dim)
-, _aniso_r_level{aniso_r_level}
 , n_dof(params.n_dof())
 , n_vert(params.n_vertices())
-, data_size{params.n_dof_numeric() + config::debug_variables*params.n_qpoint() + n_dim}
+, data_size{params.n_dof_numeric() + (config::debug_variables + is_def*(n_dim*n_dim + 1))*params.n_qpoint() + n_dim}
 , face_size{(is_def*params.n_dim +
              std::max(2*params.n_var, params.n_dim + params.n_advection(params.row_size)))*params.n_face_qpoint()}
 , data{Eigen::VectorXd::Zero(data_size + 2*n_dim*face_size)}
 , _vertex_data({3, params.n_vertices()})
 , _mask{0}
+, _is_def{is_def}
 , _refinement_data{Array<int>::make_uniform({2, params.n_dim}, 0)}
 , tree(this)
 , residual{0.}
@@ -39,10 +39,6 @@ Element::Element(Storage_params params_arg, Tree& t, bool mobile_vertices, int a
   for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) _vertex_data(0) += 1./nominal_shape(i_dim);
   _vertex_data(0) = 1./_vertex_data(0);
 }
-
-Element::Element(Storage_params params_arg, Tree& t, int aniso_r_level)
-: Element(params_arg, t, false, aniso_r_level, false)
-{}
 
 bool Element::is_extruded() {return tree.value().is_graft();}
 Storage_params Element::storage_params() const {return params;}
@@ -101,13 +97,101 @@ Array<double> Element::face_position(const Basis& basis) const {
   return face_pos;
 }
 
-void Element::set_jacobian(const Basis& basis) {}
+void Element::set_jacobian(const Basis& basis) {
+  if (!_is_def) return;
+  const int n_qpoint = params.n_qpoint();
+  // compute jacobian
+  next::Element_shape& act_shape = active_shape();
+  Array<double> jac({n_dim, n_dim, n_qpoint});
+  auto diff_mat = act_shape.basis().diff_mat();
+  Array<double> shape_pos = act_shape.points();
+  for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+    for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
+      auto jac_entry = jac(i_dim)(j_dim).vector();
+      jac_entry = math::dimension_matvec(diff_mat, shape_pos(i_dim).vector(), j_dim)/act_shape.nominal_shape()(j_dim);
+      for (int k_dim = 0; k_dim < n_dim; ++k_dim) {
+        Mat<> sample = basis.nodes();
+        next::Element_shape& s = shape();
+        if (s.glued()) {
+          auto coords = s.glued_corners();
+          sample = Mat<>::Constant(params.row_size, coords[0][k_dim]) + (coords[1][k_dim] - coords[0][k_dim])*sample;
+        }
+        jac_entry = math::dimension_matvec(act_shape.basis().interpolate(sample), jac_entry, k_dim);
+      }
+    }
+  }
+  // compute interior normals
+  for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
+    Eigen::MatrixXd qpoint_jac(n_dim, n_dim);
+    for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+      for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
+        qpoint_jac(i_dim, j_dim) = jac(i_dim)(j_dim)[i_qpoint];
+      }
+    }
+    reference_level_normals()[n_dim*n_dim*n_qpoint + i_qpoint] = qpoint_jac.determinant();
+    for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+      Eigen::MatrixXd copy = qpoint_jac;
+      for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
+        copy(Eigen::all, i_dim).setUnit(j_dim);
+        reference_level_normals()[(i_dim*n_dim + j_dim)*n_qpoint + i_qpoint] = copy.determinant();
+      }
+    }
+  }
+  // write surface normals to faces
+  int nfq = n_qpoint/params.row_size;
+  for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+    for (int sign = 0; sign < 2; ++sign) {
+      Eigen::MatrixXd bound_mat = basis.boundary()(sign, Eigen::all);
+      Eigen::MatrixXd face_jac(nfq, n_dim*n_dim);
+      for (int i_jac = 0; i_jac < n_dim*n_dim; ++i_jac) {
+        face_jac(Eigen::all, i_jac)
+          = math::dimension_matvec(bound_mat, jac(i_jac/n_dim)(i_jac%n_dim).vector(), i_dim);
+      }
+      for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
+        Eigen::MatrixXd qpoint_jac(n_dim, n_dim);
+        for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
+          for (int k_dim = 0; k_dim < n_dim; ++k_dim) {
+            qpoint_jac(j_dim, k_dim) = face_jac(i_qpoint, j_dim*n_dim + k_dim);
+          }
+        }
+        for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
+          qpoint_jac(Eigen::all, i_dim).setUnit(j_dim);
+          HEXED_ASSERT(face(2*i_dim + sign).normal().shape()[0] == n_dim, "normal has wrong size")
+          face(2*i_dim + sign).normal()(j_dim)[i_qpoint] = qpoint_jac.determinant();
+          HEXED_ASSERT(std::isfinite(face(2*i_dim + sign).normal()(j_dim)[i_qpoint]), "non-finite normal")
+        }
+      }
+    }
+  }
+  // set local TSS
+  auto bound_mat = basis.boundary();
+  Eigen::MatrixXd vertex_nrml (params.n_vertices(), n_dim*n_dim);
+  for (int i_jac = 0; i_jac < n_dim*n_dim; ++i_jac) {
+    // extrapolate one entry of the Jacobian to the vertex
+    Eigen::Map<Mat<>> rln(reference_level_normals() + i_jac*params.n_qpoint(), n_qpoint);
+    vertex_nrml.col(i_jac) = math::hypercube_matvec(bound_mat, rln);
+  }
+  Eigen::Map<Mat<>> jac_det(jacobian_determinant(), n_qpoint);
+  Eigen::VectorXd vertex_det = math::hypercube_matvec(bound_mat, jac_det);
+  for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
+    double norm_sum = 0.;
+    for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+      double norm_sq = 0.;
+      for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
+        double coef = vertex_nrml(i_vert, i_dim*n_dim + j_dim);
+        norm_sq += coef*coef;
+      }
+      norm_sum += std::sqrt(norm_sq)/nominal_shape(i_dim);
+    }
+    // for deformed elements this is a essentially a measure of the amount of stretching in each dimension
+    vertex_time_step_scale(i_vert) = vertex_det(i_vert)/norm_sum;
+  }
+}
 
 double Element::nominal_size() const {return tree.value().nominal_size();}
 double Element::nominal_shape(int i_dim) const {return tree.value().nominal_shape()[i_dim];}
 double Element::nominal_volume() const {return tree.value().nominal_shape().prod();}
 int Element::refinement_level() {return tree.value().refinement_level();}
-int Element::aniso_ref_level() {return _aniso_r_level;}
 int& Element::desired_refinement(int i_dim) {return _refinement_data(0)[i_dim];}
 int Element::desired_refinement(int i_dim) const {return _refinement_data(0)[i_dim];}
 Array<int> Element::refinement_floor() {return _refinement_data(1);}
@@ -202,7 +286,25 @@ double* Element::advection_state() {
 }
 
 double Element::jacobian(int i_dim, int j_dim, int i_qpoint) const {
-  return (i_dim == j_dim) ? 1. : 0.;
+  if (_is_def) {
+    Mat<dyn, dyn> inv(n_dim, n_dim);
+    for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+      for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
+        inv(i_dim, j_dim) = reference_level_normals()[(i_dim*n_dim + j_dim)*params.n_qpoint() + i_qpoint];
+      }
+    }
+    return inv.inverse()(i_dim, j_dim)*jacobian_determinant(i_qpoint);
+  } else {
+    return (i_dim == j_dim) ? 1. : 0.;
+  }
+}
+
+double Element::jacobian_determinant(int i_qpoint) const {
+  if (_is_def) {
+    return jacobian_determinant()[i_qpoint];
+  } else {
+    return 1.;
+  }
 }
 
 double& Element::vertex_time_step_scale(int i_vertex) {
@@ -218,7 +320,8 @@ double& Element::vertex_fix_admis_coef(int i_vertex) {
 }
 
 Array<double> Element::spectral_uncert() {
-  int offset = params.n_dof_numeric() + config::debug_variables*params.n_qpoint();
+  int offset = params.n_dof_numeric()
+               + (config::debug_variables + _is_def*(params.n_dim*params.n_dim + 1))*params.n_qpoint();
   return Array<double>({params.n_dim}, data.data() + offset);
 }
 
@@ -329,17 +432,33 @@ next::Element_shape& Element::active_shape() {
 }
 
 double* Element::state() {return data.data();}
+
 double* Element::residual_cache() {
   int n = params.n_var + 3 + params.n_forcing + params.n_offset*params.n_advection(params.row_size);
   return data.data() + n*params.n_qpoint();
 }
+
 double* Element::face(int i_face, bool is_ldg) {
   return _faces[i_face].flow_state()(is_ldg).data();
 }
 
-bool Element::deformed() const {return false;}
-double* Element::reference_level_normals() {return nullptr;}
-double* Element::jacobian_determinant() {return nullptr;}
+bool Element::deformed() const {return _is_def;}
+
+double* Element::reference_level_normals() {
+  return _is_def ? data.data() + params.n_dof_numeric() + config::debug_variables*params.n_qpoint() : nullptr;
+}
+
+const double* Element::reference_level_normals() const {
+  return _is_def ? data.data() + params.n_dof_numeric() + config::debug_variables*params.n_qpoint() : nullptr;
+}
+
+double* Element::jacobian_determinant() {
+  return _is_def ? reference_level_normals() + params.n_dim*params.n_dim*params.n_qpoint() : nullptr;
+}
+
+const double* Element::jacobian_determinant() const {
+  return _is_def ? reference_level_normals() + params.n_dim*params.n_dim*params.n_qpoint() : nullptr;
+}
 
 double* Element::kernel_face_normal(int i_face) {
   Array<double> nrml = _faces[i_face].normal();
