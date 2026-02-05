@@ -1394,7 +1394,7 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, double root_size_arg
 
 Element& Accessible_mesh::_add_element(Tree& t, bool is_deformed, int surface_face) {
   Storage_params p = is_deformed ? _def_params : params;
-  _elements[is_deformed].push_back(std::make_unique<Element>(p, t, 0, is_deformed));
+  _elements[is_deformed].push_back(std::make_unique<Element>(p, t, is_deformed));
   Element& elem = *_elements[is_deformed].back();
   elem.create_shape(_blocks, surface_face);
   if (is_deformed) elem.create_fake(_blocks);
@@ -2847,15 +2847,11 @@ std::vector<std::unique_ptr<Accessible_mesh::Masked_mesh>> Accessible_mesh::pret
   while (masks.back()->kernel_mesh.elems.size()) {
     auto predicate = [this, iso, &root_arl](Element& elem){
       int level;
-      if (iso) {
-        if (elem.tree->is_graft()) {
-          Array<int> arl = elem.tree->anisotropic_refinement_level();
-          level = params.n_dim*arl.extreme(1) - arl.sum();
-        } else {
-          level = 0;
-        }
+      if (elem.tree->is_graft()) {
+        Array<int> arl = elem.tree->anisotropic_refinement_level();
+        level = params.n_dim*arl.extreme(1) - arl.sum();
       } else {
-        level = elem.aniso_ref_level();
+        level = 0;
       }
       return level >= _mask_levels;
     };

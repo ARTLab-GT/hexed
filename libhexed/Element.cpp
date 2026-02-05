@@ -5,10 +5,9 @@
 
 namespace hexed {
 
-Element::Element(Storage_params params_arg, Tree& t, bool mobile_vertices, int aniso_r_level, bool is_def)
+Element::Element(Storage_params params_arg, Tree& t, bool is_def)
 : params(params_arg)
 , n_dim(params.n_dim)
-, _aniso_r_level{aniso_r_level}
 , n_dof(params.n_dof())
 , n_vert(params.n_vertices())
 , data_size{params.n_dof_numeric() + (config::debug_variables + is_def*(n_dim*n_dim + 1))*params.n_qpoint() + n_dim}
@@ -40,10 +39,6 @@ Element::Element(Storage_params params_arg, Tree& t, bool mobile_vertices, int a
   for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) _vertex_data(0) += 1./nominal_shape(i_dim);
   _vertex_data(0) = 1./_vertex_data(0);
 }
-
-Element::Element(Storage_params params_arg, Tree& t, int aniso_r_level, bool is_deformed)
-: Element(params_arg, t, false, aniso_r_level, is_deformed)
-{}
 
 bool Element::is_extruded() {return tree.value().is_graft();}
 Storage_params Element::storage_params() const {return params;}
@@ -197,7 +192,6 @@ double Element::nominal_size() const {return tree.value().nominal_size();}
 double Element::nominal_shape(int i_dim) const {return tree.value().nominal_shape()[i_dim];}
 double Element::nominal_volume() const {return tree.value().nominal_shape().prod();}
 int Element::refinement_level() {return tree.value().refinement_level();}
-int Element::aniso_ref_level() {return _aniso_r_level;}
 int& Element::desired_refinement(int i_dim) {return _refinement_data(0)[i_dim];}
 int Element::desired_refinement(int i_dim) const {return _refinement_data(0)[i_dim];}
 Array<int> Element::refinement_floor() {return _refinement_data(1);}

@@ -24,11 +24,9 @@ class Accessible_mesh;
  */
 class Element : public Kernel_element, public Mortal {
   protected:
-  Element(Storage_params, Tree&, bool mobile_vertices, int aniso_r_level, bool is_def);
   Mat<3> _compute_pos() const;
   Storage_params params;
   int n_dim;
-  int _aniso_r_level;
   std::unique_ptr<next::Element_shape> _shape;
 
   private:
@@ -64,7 +62,7 @@ class Element : public Kernel_element, public Mortal {
   bool has_shock;
   bool spread_shock;
 
-  Element(Storage_params, Tree& tree, int aniso_ref_level = 0, bool is_deformed = false);
+  Element(Storage_params, Tree& tree, bool is_deformed);
   //! \details Can't copy an Element. Doing so would have to either duplicate or break vertex connections,
   //! both of which seem error prone.
   Element(const Element&) = delete;
@@ -81,7 +79,6 @@ class Element : public Kernel_element, public Mortal {
   double nominal_shape(int i_dim) const override;
   double nominal_volume() const;
   int refinement_level();
-  int aniso_ref_level();
   int& desired_refinement(int i_dim);
   int desired_refinement(int i_dim) const;
   Array<int> refinement_floor();
