@@ -3,6 +3,7 @@
 #include <mpi.h>
 #endif
 
+#include <thread>
 #include <hexed/Supporting_process.hpp>
 #include <hexed/utils.hpp>
 #include <hexed/Printer.hpp>
@@ -12,7 +13,21 @@ namespace hexed {
 Supporting_process::Supporting_process() {
   _input.synch_variables();
   _input.create_solver();
-  printers::info("Solver created.\n");
+  _standby();
+  printers::info("received\n");
+}
+
+void Supporting_process::_standby() {
+  #if HEXED_USE_MPI
+  MPI_Request request;
+  int flag = 0;
+  int buffer;
+  MPI_Ibcast(&buffer, 1, MPI_INT, 0, MPI_COMM_WORLD, &request);
+  while (!flag) {
+    MPI_Test(&request, &flag, MPI_STATUS_IGNORE);
+    if (!flag) std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  }
+  #endif
 }
 
 }

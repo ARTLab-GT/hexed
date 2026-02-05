@@ -9,7 +9,7 @@ class Supporting_process {
   public:
   Supporting_process();
   private:
-  void _synch_variables();
+  void _standby();
   Input _input;
 };
 
