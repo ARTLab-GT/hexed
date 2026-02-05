@@ -14,7 +14,8 @@ Supporting_process::Supporting_process() {
   _input.synch_variables();
   _input.create_solver();
   _standby();
-  printers::info("received\n");
+  _input.solver().mesh().balance_load();
+  _input.solver().mesh().gather_load();
 }
 
 void Supporting_process::_standby() {

@@ -3201,4 +3201,10 @@ void Accessible_mesh::visualize(std::string format, std::string file_name, doubl
   next::Block::visualize(format, file_name, seq, time);
 }
 
+void Accessible_mesh::balance_load() {
+}
+
+void Accessible_mesh::gather_load() {
+}
+
 }

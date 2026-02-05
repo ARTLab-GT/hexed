@@ -189,6 +189,8 @@ class Accessible_mesh : public Mesh {
   void visualize_deformed(std::string format, std::string file_name, double time = 0);
   void visualize(std::string format, std::string file_name, double time = 0) override;
   inline const Stopwatch_tree& stopwatch_tree() const override {return _stopwatch;}
+  void balance_load() override;
+  void gather_load() override;
 };
 
 }

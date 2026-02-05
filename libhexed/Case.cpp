@@ -545,10 +545,13 @@ Case::Case(std::string input_script)
     printers::info("Meshing complete with " + to_string(_solver().mesh().n_elements()) + " elements.\n", true);
     _solver().update_preti_iters();
     _solver().print_preti_iters();
+    #if HEXED_USE_MPI
+    // end the `Supporting_process`'s standby
     MPI_Request req;
     int buffer = 0;
     MPI_Ibcast(&buffer, 1, MPI_INT, 0, MPI_COMM_WORLD, &req);
     MPI_Wait(&req, MPI_STATUS_IGNORE);
+    #endif
     return "";
   }));
 

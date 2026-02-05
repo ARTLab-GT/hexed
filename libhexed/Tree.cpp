@@ -24,11 +24,11 @@ bool Tree::Connection_neighbors::valid() {
   return true;
 }
 
-Tree::Tree(int nd, double root_size, Mat<> origin)
+Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level)
 : n_dim{nd}
 , elem(this)
 , _root_sz{root_size}
-, _ref_level{Array<int>::make_uniform({nd}, 0)}
+, _ref_level{root_ref_level(0, n_dim).copy()}
 , _coords{Array<Int>::make_uniform({nd}, 0)}
 , _leaf_index{-1}
 , _total_index{-1}

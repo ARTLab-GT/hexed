@@ -97,6 +97,12 @@ class Mesh {
   //! \details For debugging. For actual simulations, use `Solver::visualize_field`.
   virtual void visualize(std::string format, std::string file_name, double time = 0) = 0;
   //!\}
+
+  //! \name MPI
+  //!\{
+  virtual void balance_load() = 0;
+  virtual void gather_load() = 0;
+  //!\}
 };
 
 }

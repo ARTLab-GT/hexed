@@ -51,7 +51,8 @@ class Tree : public Mortal {
    *   That is, the root element will have `nominal_position() == origin()`.
    *   `origin` must have at least `n_dim` elements, and only the first `n_dim` will be read.
    */
-  Tree(int n_dim, double root_size, Mat<> origin = Mat<>::Zero(3));
+  Tree(int n_dim, double root_size, Mat<> origin = Mat<>::Zero(3),
+       Array<int> root_ref_level = Array<int>::make_uniform({3}, 0));
   //! \brief Reads a tree from a file previously written with `write()`.
   //! \details New trees will automatically `update_indices()`
   //! (resulting in the same `leaf_index()` and `n_leaves()` as the original)
