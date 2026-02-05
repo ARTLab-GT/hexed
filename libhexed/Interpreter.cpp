@@ -7,7 +7,6 @@
 #include <hexed/Interpreter.hpp>
 #include <hexed/Path.hpp>
 #include <hexed/Printer.hpp>
-#include <hexed/Visualizer.hpp>
 
 namespace hexed {
 
@@ -364,13 +363,6 @@ Interpreter::Interpreter(std::vector<std::string> preload)
 , _input(100)
 , variables{std::make_shared<Namespace>()}
 {
-  // build-specific info
-  variables->assign("version_major", config::version_major);
-  variables->assign("version_minor", config::version_minor);
-  variables->assign("version_patch", config::version_patch);
-  variables->assign<std::string>("commit", config::commit);
-  variables->assign("vis_default_format", Visualizer::default_format);
-
   // create some Heisenberg variables
   variables->create("ask", new Namespace::Heisenberg<std::string>([this]() {return _input.get();}));
   variables->create("exit", new Namespace::Heisenberg<std::string>([this]() {

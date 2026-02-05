@@ -1,0 +1,24 @@
+#ifndef HEXED_INPUT_HPP_
+#define HEXED_INPUT_HPP_
+
+#include "Interpreter.hpp"
+#include "Solver.hpp"
+
+namespace hexed {
+
+//! \brief Translates input parameters into C++ objects.
+//! \details Doesn't create Heisenberg variables or run iterations.
+class Input {
+  public:
+  Input();
+  //! \brief Make a sub-namespace for all new user-created variables.
+  void subspace();
+  inline Solver& solver() {return *_solver;}
+  void synch_variables();
+  Interpreter inter;
+  private:
+  std::unique_ptr<Solver> _solver;
+};
+
+}
+#endif

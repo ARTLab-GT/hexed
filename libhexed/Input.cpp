@@ -1,0 +1,105 @@
+#include <hexed/config.hpp>
+#if HEXED_USE_MPI
+#include <mpi.h>
+#endif
+
+#include <hexed/Input.hpp>
+#include <hexed/utils.hpp>
+#include <hexed/Visualizer.hpp>
+
+namespace hexed {
+
+Input::Input() {
+  // build-specific info
+  inter.variables->assign("version_major", config::version_major);
+  inter.variables->assign("version_minor", config::version_minor);
+  inter.variables->assign("version_patch", config::version_patch);
+  inter.variables->assign<std::string>("commit", config::commit);
+  inter.variables->assign("vis_default_format", Visualizer::default_format);
+  // load Hexed-specific HIL code
+  inter.exec("$read {hexed.hil}");
+}
+
+void Input::subspace() {
+  std::shared_ptr<Namespace> space = std::make_shared<Namespace>();
+  space->supers.push_back(inter.variables);
+  inter.variables = space;
+}
+
+std::vector<std::string> parse(std::vector<char> raw) {
+  std::vector<std::string> strs;
+  char* c = raw.data();
+  while (c < raw.data() + raw.size()) {
+    strs.emplace_back(c);
+    c += strs.back().size() + 1;
+  }
+  return strs;
+}
+
+template <typename T>
+void assign(Namespace& space, std::vector<std::string> names, std::vector<T> values) {
+  for (int i = 0; i < int(names.size()); ++i) {
+    space.assign(names[i], values[i]);
+  }
+}
+
+void Input::synch_variables() {
+  #if HEXED_USE_MPI
+  if (world_rank() == 0) {
+    std::vector<std::string> names = inter.variables->names();
+    std::vector<int> ints;
+    std::vector<double> doubles;
+    std::vector<char> strings;
+    std::vector<char> int_names;
+    std::vector<char> double_names;
+    std::vector<char> string_names;
+    int n_strings = 0;
+    for (std::string name : names) {
+      if (inter.variables->lookup<int>(name)) {
+        int_names.insert(int_names.end(), name.c_str(), name.c_str() + name.size() + 1);
+        ints.push_back(inter.variables->get<int>(name));
+      } else if (inter.variables->lookup<double>(name)) {
+        double_names.insert(double_names.end(), name.c_str(), name.c_str() + name.size() + 1);
+        doubles.push_back(inter.variables->get<double>(name));
+      } else if (inter.variables->lookup<std::string>(name)) {
+        string_names.insert(string_names.end(), name.c_str(), name.c_str() + name.size() + 1);
+        std::string s = inter.variables->get<std::string>(name);
+        strings.insert(strings.end(), s.c_str(), s.c_str() + s.size() + 1);
+        ++n_strings;
+      } else {
+        HEXED_THROW(str_cat("Variable `", name, "` is not a sendable type."))
+      }
+    }
+    std::vector<int> counts {int(ints.size()), int(doubles.size()), int(strings.size()),
+                             int(int_names.size()), int(double_names.size()), int(string_names.size()),
+                             int(n_strings)};
+    MPI_Bcast(counts.data(), 7, MPI_INT, 0, MPI_COMM_WORLD);
+    MPI_Bcast(ints.data(), counts[0], MPI_INT, 0, MPI_COMM_WORLD);
+    MPI_Bcast(doubles.data(), counts[1], MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    MPI_Bcast(strings.data(), counts[2], MPI_CHAR, 0, MPI_COMM_WORLD);
+    MPI_Bcast(int_names.data(), counts[3], MPI_CHAR, 0, MPI_COMM_WORLD);
+    MPI_Bcast(double_names.data(), counts[4], MPI_CHAR, 0, MPI_COMM_WORLD);
+    MPI_Bcast(string_names.data(), counts[5], MPI_CHAR, 0, MPI_COMM_WORLD);
+  } else {
+    std::vector<int> counts(7);
+    MPI_Bcast(counts.data(), 7, MPI_INT, 0, MPI_COMM_WORLD);
+    std::vector<int> ints(counts[0]);
+    std::vector<double> doubles(counts[1]);
+    std::vector<char> strings(counts[2]);
+    std::vector<char> int_names(counts[3]);
+    std::vector<char> double_names(counts[4]);
+    std::vector<char> string_names(counts[5]);
+    MPI_Bcast(ints.data(), counts[0], MPI_INT, 0, MPI_COMM_WORLD);
+    MPI_Bcast(doubles.data(), counts[1], MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    MPI_Bcast(strings.data(), counts[2], MPI_CHAR, 0, MPI_COMM_WORLD);
+    MPI_Bcast(int_names.data(), counts[3], MPI_CHAR, 0, MPI_COMM_WORLD);
+    MPI_Bcast(double_names.data(), counts[4], MPI_CHAR, 0, MPI_COMM_WORLD);
+    MPI_Bcast(string_names.data(), counts[5], MPI_CHAR, 0, MPI_COMM_WORLD);
+    assign(*inter.variables, parse(int_names), ints);
+    assign(*inter.variables, parse(double_names), doubles);
+    assign(*inter.variables, parse(string_names), parse(strings));
+  }
+  #endif
+}
+
+}

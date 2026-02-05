@@ -1,7 +1,7 @@
 #ifndef HEXED_SUPPORTING_PROCESS_HPP_
 #define HEXED_SUPPORTING_PROCESS_HPP_
 
-#include "Interpreter.hpp"
+#include "Input.hpp"
 
 namespace hexed {
 
@@ -10,7 +10,7 @@ class Supporting_process {
   Supporting_process();
   private:
   void _synch_variables();
-  Interpreter _inter;
+  Input _input;
 };
 
 }
