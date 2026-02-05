@@ -196,12 +196,12 @@ Interpreter Solver::_interpreter() {
   return inter;
 }
 
-Solver::Solver(int n_dim, int row_size, double root_mesh_size, Time_scheme time_scheme,
+Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
                Transport_model viscosity_model, Transport_model thermal_conductivity_model,
                Turbulence_model turbulence_model,
                std::shared_ptr<Namespace> space)
 : params{2 + n_extra_stage(time_scheme), n_dim + 2 + 2*(turbulence_model == k_omega), n_dim, row_size}
-, acc_mesh{new Accessible_mesh(params, root_mesh_size, turbulence_model)}
+, acc_mesh{new Accessible_mesh(params, turbulence_model)}
 , basis{row_size}
 , stopwatch{"(element*update)"}
 , use_art_visc{false}

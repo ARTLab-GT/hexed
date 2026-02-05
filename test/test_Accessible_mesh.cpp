@@ -7,22 +7,22 @@
 #include <hexed/brep.hpp>
 
 TEST_CASE("Tree meshing", "[.slow]") {
-  hexed::Accessible_mesh mesh({1, 5, 3, hexed::config::max_row_size}, .7, hexed::laminar);
+  hexed::Accessible_mesh mesh({1, 5, 3, hexed::config::max_row_size}, hexed::laminar);
   REQUIRE_THROWS(mesh.update(hexed::criteria::always));
   SECTION("wrong number of BCs") {
     std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
     for (int i = 0; i < 4; ++i) bcs.emplace_back(new hexed::Copy);
-    REQUIRE_THROWS(mesh.add_tree(bcs));
+    REQUIRE_THROWS(mesh.add_tree(bcs, .7));
   }
   {
     std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
     for (int i = 0; i < 6; ++i) bcs.emplace_back(new hexed::Copy);
-    mesh.add_tree(bcs);
+    mesh.add_tree(bcs, .7);
   }
   SECTION("multiple `add_tree` calls") {
     std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
     for (int i = 0; i < 6; ++i) bcs.emplace_back(new hexed::Copy);
-    REQUIRE_THROWS(mesh.add_tree(bcs));
+    REQUIRE_THROWS(mesh.add_tree(bcs, .7));
   }
   REQUIRE(mesh.elements().size() == 1);
   SECTION("refinement") {
@@ -68,11 +68,11 @@ TEST_CASE("Tree meshing", "[.slow]") {
                 [](hexed::Element& elem){return elem.refinement_level() == 3;});
     REQUIRE(mesh.elements().size() == 6*8 + 2*64);
     SECTION("neighbors with different ref levels") {
-      hexed::Accessible_mesh mesh1({1, 5, 3, hexed::config::max_row_size}, .7, hexed::laminar);
+      hexed::Accessible_mesh mesh1({1, 5, 3, hexed::config::max_row_size}, hexed::laminar);
       mesh1.add_boundary_condition(std::make_shared<hexed::Copy>());
       std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
       for (int i = 0; i < 6; ++i) bcs.push_back(std::make_shared<hexed::Copy>());
-      mesh1.add_tree(bcs);
+      mesh1.add_tree(bcs, .7);
       mesh1.update();
       mesh1.update();
       mesh1.update([](hexed::Element& elem){return elem.nominal_position()[0] < 2;});
@@ -114,10 +114,10 @@ TEST_CASE("mesh I/O") {
   hexed::Mat<> weights = hexed::math::pow_outer(basis.node_weights(), 2);
   std::shared_ptr<hexed::Surface_geom> geom = std::make_shared<hexed::brep::Geom_2d>("../test_assets/arc.iges", 1024);
   { // create a mesh and write it to a file
-    hexed::Accessible_mesh mesh({1, 4, 2, hexed::config::max_row_size - 1}, .8, hexed::laminar);
+    hexed::Accessible_mesh mesh({1, 4, 2, hexed::config::max_row_size - 1}, hexed::laminar);
     std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
     for (int i = 0; i < 4; ++i) bcs.emplace_back(new hexed::Copy);
-    mesh.add_tree(bcs, hexed::Mat<2>{0.1, 0.2});
+    mesh.add_tree(bcs, .8, hexed::Mat<2>{0.1, 0.2});
     mesh.update();
     mesh.update([](hexed::Element& elem){return elem.nominal_position()[0] != elem.nominal_position()[1];});
     mesh.set_surface(geom, std::make_shared<hexed::Nonpenetration>());
@@ -201,11 +201,11 @@ TEST_CASE("mesh I/O") {
 }
 
 TEST_CASE("masking") {
-  hexed::Accessible_mesh mesh({2, 4, 2, 2}, 1., hexed::laminar);
+  hexed::Accessible_mesh mesh({2, 4, 2, 2}, hexed::laminar);
   hexed::Gauss_legendre basis(2);
   std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
   for (int i = 0; i < 4; ++i) bcs.emplace_back(new hexed::Copy);
-  mesh.add_tree(bcs);
+  mesh.add_tree(bcs, 1.);
   mesh.update();
   mesh.update([](hexed::Element& elem){return elem.nominal_position()[0] == elem.nominal_position()[1];});
   SECTION("initial mask") {

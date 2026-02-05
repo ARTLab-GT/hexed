@@ -11,7 +11,8 @@ namespace hexed {
 
 Supporting_process::Supporting_process() {
   _input.synch_variables();
-  printers::info(str_cat(_input.inter.variables->get<int>("n_dim"), "\n"));
+  _input.create_solver();
+  printers::info("Solver created.\n");
 }
 
 }

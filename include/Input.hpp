@@ -13,7 +13,9 @@ class Input {
   Input();
   //! \brief Make a sub-namespace for all new user-created variables.
   void subspace();
-  inline Solver& solver() {return *_solver;}
+  void create_solver();
+  Solver& solver();
+  Transport_model transport_model(std::string name);
   void synch_variables();
   Interpreter inter;
   private:

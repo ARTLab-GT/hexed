@@ -18,10 +18,7 @@ namespace hexed {
 
 const double heat_rat = 1.4;
 
-Solver& Case::_solver() {
-  HEXED_ASSERT(_solver_ptr, "`Solver` object does not exist", assert::User_error);
-  return *_solver_ptr;
-}
+Solver& Case::_solver() {return _input.solver();}
 
 std::string strip_trailing_digits(std::string s) {
   while (std::isdigit(s.back())) s.pop_back();
@@ -225,22 +222,6 @@ void Case::_visualize(std::string suffix) {
   }
 }
 
-Transport_model Case::_transport_model(std::string name) {
-  auto sub = _input.inter.make_sub();
-  Struct_expr model(_vars(name + "_model"));
-  model.eval(sub);
-  if (model.names.empty()) {
-    return inviscid;
-  } else if (sub.variables->exists("offset")) {
-    return Transport_model::sutherland(sub.variables->get<double>("ref_value"),
-                                       sub.variables->get<double>("ref_temperature"),
-                                       sub.variables->get<double>("offset"));
-  } else if (sub.variables->exists("const_value")) {
-    return Transport_model::constant(sub.variables->get<double>("const_value"));
-  } else HEXED_THROW(format_str(200, "invalid transport model specification `{%s}` for %s",
-                                model, name.c_str()), assert::User_error) throw;
-}
-
 std::function<bool(Element&, int)> Case::_ref_crit(std::string name) {
   return [this, name](Element& elem, int i_dim)->bool {
     auto sub = _input.inter.make_sub();
@@ -413,9 +394,9 @@ Case::Case(std::string input_script)
           _input.inter.variables->assign("freestream_velocity" + std::to_string(i_dim), 0.);
         }
       }
-      double dyn_visc = _transport_model("viscosity").coefficient(std::sqrt(_vard("freestream_temperature")));
+      double dyn_visc = _input.transport_model("viscosity").coefficient(std::sqrt(_vard("freestream_temperature")));
       _input.inter.variables->assign("freestream_dynamic_viscosity", dyn_visc);
-      double therm_cond = _transport_model("conductivity").coefficient(std::sqrt(_vard("freestream_temperature")));
+      double therm_cond = _input.transport_model("conductivity").coefficient(std::sqrt(_vard("freestream_temperature")));
       _input.inter.variables->assign("freestream_thermal_conductivity", therm_cond);
       if (reynolds_specified) {
         _input.inter.variables->assign("freestream_density", _vard("reynolds")*_vard("freestream_dynamic_viscosity")
@@ -430,7 +411,7 @@ Case::Case(std::string input_script)
       freestream(Eigen::seqN(0, n_dim)) = density*veloc;
       freestream(n_dim) = density;
       freestream(n_dim + 1) = ener;
-      if (_transport_model("viscosity").is_viscous) {
+      if (_input.transport_model("viscosity").is_viscous) {
         double rpl = density*_vard("freestream_speed")/dyn_visc;
         _input.inter.variables->assign("reynolds_per_length", rpl);
         double min_shock_width = _vard("min_wall_shock_width_reynolds")/rpl;
@@ -464,42 +445,19 @@ Case::Case(std::string input_script)
    * Mesh contains a single element and the flow is uninitialized.
   "*/
   _input.inter.variables->create("create_solver", new Namespace::Heisenberg<std::string>([this]() {
-    int n_dim = _vari("n_dim");
-    double domain_size = _vard("domain_size");
-    if (domain_size <= 0) domain_size = _vard("domain_size_ratio")*_vard("reference_length");
+    _input.create_solver();
+    int n_dim = _input.inter.variables->get<int>("n_dim");
+    double domain_size = _input.inter.variables->get<double>("domain_size");
+    if (domain_size <= 0) {
+      domain_size = _input.inter.variables->get<double>("domain_size_ratio")
+                    *_input.inter.variables->get<double>("reference_length");
+    }
     // evaluate dimensions
-    Mat<dyn, dyn> mesh_extremes(n_dim, 2);
+    Mat<dyn> origin(n_dim);
     for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-      for (int sign = 0; sign < 2; ++sign) {
-        mesh_extremes(i_dim, sign) = _vard(str_cat("domain_center", i_dim)) + math::sign(sign)*domain_size/2;
-      }
+      origin(i_dim) = _input.inter.variables->get<double>(str_cat("domain_center", i_dim)) - domain_size/2;
     }
-    // construct molecular transport models
-    std::vector<std::string> transport_phenomena {"viscosity", "conductivity"};
-    std::vector<Transport_model> transport_models;
-    for (std::string name : transport_phenomena) transport_models.push_back(_transport_model(name));
-    Turbulence_model turb_model;
-    std::string turb = _vars("turbulence_model");
-    if      (turb == "") turb_model = laminar;
-    else if (turb == "k-omega") turb_model = k_omega;
-    else HEXED_THROW("unrecognized turbulence model `{" + turb + "}`", assert::User_error);
-    // setup actual solver
-    bool steady = _vari("steady");
-    bool implicit = _vari("implicit");
-    std::string ts_str = to_lower(_vars("implicit_scheme"));
-    Time_scheme ts;
-    if (steady) ts = explicit_steady;
-    else if (!implicit) ts = explicit_unsteady;
-    else if (ts_str == "backward euler") ts = backward_euler;
-    else if (ts_str == "crank-nicolson") ts = crank_nicolson;
-    else if (ts_str == "dirk2") ts = dirk2;
-    else {
-      HEXED_THROW("`" + ts_str + "` is not a supported time integration scheme.") throw;
-    }
-    _solver_ptr.reset(new Solver(n_dim, _vari("row_size"), domain_size, ts, transport_models[0],
-                                 transport_models[1], turb_model, _input.inter.variables));
-    _solver().mesh().add_tree(_make_extremal_bcs(), mesh_extremes(all, 0));
-    _solver().set_fix_nonphysical(_vari("fix_nonphysical"));
+    _solver().mesh().add_tree(_make_extremal_bcs(), domain_size, origin);
     _input.synch_variables();
     return "";
   }));
@@ -1004,9 +962,7 @@ Case::Case(std::string input_script)
       _input.inter.exec(format_str(1000, "$read {%s}", input_script.c_str()));
     } catch (const assert::Numerical_exception& except) {
       printers::error("\nTerminating simulation due to numerical exception.\n", true);
-      if (_solver_ptr) {
-        _input.inter.exec("write_mesh; write_state; write_status; visualize; println performance_report;");
-      }
+      _input.inter.exec("write_mesh; write_state; write_status; visualize; println performance_report;");
       _input.inter.variables->assign("hexed_failed", 1);
       throw except;
     }

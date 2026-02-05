@@ -121,7 +121,7 @@ class Solver {
    * potentially with some of the diffusion coefficients
    * (artificial viscosity, natural viscosity, thermal conductivity) set to zero.
    */
-  Solver(int n_dim, int row_size, double root_mesh_size, Time_scheme time_scheme,
+  Solver(int n_dim, int row_size, Time_scheme time_scheme,
          Transport_model viscosity_model = inviscid, Transport_model thermal_conductivity_model = inviscid,
          Turbulence_model turbulence_model = laminar,
          std::shared_ptr<Namespace> space = std::make_shared<Namespace>());

@@ -22,7 +22,7 @@ class Mesh {
   public:
   virtual ~Mesh() = default;
   //! \returns Nominal size (\f$\Delta h\f$) of elements with refinement level 0.
-  virtual double root_size() = 0;
+  virtual double root_size() const = 0;
 
   /*! \brief Initializes meshing with bin/quad/[octree](https://en.wikipedia.org/wiki/Octree) topology.
    * \details Creates a tree initialized with one element with ref level 0.
@@ -36,7 +36,8 @@ class Mesh {
    *   `extremal_bcs[2]` is for minimum \f$x_1\f$.
    * \param origin The minimal corner of the tree root will be located at `origin`.
    */
-  virtual void add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, Mat<> origin = Mat<>::Zero(3)) = 0;
+  virtual void add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, double root_size,
+                        Mat<> origin = Mat<>::Zero(3)) = 0;
   /*! \brief Defines the surface geometry to be meshed as a boundary.
    * \details
    * The geometric surface represented by `geometry` is now a boundary of the domain

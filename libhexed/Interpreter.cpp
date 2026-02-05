@@ -425,7 +425,10 @@ void Interpreter::exec(std::string comms) {
 Interpreter Interpreter::make_sub() const {
   Interpreter inter(std::vector<std::string>{});
   #pragma omp critical
-  inter.variables->supers.push_back(variables);
+  {
+    inter.variables->supers.push_back(variables);
+    inter.subspace();
+  }
   return inter;
 }
 

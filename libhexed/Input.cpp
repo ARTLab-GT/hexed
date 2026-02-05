@@ -6,6 +6,7 @@
 #include <hexed/Input.hpp>
 #include <hexed/utils.hpp>
 #include <hexed/Visualizer.hpp>
+#include <hexed/Printer.hpp>
 
 namespace hexed {
 
@@ -24,6 +25,37 @@ void Input::subspace() {
   std::shared_ptr<Namespace> space = std::make_shared<Namespace>();
   space->supers.push_back(inter.variables);
   inter.variables = space;
+}
+
+void Input::create_solver() {
+  // construct molecular transport models
+  std::vector<std::string> transport_phenomena {"viscosity", "conductivity"};
+  std::vector<Transport_model> transport_models;
+  for (std::string name : transport_phenomena) transport_models.push_back(transport_model(name));
+  Turbulence_model turb_model;
+  std::string turb = inter.variables->get<std::string>("turbulence_model");
+  if      (turb == "") turb_model = laminar;
+  else if (turb == "k-omega") turb_model = k_omega;
+  else HEXED_THROW("unrecognized turbulence model `{" + turb + "}`", assert::User_error)
+  // setup actual solver
+  bool steady = inter.variables->get<int>("steady");
+  bool implicit = inter.variables->get<int>("implicit");
+  std::string ts_str = to_lower(inter.variables->get<std::string>("implicit_scheme"));
+  Time_scheme ts;
+  if (steady) ts = explicit_steady;
+  else if (!implicit) ts = explicit_unsteady;
+  else if (ts_str == "backward euler") ts = backward_euler;
+  else if (ts_str == "crank-nicolson") ts = crank_nicolson;
+  else if (ts_str == "dirk2") ts = dirk2;
+  else HEXED_THROW("`" + ts_str + "` is not a supported time integration scheme.", assert::User_error)
+  _solver = std::make_unique<Solver>(inter.variables->get<int>("n_dim"), inter.variables->get<int>("row_size"), ts,
+                                     transport_models[0], transport_models[1], turb_model, inter.variables);
+  _solver->set_fix_nonphysical(inter.variables->get<int>("fix_nonphysical"));
+}
+
+Solver& Input::solver() {
+  HEXED_ASSERT(_solver, "`Solver` object does not exist")
+  return *_solver;
 }
 
 std::vector<std::string> parse(std::vector<char> raw) {
@@ -100,6 +132,24 @@ void Input::synch_variables() {
     assign(*inter.variables, parse(string_names), parse(strings));
   }
   #endif
+}
+
+Transport_model Input::transport_model(std::string name) {
+  auto sub = inter.make_sub();
+  std::string model = inter.variables->get<std::string>(name + "_model");
+  sub.exec(model);
+  if (sub.variables->names().empty()) {
+    return inviscid;
+  } else if (sub.variables->exists("offset")) {
+    return Transport_model::sutherland(sub.variables->get<double>("ref_value"),
+                                       sub.variables->get<double>("ref_temperature"),
+                                       sub.variables->get<double>("offset"));
+  } else if (sub.variables->exists("const_value")) {
+    return Transport_model::constant(sub.variables->get<double>("const_value"));
+  } else {
+    HEXED_THROW(str_cat("invalid transport model specification `{", model, "}` for ", name), assert::User_error)
+    throw;
+  }
 }
 
 }

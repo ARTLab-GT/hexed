@@ -1363,11 +1363,10 @@ Storage_params incr_res_cache(Storage_params params) {
   return params;
 }
 
-Accessible_mesh::Accessible_mesh(Storage_params params_arg, double root_size_arg, Turbulence_model turb)
+Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model turb)
 : params{params_arg}
 , _def_params(incr_res_cache(params_arg))
 , n_vert{math::pow(2, params.n_dim)}
-, root_sz{root_size_arg}
 , _dereferenced_elems{_elements[0], _elements[1]}
 , elems{_dereferenced_elems[0], _dereferenced_elems[1]}
 , kernel_elems{elems}
@@ -1390,6 +1389,11 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, double root_size_arg
   _stopwatch["update"]["fit surface"]["optimization"].emplace("relaxation", "vertex update");
   _stopwatch["update"]["fit surface"]["optimization"].emplace("assessment", "vertex assessment");
   _stopwatch.work_units_completed = 1;
+}
+
+double Accessible_mesh::root_size() const {
+  HEXED_ASSERT(tree, "`add_tree` must be called before `root_size`.")
+  return tree->nominal_size();
 }
 
 Element& Accessible_mesh::_add_element(Tree& t, bool is_deformed, int surface_face) {
@@ -1805,10 +1809,10 @@ void Accessible_mesh::_add_tree_bcs(std::vector<std::shared_ptr<Flow_bc>> extrem
   for (auto& fbc : extremal_bcs) tree_bcs.push_back(add_boundary_condition(fbc));
 }
 
-void Accessible_mesh::add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, Mat<> origin) {
+void Accessible_mesh::add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, double root_size, Mat<> origin) {
   _add_tree_bcs(extremal_bcs);
   HEXED_ASSERT(!tree, "Each `Mesh` may only contain one tree.")
-  tree.reset(new Tree(params.n_dim, root_sz, origin));
+  tree = std::make_unique<Tree>(params.n_dim, root_size, origin);
   tree->update_indices();
   auto& elem = _add_element(*tree, false);
   for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
@@ -2980,7 +2984,7 @@ void Accessible_mesh::write(std::string name) {
 Accessible_mesh::Accessible_mesh(std::string file_name, std::vector<std::shared_ptr<Flow_bc>> extremal_bcs,
                                  Turbulence_model turb, std::shared_ptr<Surface_geom> geometry,
                                  std::shared_ptr<Flow_bc> surface_bc)
-: Accessible_mesh(read_params(file_name), hdf5_utils::get_attr<double>(file_name + ".tree.h5", "root_size"), turb) {
+: Accessible_mesh(read_params(file_name), turb) {
   // create the tree
   tree = std::make_unique<Tree>(file_name);
   _add_tree_bcs(extremal_bcs);

@@ -17,7 +17,6 @@ class Accessible_mesh : public Mesh {
   Storage_params params;
   Storage_params _def_params; // storage params for deformed elements which need 1 extra stage
   int n_vert;
-  double root_sz;
   std::array<std::vector<std::unique_ptr<Element>>, 2> _elements; // {cartesian, deformed}
   std::array<Vector_view<Element&, std::unique_ptr<Element>, ptr_convert<Element&, std::unique_ptr<Element>>>, 2>
     _dereferenced_elems;
@@ -100,7 +99,7 @@ class Accessible_mesh : public Mesh {
    * \param turb defines the turbulence model that will be used by the solver,
    *     which is relevant because it determines the amound of memory that must be allocated for each element.
    */
-  Accessible_mesh(Storage_params params, double root_size, Turbulence_model turb);
+  Accessible_mesh(Storage_params params, Turbulence_model turb);
   /*! \brief Reads mesh from a file created by `Mesh::write`.
    * \details Acquires ownership of boundary condition pointers.
    * This variant is only for tree meshing.
@@ -109,7 +108,7 @@ class Accessible_mesh : public Mesh {
    */
   Accessible_mesh(std::string file_name, std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, Turbulence_model,
                   std::shared_ptr<Surface_geom> = {}, std::shared_ptr<Flow_bc> surface_bc = {});
-  inline double root_size() override {return root_sz;}
+  double root_size() const override;
   inline Storage_params storage_params() {return params;}
   inline Sequence<Element&>& categorized_elements(bool is_deformed) {return _dereferenced_elems[is_deformed];}
   //! \brief access all elements, both Cartesian and deformed
@@ -121,7 +120,8 @@ class Accessible_mesh : public Mesh {
   inline next::Sequence<next::Vertex&> shape_vertices() {return _blocks.verts();}
   inline next::Sequence<next::Vertex&> shape_boundary_vertices() {return _blocks.boundary_verts();}
 
-  void add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, Mat<> origin = Mat<>::Zero(3)) override;
+  void add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, double root_size,
+                Mat<> origin = Mat<>::Zero(3)) override;
   void set_surface(std::shared_ptr<Surface_geom> geometry, std::shared_ptr<Flow_bc> surface_bc,
                    Eigen::VectorXd flood_fill_start = Eigen::VectorXd::Zero(3)) override;
   bool update(std::function<bool(Element&)> refine_criterion = criteria::always,
