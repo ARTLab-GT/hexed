@@ -24,12 +24,12 @@ bool Tree::Connection_neighbors::valid() {
   return true;
 }
 
-Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level)
+Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Array<Int> root_coords)
 : n_dim{nd}
 , elem(this)
 , _root_sz{root_size}
 , _ref_level{root_ref_level(0, n_dim).copy()}
-, _coords{Array<Int>::make_uniform({nd}, 0)}
+, _coords{root_coords(0, n_dim).copy()}
 , _leaf_index{-1}
 , _total_index{-1}
 , _n_leaves{0}
@@ -235,10 +235,8 @@ Tree* Tree::graft(Array<int> ref_level, Array<Int> coords) {
   HEXED_ASSERT(coords.size() == n_dim, "`coords` has wrong number of entries.")
   HEXED_ASSERT(ref_level.size() == n_dim, "`ref_level` has wrong number of entries.")
   Tree* r = root(false);
-  r->_grafts.emplace_back(std::make_unique<Tree>(n_dim, _root_sz, _orig));
+  r->_grafts.emplace_back(std::make_unique<Tree>(n_dim, _root_sz, _orig, ref_level, coords));
   Tree* g = r->_grafts.back().get();
-  g->_ref_level = ref_level.copy();
-  g->_coords = coords.copy();
   g->_is_graft = true;
   g->_graft_par.pair(_graft_children);
   return g;

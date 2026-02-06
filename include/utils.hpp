@@ -19,7 +19,7 @@ const auto all = Eigen::all; //!< \brief convenience alias for `Eigen::all`
 const auto last = Eigen::last; //!< \brief convenience alias for `Eigen::last`
 typedef long int Int; //!< \brief basic integer type  to use for potentially-large numbers, such as sizes
 #if HEXED_USE_MPI
-const MPI_Datatype mpi_Int = MPI_LONG_INT;
+const MPI_Datatype mpi_Int = MPI_LONG;
 #endif
 //! \brief convenience alias for largest double value
 constexpr double huge = std::numeric_limits<double>::max();
