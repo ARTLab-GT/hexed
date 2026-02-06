@@ -2344,6 +2344,8 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
               } else {
                 can_unref = can_unref && child->elem->get_is_deformed() == elem.get_is_deformed()
                                       && !child->has_graft_connection()
+                                      // make sure we don't coarsen an element with independent vertex locations
+                                      && (child->get_status() == Tree::unprocessed || !child->elem->get_is_deformed())
                                       && child->elem->desired_refinement(i_dim) < 0;
                 for (int j_dim = 0; j_dim < params.n_dim; ++j_dim) {
                   can_unref = can_unref && child->elem->desired_refinement(j_dim) <= 0;
@@ -2680,6 +2682,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
       for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
         auto& elem = elems[i_elem];
         if (exists(elem.tree.get())) {
+          elem.tree->set_status(1);
           for (int i_face = 0; i_face < 2*nd; ++i_face) {
             Tree* neighbor = elem.tree->find_neighbor(compute_direction(nd, i_face));
             if (neighbor) {
