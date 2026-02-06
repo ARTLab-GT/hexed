@@ -27,6 +27,7 @@ TEST_CASE("Element (Cartesian)") {
     REQUIRE(element.face_record[i_face] == 0);
     REQUIRE(!element.is_connected(i_face));
   }
+  REQUIRE(tree.get_status() == 1);
   for (int i_dof = 0; i_dof < n_dof; ++i_dof) element.stage(0)[i_dof] = 1.2;
   for (int i_dof = 0; i_dof < n_dof; ++i_dof) REQUIRE(element.stage(3)[i_dof] == 0.);
   for (int i_dof = 0; i_dof < n_dof; ++i_dof) element.stage(3)[i_dof] = 1.3;
