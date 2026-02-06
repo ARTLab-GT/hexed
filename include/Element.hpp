@@ -32,7 +32,7 @@ class Element : public Kernel_element, public Mortal {
   private:
   int n_dof;
   int n_vert;
-  int data_size;
+  int _data_size;
   int face_size;
   Eigen::VectorXd data;
   Array<double> _vertex_data;
@@ -69,6 +69,7 @@ class Element : public Kernel_element, public Mortal {
   Element& operator=(const Element&) = delete;
   ~Element() = default;
 
+  inline int data_size() const {return data.size();}
   inline bool get_is_deformed() {return _is_def;}
   bool is_extruded();
   Storage_params storage_params() const;

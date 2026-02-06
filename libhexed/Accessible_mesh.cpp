@@ -3208,23 +3208,29 @@ void Accessible_mesh::balance_load() {
   MPI_Bcast(&n_elems, 1, mpi_Int, 0, MPI_COMM_WORLD);
   Int n_per_proc = (n_elems + world_size() - 1)/world_size();
   if (world_rank() == 0) {
+    double root_sz = tree->nominal_size();
     for (Int rank = 1; rank < world_size(); ++rank) {
+      MPI_Send(&root_sz, 1, MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
       for (Int i_elem = n_per_proc*rank; i_elem < std::min(n_per_proc*(rank + 1), n_elems); ++i_elem) {
         auto& elem = elements()[i_elem];
-        std::vector<int> data_light(params.n_dim + 2);
-        for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-          data_light[i_dim] = elem.tree->anisotropic_refinement_level()[i_dim];
-        }
+        Array<int> data_light({params.n_dim + 2});
+        data_light(0, params.n_dim) = elem.tree->anisotropic_refinement_level();
         data_light[params.n_dim] = elem.deformed();
         data_light[params.n_dim + 1] = elem.mask();
         MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, 0, MPI_COMM_WORLD);
       }
     }
   } else {
+    double root_sz;
+    MPI_Recv(&root_sz, 1, MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
     for (Int i_elem = 0; i_elem < std::min(n_per_proc, n_elems - n_per_proc*world_rank()); ++i_elem) {
-      std::vector<int> data_light(params.n_dim + 2);
+      Array<int> data_light({params.n_dim + 2});
       MPI_Recv(data_light.data(), data_light.size(), MPI_INT, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
       printers::info(str_cat(to_string(data_light.data(), params.n_dim + 1), "\n"));
+      _supporting_trees.push_back(std::make_unique<Tree>(params.n_dim, root_sz, Mat<>::Zero(params.n_dim),
+                                                         data_light(0, params.n_dim)));
+      auto& elem = _add_element(*_supporting_trees.back(), data_light[params.n_dim]);
+      elem._mask = data_light[params.n_dim + 1];
     }
     printers::info("\n");
   }

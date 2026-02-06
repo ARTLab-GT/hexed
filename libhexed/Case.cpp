@@ -552,7 +552,6 @@ Case::Case(std::string input_script)
     MPI_Ibcast(&buffer, 1, MPI_INT, 0, MPI_COMM_WORLD, &req);
     MPI_Wait(&req, MPI_STATUS_IGNORE);
     #endif
-    _solver().mesh().balance_load();
     return "";
   }));
 
@@ -671,6 +670,8 @@ Case::Case(std::string input_script)
       _input.inter.variables->assign("flow_time", _vard("flow_time") + _vard("time_step"));
       _input.inter.variables->assign("hexed_next_flow_time", _vard("flow_time") + _vard("time_step"));
     }
+    _solver().mesh().balance_load();
+    _solver().visualize_field("default", _vars("working_dir") + "/mesh_root", "mask = mask", 10, true);
     return "";
   }));
 

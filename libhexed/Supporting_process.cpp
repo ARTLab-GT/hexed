@@ -15,6 +15,8 @@ Supporting_process::Supporting_process() {
   _input.create_solver();
   _standby();
   _input.solver().mesh().balance_load();
+  std::string wd = _input.inter.variables->get<std::string>("working_dir");
+  _input.solver().visualize_field("default", str_cat(wd, "/mesh_rank", world_rank()), "mask = mask", 10, true);
   _input.solver().mesh().gather_load();
 }
 

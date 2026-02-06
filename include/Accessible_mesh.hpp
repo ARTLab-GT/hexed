@@ -17,6 +17,7 @@ class Accessible_mesh : public Mesh {
   Storage_params params;
   Storage_params _def_params; // storage params for deformed elements which need 1 extra stage
   int n_vert;
+  std::vector<std::unique_ptr<Tree>> _supporting_trees;
   std::array<std::vector<std::unique_ptr<Element>>, 2> _elements; // {cartesian, deformed}
   std::array<Vector_view<Element&, std::unique_ptr<Element>, ptr_convert<Element&, std::unique_ptr<Element>>>, 2>
     _dereferenced_elems;
