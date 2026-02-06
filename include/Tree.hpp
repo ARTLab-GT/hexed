@@ -50,6 +50,10 @@ class Tree : public Mortal {
    * \param origin sets the origin of the physical coordinate system.
    *   That is, the root element will have `nominal_position() == origin()`.
    *   `origin` must have at least `n_dim` elements, and only the first `n_dim` will be read.
+   * \param root_ref_level The `anisotropic_refinement_level()` of the root element.
+   *   Only used for transferring elements between processes.
+   * \param root_coords The `coordinates()` of the root element.
+   *   Only used for transferring elements between processes.
    */
   Tree(int n_dim, double root_size, Mat<> origin = Mat<>::Zero(3),
        Array<int> root_ref_level = Array<int>::make_uniform({3}, 0),

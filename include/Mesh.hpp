@@ -34,6 +34,7 @@ class Mesh {
    *   E.g. `extremal_bcs[0]` is the boundary condition to apply to the minimum \f$x_0\f$ face,
    *   `extremal_bcs[1]` is the BC for the maximum \f$x_0\f$ face,
    *   `extremal_bcs[2]` is for minimum \f$x_1\f$.
+   * \param root_size The side length of the tree root.
    * \param origin The minimal corner of the tree root will be located at `origin`.
    */
   virtual void add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, double root_size,
