@@ -552,6 +552,7 @@ Case::Case(std::string input_script)
     MPI_Ibcast(&buffer, 1, MPI_INT, 0, MPI_COMM_WORLD, &req);
     MPI_Wait(&req, MPI_STATUS_IGNORE);
     #endif
+    _solver().mesh().balance_load();
     return "";
   }));
 

@@ -3202,6 +3202,33 @@ void Accessible_mesh::visualize(std::string format, std::string file_name, doubl
 }
 
 void Accessible_mesh::balance_load() {
+  #if HEXED_USE_MPI
+  Int n_elems;
+  if (world_rank() == 0) n_elems = elements().size();
+  MPI_Bcast(&n_elems, 1, mpi_Int, 0, MPI_COMM_WORLD);
+  Int n_per_proc = (n_elems + world_size() - 1)/world_size();
+  if (world_rank() == 0) {
+    for (Int rank = 1; rank < world_size(); ++rank) {
+      for (Int i_elem = n_per_proc*rank; i_elem < std::min(n_per_proc*(rank + 1), n_elems); ++i_elem) {
+        auto& elem = elements()[i_elem];
+        std::vector<int> data_light(params.n_dim + 2);
+        for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+          data_light[i_dim] = elem.tree->anisotropic_refinement_level()[i_dim];
+        }
+        data_light[params.n_dim] = elem.deformed();
+        data_light[params.n_dim + 1] = elem.mask();
+        MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, 0, MPI_COMM_WORLD);
+      }
+    }
+  } else {
+    for (Int i_elem = 0; i_elem < std::min(n_per_proc, n_elems - n_per_proc*world_rank()); ++i_elem) {
+      std::vector<int> data_light(params.n_dim + 2);
+      MPI_Recv(data_light.data(), data_light.size(), MPI_INT, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+      printers::info(str_cat(to_string(data_light.data(), params.n_dim + 1), "\n"));
+    }
+    printers::info("\n");
+  }
+  #endif
 }
 
 void Accessible_mesh::gather_load() {

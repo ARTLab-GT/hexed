@@ -4,6 +4,9 @@
 #include <iostream>
 #include <Eigen/Dense>
 #include "assert.hpp"
+#if HEXED_USE_MPI
+#include <mpi.h>
+#endif
 
 namespace hexed {
 
@@ -14,7 +17,10 @@ template <int rows = dyn, int cols = 1> using Mat = Eigen::Matrix<double, rows, 
 template <int rows = dyn, int cols = dyn> using Mat_rm = Eigen::Matrix<double, rows, cols, Eigen::RowMajor>;
 const auto all = Eigen::all; //!< \brief convenience alias for `Eigen::all`
 const auto last = Eigen::last; //!< \brief convenience alias for `Eigen::last`
-typedef intmax_t Int; //!< \brief basic integer type  to use for potentially-large numbers, such as sizes
+typedef long int Int; //!< \brief basic integer type  to use for potentially-large numbers, such as sizes
+#if HEXED_USE_MPI
+const MPI_Datatype mpi_Int = MPI_LONG_INT;
+#endif
 //! \brief convenience alias for largest double value
 constexpr double huge = std::numeric_limits<double>::max();
 
