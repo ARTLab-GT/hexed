@@ -19,6 +19,7 @@ void element(Namespace& space, Element& elem) {
   space.assign("snapping_problem", int(elem.snapping_problem));
   space.assign("is_deformed", int(elem.deformed()));
   space.assign("rms_residual", elem.residual);
+  space.assign("tree_status", elem.tree->get_status());
   auto params = elem.storage_params();
   Mat<3> center;
   center.setZero();
