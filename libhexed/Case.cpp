@@ -671,7 +671,8 @@ Case::Case(std::string input_script)
       _input.inter.variables->assign("hexed_next_flow_time", _vard("flow_time") + _vard("time_step"));
     }
     _solver().mesh().balance_load();
-    _solver().visualize_field("default", _vars("working_dir") + "/mesh_root", "mask = mask", 10, true);
+    _solver().visualize_field("default", _vars("working_dir") + "/edges_root", "rank = mpi_rank", 10, true);
+    _solver().visualize_field("default", _vars("working_dir") + "/field_root", "rank = mpi_rank", 10, false);
     return "";
   }));
 
@@ -978,6 +979,9 @@ Case::Case(std::string input_script)
   } catch (const assert::Exception& except) {
     printers::error("\n" + except.name() + ": ", true);
     printers::error(except.message() + "\n");
+    #if HEXED_USE_MPI
+    MPI_Abort(MPI_COMM_WORLD, 1);
+    #endif
   }
 }
 

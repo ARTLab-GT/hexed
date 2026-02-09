@@ -11,13 +11,22 @@
 namespace hexed {
 
 Supporting_process::Supporting_process() {
-  _input.synch_variables();
-  _input.create_solver();
-  _standby();
-  _input.solver().mesh().balance_load();
-  std::string wd = _input.inter.variables->get<std::string>("working_dir");
-  _input.solver().visualize_field("default", str_cat(wd, "/mesh_rank", world_rank()), "mask = mask", 10, true);
-  _input.solver().mesh().gather_load();
+  try {
+    _input.synch_variables();
+    _input.create_solver();
+    _standby();
+    _input.solver().mesh().balance_load();
+    std::string wd = _input.inter.variables->get<std::string>("working_dir");
+    _input.solver().visualize_field("default", str_cat(wd, "/edges_rank", world_rank()), "rank = mpi_rank", 10, true);
+    _input.solver().visualize_field("default", str_cat(wd, "/field_rank", world_rank()), "rank = mpi_rank", 10, false);
+    _input.solver().mesh().gather_load();
+  } catch (const assert::Exception& except) {
+    printers::error("\n" + except.name() + ": ", true);
+    printers::error(except.message() + "\n");
+    #if HEXED_USE_MPI
+    MPI_Abort(MPI_COMM_WORLD, 1);
+    #endif
+  }
 }
 
 void Supporting_process::_standby() {
