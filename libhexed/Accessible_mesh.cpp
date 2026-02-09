@@ -3222,8 +3222,11 @@ void Accessible_mesh::balance_load() {
     auto send_elem = [&](Tree& t) {
       if (!t.elem) return;
       Int rank = (i_elem++)/n_per_proc;
-      if (rank == 0) return;
       auto& elem = *t.elem;
+      if (rank == 0) {
+        elem.record = 1;
+        return;
+      }
       Array<int> data_light({params.n_dim + 2});
       data_light(0, params.n_dim) = elem.tree->anisotropic_refinement_level();
       data_light[params.n_dim] = elem.deformed();
@@ -3249,8 +3252,11 @@ void Accessible_mesh::balance_load() {
         }
         MPI_Send(shape_data.data(), shape_data.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
       }
+      elem.record = 2;
     };
     tree->traverse(send_elem);
+    purge();
+    connect_rest(2*params.n_dim);
   } else {
     std::vector<double> global_data(params.n_dim + 1);
     MPI_Recv(global_data.data(), global_data.size(), MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);

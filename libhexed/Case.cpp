@@ -671,6 +671,7 @@ Case::Case(std::string input_script)
       _input.inter.variables->assign("hexed_next_flow_time", _vard("flow_time") + _vard("time_step"));
     }
     _solver().mesh().balance_load();
+    _solver().calc_jacobian();
     _solver().visualize_field("default", _vars("working_dir") + "/edges_root", "rank = mpi_rank", 10, true);
     _solver().visualize_field("default", _vars("working_dir") + "/field_root", "rank = mpi_rank", 10, false);
     return "";

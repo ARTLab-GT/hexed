@@ -393,6 +393,7 @@ Interpreter::Interpreter(std::vector<std::string> preload)
   variables->assign<std::string>("except", "");
   // string conversion format
   variables->assign<std::string>("format_double", "%g");
+  variables->assign<int>("mpi_rank", world_rank());
   // load standard library
   for (auto file : preload) {
     exec(format_str(1000, "$read {%s}", file.c_str()));
