@@ -3210,6 +3210,7 @@ void Accessible_mesh::balance_load() {
   if (world_rank() == 0) n_elems = elements().size();
   MPI_Bcast(&n_elems, 1, mpi_Int, 0, MPI_COMM_WORLD);
   Int n_per_proc = (n_elems + world_size() - 1)/world_size();
+  int vert_size = 3*params.n_vertices();
   if (world_rank() == 0) {
     std::vector<double> global_data(params.n_dim + 1);
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) global_data[i_dim] = tree->origin()(i_dim);
@@ -3225,6 +3226,24 @@ void Accessible_mesh::balance_load() {
         MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, 0, MPI_COMM_WORLD);
         Array<Int> coords = elem.tree->coordinates();
         MPI_Send(coords.data(), coords.size(), mpi_Int, rank, 0, MPI_COMM_WORLD);
+        if (elem.deformed()) {
+          Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
+          auto& ac = elem.active_shape();
+          Array<double> vertex_data = shape_data(0, vert_size).reshaped({whatever, 3});
+          for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
+            auto& vert = ac.vertex(i_vert);
+            vertex_data(i_vert).vector() = vert.point({});
+          }
+          shape_data(vert_size, vert_size + params.n_dim).vector() = ac.nominal_position();
+          shape_data(vert_size + params.n_dim, vert_size + 2*params.n_dim).vector() = ac.nominal_shape();
+          auto gc = elem.shape().glued_corners();
+          for (int sign : {0, 1}) {
+            for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+              shape_data[3*params.n_vertices() + 6 + sign*params.n_dim + i_dim] = gc[sign][i_dim];
+            }
+          }
+          MPI_Send(shape_data.data(), shape_data.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
+        }
       }
     }
   } else {
@@ -3241,6 +3260,24 @@ void Accessible_mesh::balance_load() {
                                                          data_light(0, params.n_dim), coords));
       auto& elem = _add_element(*_supporting_trees.back(), data_light[params.n_dim]);
       elem._mask = data_light[params.n_dim + 1];
+      if (elem.deformed()) {
+        Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
+        MPI_Recv(shape_data.data(), shape_data.size(), MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        Mat<3> nom_pos = shape_data(vert_size, vert_size + params.n_dim).vector();
+        Mat<3> nom_shape = shape_data(vert_size + params.n_dim, vert_size + 2*params.n_dim).vector();
+        auto shape = std::make_shared<next::Element_shape>(_blocks.create_element(nom_pos, nom_shape));
+        Array<double> vertex_data = shape_data(0, vert_size).reshaped({whatever, 3});
+        for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
+          shape->vertex(i_vert).set_pos(vertex_data(i_vert).vector());
+        }
+        std::array<std::vector<double>, 2> glued_corners;
+        for (int sign : {0, 1}) {
+          for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+            glued_corners[sign].push_back(shape_data[3*params.n_vertices() + 6 + sign*params.n_dim + i_dim]);
+          }
+        }
+        elem.glue_shape(shape, glued_corners);
+      }
     }
   }
   #endif
