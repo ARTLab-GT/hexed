@@ -3211,6 +3211,8 @@ void Accessible_mesh::balance_load() {
   MPI_Bcast(&n_elems, 1, mpi_Int, 0, MPI_COMM_WORLD);
   Int n_per_proc = (n_elems + world_size() - 1)/world_size();
   int vert_size = 3*params.n_vertices();
+  int state_size = (params.n_var + 3 + params.n_forcing + params.n_offset*params.n_advection(params.row_size))
+                   *params.n_qpoint();
   if (world_rank() == 0) {
     std::vector<double> global_data(params.n_dim + 1);
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) global_data[i_dim] = tree->origin()(i_dim);
@@ -3235,6 +3237,7 @@ void Accessible_mesh::balance_load() {
       MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, 0, MPI_COMM_WORLD);
       Array<Int> coords = elem.tree->coordinates();
       MPI_Send(coords.data(), coords.size(), mpi_Int, rank, 0, MPI_COMM_WORLD);
+      MPI_Send(elem.state(), state_size, MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
       if (elem.deformed()) {
         Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
         auto& ac = elem.active_shape();
@@ -3277,6 +3280,7 @@ void Accessible_mesh::balance_load() {
       auto& elem = _add_element(*_supporting_trees.back(), data_light[params.n_dim]);
       elem._mask = data_light[params.n_dim + 1];
       int bf = data_light[params.n_dim + 2];
+      MPI_Recv(elem.state(), state_size, MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
       if (elem.deformed()) {
         Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
         MPI_Recv(shape_data.data(), shape_data.size(), MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
