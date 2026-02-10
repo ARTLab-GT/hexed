@@ -520,7 +520,7 @@ void Solver::initialize(std::string(expr)) {
     }
     Array<double>({params.n_var, nq}, elem.residual_cache()) = 0;
     if (_time_scheme != explicit_unsteady) {
-      Array<double>({params.n_var, nq}, elem.stage(2 + elem.get_is_deformed())) = state;
+      Array<double>({params.n_var, nq}, elem.stage(2 + elem.deformed())) = state;
     }
   }
   if (is_implicit(_time_scheme)) _init_stage_storage(0);
@@ -793,22 +793,22 @@ void Solver::_init_stage_storage(int stage) {
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
     Array<double> state({n_var, nq}, elem.state());
-    int n_res_cache = 1 + elem.get_is_deformed() + n_extra_stage(_time_scheme);
+    int n_res_cache = 1 + elem.deformed() + n_extra_stage(_time_scheme);
     Array<double> res_cache({n_res_cache, n_var, nq}, elem.residual_cache());
     Array<double> tss({nq}, elem.time_step_scale());
     if (_time_scheme == backward_euler) {
-      res_cache(1 + elem.get_is_deformed()) = state/time_step;
+      res_cache(1 + elem.deformed()) = state/time_step;
     } else if (_time_scheme == crank_nicolson) {
       for (int i_var = 0; i_var < n_var; ++i_var) {
-        res_cache(1 + elem.get_is_deformed())(i_var) = res_cache(0)(i_var)/tss + state(i_var)/(.5*time_step);
+        res_cache(1 + elem.deformed())(i_var) = res_cache(0)(i_var)/tss + state(i_var)/(.5*time_step);
       }
     } else if (_time_scheme == dirk2) {
       if (stage) {
         for (int i_var = 0; i_var < n_var; ++i_var) {
-          res_cache(1 + elem.get_is_deformed())(i_var) += res_cache(0)(i_var)/tss*(1 - dirk2_gamma)/dirk2_gamma;
+          res_cache(1 + elem.deformed())(i_var) += res_cache(0)(i_var)/tss*(1 - dirk2_gamma)/dirk2_gamma;
         }
       } else {
-        res_cache(1 + elem.get_is_deformed()) = state/(dirk2_gamma*time_step);
+        res_cache(1 + elem.deformed()) = state/(dirk2_gamma*time_step);
       }
     }
   }
@@ -1016,7 +1016,7 @@ void Solver::update() {
                 #pragma omp parallel for
                 for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
                   Array<double> res_cache({params.n_var, params.n_qpoint()},
-                                          elems[i_elem].stage(2 + elems[i_elem].get_is_deformed()));
+                                          elems[i_elem].stage(2 + elems[i_elem].deformed()));
                   Array<double> state({params.n_var, params.n_qpoint()}, elems[i_elem].state());
                   res_cache = state;
                 }
@@ -1047,7 +1047,7 @@ void Solver::update() {
                 #pragma omp parallel for
                 for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
                   Array<double> res_cache({params.n_var, params.n_qpoint()},
-                                          elems[i_elem].stage(2 + elems[i_elem].get_is_deformed()));
+                                          elems[i_elem].stage(2 + elems[i_elem].deformed()));
                   Array<double> state({params.n_var, params.n_qpoint()}, elems[i_elem].state());
                   for (int i_var = 0; i_var < params.n_var; ++i_var) {
                     double n = normalization[i_var];
@@ -1086,7 +1086,7 @@ void Solver::update() {
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
       Array<double> curr_state = elem.flow_state();
-      Array<double> lagged_state({params.n_var, params.n_qpoint()}, elem.stage(2 + elem.get_is_deformed()));
+      Array<double> lagged_state({params.n_var, params.n_qpoint()}, elem.stage(2 + elem.deformed()));
       curr_state += 1e-4*(lagged_state - curr_state);
       lagged_state += 1e-4*(curr_state - lagged_state);
     }

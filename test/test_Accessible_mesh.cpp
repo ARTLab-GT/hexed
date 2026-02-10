@@ -149,8 +149,8 @@ TEST_CASE("mesh I/O") {
     mesh.update([](hexed::Element& elem){return elem.tree->center()(0) > .5;});
     mesh.visualize("default", "io_test_refined_orig");
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-      if (elems[i_elem].get_is_deformed()) ++correct_n_def_after;
-      else                                 ++correct_n_car_after;
+      if (elems[i_elem].deformed()) ++correct_n_def_after;
+      else                          ++correct_n_car_after;
     }
   }
   { // read the above mesh from the file and check that it's the same
@@ -192,8 +192,8 @@ TEST_CASE("mesh I/O") {
     int n_car_after = 0;
     int n_def_after = 0;
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-      if (elems[i_elem].get_is_deformed()) ++n_def_after;
-      else                                 ++n_car_after;
+      if (elems[i_elem].deformed()) ++n_def_after;
+      else                          ++n_car_after;
     }
     REQUIRE(n_car_after == correct_n_car_after);
     REQUIRE(n_def_after == correct_n_def_after);

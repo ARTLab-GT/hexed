@@ -70,7 +70,6 @@ class Element : public Kernel_element, public Mortal {
   ~Element() = default;
 
   inline int data_size() const {return data.size();}
-  inline bool get_is_deformed() {return _is_def;}
   bool is_extruded();
   Storage_params storage_params() const;
   Array<double> position(const Basis&) const;

@@ -1964,7 +1964,7 @@ bool is_def(Element& elem) {
   Int record;
   #pragma omp atomic read
   record = elem.record;
-  return (elem.get_is_deformed() && record == 0) || (!elem.get_is_deformed() && record == 3);
+  return (elem.deformed() && record == 0) || (!elem.deformed() && record == 3);
 }
 
 // delete elements that would create pathological extrusion topology
@@ -2140,7 +2140,7 @@ void Accessible_mesh::deform() {
   #pragma omp parallel for
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
-    if (elem.record != 2 && elem.get_is_deformed() && !elem.is_extruded()) elem.record = 3;
+    if (elem.record != 2 && elem.deformed() && !elem.is_extruded()) elem.record = 3;
   }
   // deform all elements that have a vertex on the boundary
   #pragma omp parallel for
@@ -2159,7 +2159,7 @@ void Accessible_mesh::deform() {
           for (auto n : neighb) def = def || !exists(n);
         }
       }
-      if (def) elem.record = 3*!elem.get_is_deformed();
+      if (def) elem.record = 3*!elem.deformed();
     }
   }
   // if any refined faces have some elements cartesian and some deformed, make them all deformed
@@ -2185,7 +2185,7 @@ void Accessible_mesh::deform() {
               if (neighbor->elem) {
                 changed = true;
                 #pragma omp atomic write
-                neighbor->elem->record = 3*!neighbor->elem->get_is_deformed();
+                neighbor->elem->record = 3*!neighbor->elem->deformed();
               }
             }
           }
@@ -2342,10 +2342,10 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
               if (!child->elem) {
                 can_unref = false;
               } else {
-                can_unref = can_unref && child->elem->get_is_deformed() == elem.get_is_deformed()
+                can_unref = can_unref && child->elem->deformed() == elem.deformed()
                                       && !child->has_graft_connection()
                                       // make sure we don't coarsen an element with independent vertex locations
-                                      && (child->get_status() == Tree::unprocessed || !child->elem->get_is_deformed())
+                                      && (child->get_status() == Tree::unprocessed || !child->elem->deformed())
                                       && child->elem->desired_refinement(i_dim) < 0;
                 for (int j_dim = 0; j_dim < params.n_dim; ++j_dim) {
                   can_unref = can_unref && child->elem->desired_refinement(j_dim) <= 0;
@@ -2639,7 +2639,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
                 if (!child->is_leaf() && has_existent_children(child)) unref = false;
                 else if (child->elem) if (child->elem->record != 2) {
                   unref = unref && child->elem->record == -1;
-                  is_def = is_def || child->elem->get_is_deformed();
+                  is_def = is_def || child->elem->deformed();
                 }
               }
               // don't unrefine if it would violate ref level smoothness
@@ -3174,7 +3174,7 @@ void Accessible_mesh::visualize_deformed(std::string format, std::string file_na
   auto& elems = elements();
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
-    if (!elem.get_is_deformed()) continue;
+    if (!elem.deformed()) continue;
     for (int i_dim = 0; i_dim < nd; ++i_dim) {
       for (int i_edge = 0; i_edge < params.n_vertices()/2; ++i_edge) {
         Array<double> pos({3, 2});
