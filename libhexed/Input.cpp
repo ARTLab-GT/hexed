@@ -214,5 +214,75 @@ void Input::visualize(std::string suffix) {
   }
 }
 
+std::shared_ptr<Flow_bc> Input::make_bc(std::string name) {
+  std::shared_ptr<Flow_bc> bc;
+  int n_var = inter.variables->get<int>("n_var");
+  Mat<> freestream(n_var);
+  for (int i_var = 0; i_var < n_var; ++i_var) {
+    freestream(i_var) = inter.variables->get<double>(str_cat("freestream", i_var));
+  }
+  double heat_rat = inter.variables->get<double>("heat_rat");
+  if (name == "characteristic") {
+    bc = std::make_shared<Riemann_invariants>(freestream);
+  } else if (name == "freestream") {
+    bc = std::make_shared<Freestream>(freestream);
+  } else if (name == "pressure_outflow") {
+    bc = std::make_shared<Pressure_outflow>(inter.variables->get<double>("freestream_pressure"));
+  } else if (name == "outflow") {
+    bc = std::make_shared<Outflow>();
+  } else if (name == "nonpenetration") {
+    bc = std::make_shared<Nonpenetration>();
+  } else if (name == "no_slip") {
+    auto sub = inter.make_sub();
+    sub.exec("$thermal_bc");
+    std::shared_ptr<Thermal_bc> thermal;
+    if (sub.variables->exists("heat_flux")) { // note not recursive
+      thermal = std::make_shared<Prescribed_heat_flux>(sub.variables->get<double>("heat_flux"));
+    } else if (sub.variables->exists("emissivity") || sub.variables->exists("heat_transfer_coef")) {
+      auto equilibrium = std::make_shared<Thermal_equilibrium>();
+      HEXED_ASSERT(sub.variables->exists("heat_transfer_coef") == sub.variables->exists("temperature"),
+        "must specify both surface heat_transfer_coef and temperature or neither", assert::User_error);
+      if (sub.variables->exists("emissivity")) equilibrium->emissivity = sub.variables->get<double>("emissivity");
+      if (sub.variables->exists("heat_transfer_coef")) {
+        equilibrium->heat_transfer_coef = sub.variables->get<double>("heat_transfer_coef");
+        equilibrium->temperature = sub.variables->get<double>("temperature");
+        equilibrium->heat_rat = heat_rat;
+      }
+      thermal = equilibrium;
+    } else if (sub.variables->exists("internal_energy")) { // note not recursive
+      thermal = std::make_shared<Prescribed_energy>(sub.variables->get<double>("internal_energy"));
+    } else if (sub.variables->exists("temperature")) { // note not recursive
+      double energy = sub.variables->get<double>("temperature")*constants::specific_gas_air/(heat_rat - 1.);
+      thermal = std::make_shared<Prescribed_energy>(energy);
+    }
+    HEXED_ASSERT(thermal, "thermal BC specification not understood", assert::User_error)
+    bc = std::make_shared<No_slip>(thermal, heat_rat, _solver->viscosity_model(), _solver->turbulence_model(),
+                                   inter.variables->get<double>("heat_flux_coercion"));
+  } else if (name == "expression") {
+    HEXED_ASSERT(inter.variables->lookup<std::string>("bc_state"),
+                 "To use the `expression` BC type, you must define `bc_state` as a string.",
+                 assert::User_error)
+    std::string flux;
+    if (inter.variables->lookup<std::string>("bc_flux")) {
+      flux = inter.variables->get<std::string>("bc_flux");
+    } else {
+      for (int i_var = 0; i_var < n_var; ++i_var) {
+        flux += format_str("ghost_flux%i = flux%i\n", i_var, i_var);
+      }
+    }
+    bc = std::make_shared<Expression_bc>(inter, inter.variables->get<std::string>("bc_state"), flux);
+  } else HEXED_THROW(format_str(1000, "unrecognized boundary condition type `%s`", name.c_str()), assert::User_error);
+  return bc;
+}
+
+std::vector<std::shared_ptr<Flow_bc>> Input::make_extremal_bcs() {
+  std::vector<std::shared_ptr<Flow_bc>> bcs;
+  for (int i_dim = 0; i_dim < inter.variables->get<int>("n_dim"); ++i_dim) {
+    for (int sign = 0; sign < 2; ++sign) {
+      bcs.push_back(make_bc(inter.variables->get<std::string>(str_cat("extremal_bc", i_dim, sign))));
+    }
+  }
+  return bcs;
+}
 
 }

@@ -39,70 +39,9 @@ void Case::_set_vector(std::string name, Mat<> vec) {
   }
 }
 
-std::shared_ptr<Flow_bc> Case::_make_bc(std::string name) {
-  std::shared_ptr<Flow_bc> bc;
-  Mat<> freestream = _get_vector("freestream", _vari("n_var"));
-  if      (name == "characteristic") bc = std::make_shared<Riemann_invariants>(freestream);
-  else if (name == "freestream") bc = std::make_shared<Freestream>(freestream);
-  else if (name == "pressure_outflow") bc = std::make_shared<Pressure_outflow>(_vard("freestream_pressure"));
-  else if (name == "outflow") bc = std::make_shared<Outflow>();
-  else if (name == "nonpenetration") bc = std::make_shared<Nonpenetration>();
-  else if (name == "no_slip") {
-    auto sub = _input.inter.make_sub();
-    sub.exec("$thermal_bc");
-    std::shared_ptr<Thermal_bc> thermal;
-    if (sub.variables->exists("heat_flux")) { // note not recursive
-      thermal = std::make_shared<Prescribed_heat_flux>(sub.variables->get<double>("heat_flux"));
-    } else if (sub.variables->exists("emissivity") || sub.variables->exists("heat_transfer_coef")) {
-      auto equilibrium = std::make_shared<Thermal_equilibrium>();
-      HEXED_ASSERT(sub.variables->exists("heat_transfer_coef") == sub.variables->exists("temperature"),
-        "must specify both surface heat_transfer_coef and temperature or neither", assert::User_error);
-      if (sub.variables->exists("emissivity")) equilibrium->emissivity = sub.variables->get<double>("emissivity");
-      if (sub.variables->exists("heat_transfer_coef")) {
-        equilibrium->heat_transfer_coef = sub.variables->get<double>("heat_transfer_coef");
-        equilibrium->temperature = sub.variables->get<double>("temperature");
-        equilibrium->heat_rat = heat_rat;
-      }
-      thermal = equilibrium;
-    } else if (sub.variables->exists("internal_energy")) { // note not recursive
-      thermal = std::make_shared<Prescribed_energy>(sub.variables->get<double>("internal_energy"));
-    } else if (sub.variables->exists("temperature")) { // note not recursive
-      double energy = sub.variables->get<double>("temperature")*constants::specific_gas_air/(heat_rat - 1.);
-      thermal = std::make_shared<Prescribed_energy>(energy);
-    }
-    HEXED_ASSERT(thermal, "thermal BC specification not understood", assert::User_error)
-    bc = std::make_shared<No_slip>(thermal, heat_rat, _solver().viscosity_model(), _solver().turbulence_model(),
-                                   _vard("heat_flux_coercion"));
-  } else if (name == "expression") {
-    HEXED_ASSERT(_input.inter.variables->lookup<std::string>("bc_state"),
-                 "To use the `expression` BC type, you must define `bc_state` as a string.",
-                 assert::User_error)
-    std::string flux;
-    if (_input.inter.variables->lookup<std::string>("bc_flux")) {
-      flux = _vars("bc_flux");
-    } else {
-      for (int i_var = 0; i_var < _vari("n_var"); ++i_var) {
-        flux += format_str("ghost_flux%i = flux%i\n", i_var, i_var);
-      }
-    }
-    bc = std::make_shared<Expression_bc>(_input.inter, _vars("bc_state"), flux);
-  } else HEXED_THROW(format_str(1000, "unrecognized boundary condition type `%s`", name.c_str()), assert::User_error);
-  return bc;
-}
-
 void force_symlink(const std::filesystem::path& target, const std::filesystem::path& link) {
   if (std::filesystem::exists(link)) std::filesystem::remove(link);
   std::filesystem::create_symlink(target, link);
-}
-
-std::vector<std::shared_ptr<Flow_bc>> Case::_make_extremal_bcs() {
-  std::vector<std::shared_ptr<Flow_bc>> bcs;
-  for (int i_dim = 0; i_dim < _vari("n_dim"); ++i_dim) {
-    for (int sign = 0; sign < 2; ++sign) {
-      bcs.push_back(_make_bc(_vars(format_str(50, "extremal_bc%i%i", i_dim, sign))));
-    }
-  }
-  return bcs;
 }
 
 std::shared_ptr<Surface_geom> Case::_make_geom() {
@@ -409,7 +348,7 @@ Case::Case(std::string input_script)
     for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
       origin(i_dim) = _input.inter.variables->get<double>(str_cat("domain_center", i_dim)) - domain_size/2;
     }
-    _solver().mesh().add_tree(_make_extremal_bcs(), domain_size, origin);
+    _solver().mesh().add_tree(_input.make_extremal_bcs(), domain_size, origin);
     _input.synch_variables();
     return "";
   }));
@@ -465,7 +404,7 @@ Case::Case(std::string input_script)
     if (geom.use_count()) {
       printers::info("  Fitting geometry...\n");
       _input.inter.variables->assign("has_geometry", 1);
-      _solver().mesh().set_surface(geom, _make_bc(_vars("surface_bc")),
+      _solver().mesh().set_surface(geom, _input.make_bc(_vars("surface_bc")),
                                    _get_vector("flood_fill_start", _vari("n_dim")));
       _solver().calc_jacobian();
       printers::info("  done. Mesh has " + to_string(_solver().mesh().n_elements()) + " elements.\n  ");
@@ -643,8 +582,8 @@ Case::Case(std::string input_script)
   _input.inter.variables->create("read_mesh", new Namespace::Heisenberg<std::string>([this]() {
     printers::info("Reading mesh...\n");
     auto geom = _make_geom();
-    _solver().read_mesh(_vars("input_data"), _make_extremal_bcs(), geom,
-                        geom.use_count() ? _make_bc(_vars("surface_bc")) : nullptr);
+    _solver().read_mesh(_vars("input_data"), _input.make_extremal_bcs(), geom,
+                        geom.use_count() ? _input.make_bc(_vars("surface_bc")) : nullptr);
     _solver().update_preti_iters();
     _solver().print_preti_iters();
     printers::info("done\n");

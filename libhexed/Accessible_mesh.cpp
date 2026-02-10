@@ -1370,7 +1370,6 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 , _dereferenced_elems{_elements[0], _elements[1]}
 , elems{_dereferenced_elems[0], _dereferenced_elems[1]}
 , kernel_elems{elems}
-, surf_bc_sn{-1} // set to -1 to prevent uninitialized comparisons
 , verts_are_reset{false}
 , _mask_levels{0}
 , _basis(params.row_size)
@@ -1547,12 +1546,6 @@ next::Sequence<Neighbor_connection&> Accessible_mesh::neighbor_connections(bool 
 
 next::Sequence<std::vector<Face_refinement>&> Accessible_mesh::face_refinements() {
   return next::Sequence<std::vector<Face_refinement>&>::vector_view(_face_refs);
-}
-
-int Accessible_mesh::add_boundary_condition(std::shared_ptr<Flow_bc> flow_bc) {
-  bound_conds.push_back(flow_bc);
-  // no reason to delete boundary conditions, so the serial number can just be the index
-  return bound_conds.size() - 1;
 }
 
 //! \cond helper classes and functions for Accessible_mesh::extrude
@@ -1803,24 +1796,25 @@ void Accessible_mesh::connect_rest(int bc_sn) {
   }
 }
 
-void Accessible_mesh::_add_tree_bcs(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs) {
-  HEXED_ASSERT(int(extremal_bcs.size()) == 2*params.n_dim, "`extremal_bcs` has wrong number of elements.")
-  tree_bcs.clear();
-  for (auto& fbc : extremal_bcs) tree_bcs.push_back(add_boundary_condition(fbc));
-}
-
 void Accessible_mesh::add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, double root_size, Mat<> origin) {
-  _add_tree_bcs(extremal_bcs);
   HEXED_ASSERT(!tree, "Each `Mesh` may only contain one tree.")
+  HEXED_ASSERT(int(extremal_bcs.size()) == 2*params.n_dim, "`extremal_bcs` has wrong number of elements.")
+  bound_conds = extremal_bcs;
   tree = std::make_unique<Tree>(params.n_dim, root_size, origin);
   tree->update_indices();
   auto& elem = _add_element(*tree, false);
   for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
     for (int sign = 0; sign < 2; ++sign) {
-      _connect_boundary(elem, i_dim, sign, tree_bcs[2*i_dim + sign]);
+      _connect_boundary(elem, i_dim, sign, 2*i_dim + sign);
     }
   }
   _n_verts = _blocks.verts().size();
+}
+
+void Accessible_mesh::set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>> bcs) {
+  HEXED_ASSERT(world_rank() > 0, "`set_supporting_bcs` is only for meshes on a supporting process.")
+  HEXED_ASSERT(!tree, "Supporting processes shouldn't have a tree.")
+  bound_conds = bcs;
 }
 
 bool Accessible_mesh::intersects_surface(Tree* t) {
@@ -1837,7 +1831,7 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
                                   Eigen::VectorXd flood_fill_start) {
   printers::info("  Incorporating surface geometry...\n");
   // take ownership of the surface geometries (do this first to avoid memory leak)
-  surf_bc_sn = add_boundary_condition(surface_bc);
+  bound_conds.push_back(surface_bc);
   surf_geom = geometry;
   if (!tree) return;
   // identify surface elements
@@ -1868,10 +1862,10 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
   connect_new(0, false);
   connect_new(0, true);
   extrude(true);
-  connect_rest(surf_bc_sn);
+  connect_rest(2*params.n_dim);
   _fit_surface();
   purge();
-  connect_rest(surf_bc_sn);
+  connect_rest(2*params.n_dim);
   _n_verts = _blocks.verts().size();
   printers::info("  done.\n");
 }
@@ -1888,7 +1882,7 @@ void Accessible_mesh::connect_new(int start_at, bool is_deformed) {
           auto neighbs = elem.tree->find_connection_neighbors(i_face);
           if (neighbs.valid()) _connect(neighbs.elements(), neighbs.direction, "connect_new");
         } else if (!n && elem.active_shape().boundary_face() != i_face) {
-          _connect_boundary(elem, i_face/2, i_face%2, tree_bcs[i_face]);
+          _connect_boundary(elem, i_face/2, i_face%2, i_face);
         }
       }
     }
@@ -2766,9 +2760,9 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
   }
   extrude(true);
   if (surf_geom.use_count()) {
-    connect_rest(surf_bc_sn);
+    connect_rest(2*params.n_dim);
     _fit_surface();
-    connect_rest(surf_bc_sn);
+    connect_rest(2*params.n_dim);
     _n_verts = _blocks.verts().size();
   }
   purge();
@@ -2990,12 +2984,13 @@ Accessible_mesh::Accessible_mesh(std::string file_name, std::vector<std::shared_
 : Accessible_mesh(read_params(file_name), turb) {
   // create the tree
   tree = std::make_unique<Tree>(file_name);
-  _add_tree_bcs(extremal_bcs);
+  HEXED_ASSERT(int(extremal_bcs.size()) == 2*params.n_dim, "Wrong number of `extremal_bcs`")
+  bound_conds = extremal_bcs;
   HEXED_ASSERT(tree->n_dim == params.n_dim, "dimensionality mismatch")
   HEXED_ASSERT(bool(surface_bc) == bool(geometry.use_count()),
                "You must specify both surface geometry and surface boundary condition or neither.");
   if (surface_bc) {
-    surf_bc_sn = add_boundary_condition(surface_bc);
+    bound_conds.push_back(surface_bc);
     surf_geom = geometry;
   }
   H5::H5File file(file_name + ".mesh.h5", H5F_ACC_RDONLY);
@@ -3144,7 +3139,7 @@ void Accessible_mesh::export_polymesh(std::string dir_name) {
     }
     if (i_bc) bc_starts[i_bc] = bc_starts[i_bc - 1] + n_bound_cons[i_bc - 1];
     if (tree) {
-      if (i_bc == surf_bc_sn) {
+      if (i_bc == 2*params.n_dim) {
         bc_names[i_bc] = "surface_bc";
         bc_types[i_bc] = "wall";
       } else {

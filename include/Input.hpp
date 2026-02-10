@@ -19,6 +19,8 @@ class Input {
   void synch_variables();
   std::string iteration_suffix();
   void visualize(std::string suffix);
+  std::shared_ptr<Flow_bc> make_bc(std::string name);
+  std::vector<std::shared_ptr<Flow_bc>> make_extremal_bcs();
 
   Interpreter inter;
 

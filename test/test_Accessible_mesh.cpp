@@ -69,7 +69,6 @@ TEST_CASE("Tree meshing", "[.slow]") {
     REQUIRE(mesh.elements().size() == 6*8 + 2*64);
     SECTION("neighbors with different ref levels") {
       hexed::Accessible_mesh mesh1({1, 5, 3, hexed::config::max_row_size}, hexed::laminar);
-      mesh1.add_boundary_condition(std::make_shared<hexed::Copy>());
       std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
       for (int i = 0; i < 6; ++i) bcs.push_back(std::make_shared<hexed::Copy>());
       mesh1.add_tree(bcs, .7);

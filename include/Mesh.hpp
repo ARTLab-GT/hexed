@@ -70,6 +70,9 @@ class Mesh {
    */
   virtual bool update(std::function<bool(Element&)> refine_criterion = criteria::always,
                       std::function<bool(Element&)> unrefine_criterion = criteria::never) = 0;
+  //! \brief Sets the extremal and surface boundary conditions for a supporting process.
+  //! \details Boundary condition vector must have size `2*n_dim + 1`.
+  virtual void set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>>) = 0;
   struct Adaptation_result {
     Int n_refine;
     Int n_coarsen;

@@ -28,7 +28,6 @@ class Accessible_mesh : public Mesh {
   std::array<std::vector<Neighbor_connection>, 2> _neighbor_cons;
   std::vector<std::vector<Face_refinement>> _face_refs;
   std::vector<Boundary_connection> _bound_cons;
-  int surf_bc_sn;
   std::shared_ptr<Surface_geom> surf_geom;
   std::array<std::vector<Mortal_ptr<Neighbor_connection>>, 3> _extrude_cons;
   std::unique_ptr<Tree> tree; // could be null! don't forget to check
@@ -88,7 +87,6 @@ class Accessible_mesh : public Mesh {
                  std::function<void(next::Vertex&)> snap);
   void _fit_surface();
   void _optimize(int min_pow, int max_pow, bool check_snapping);
-  void _add_tree_bcs(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs);
 
   public:
   //! \brief how far must the center of an element be from the geometry relative to the nominal size
@@ -117,7 +115,6 @@ class Accessible_mesh : public Mesh {
   inline Sequence<Kernel_element&>& kernel_elements() {return kernel_elems;}
   next::Sequence<Neighbor_connection&> neighbor_connections(bool is_deformed);
   next::Sequence<std::vector<Face_refinement>&> face_refinements();
-  int add_boundary_condition(std::shared_ptr<Flow_bc>);
   inline next::Sequence<next::Vertex&> shape_vertices() {return _blocks.verts();}
   inline next::Sequence<next::Vertex&> shape_boundary_vertices() {return _blocks.boundary_verts();}
 
@@ -125,6 +122,7 @@ class Accessible_mesh : public Mesh {
                 Mat<> origin = Mat<>::Zero(3)) override;
   void set_surface(std::shared_ptr<Surface_geom> geometry, std::shared_ptr<Flow_bc> surface_bc,
                    Eigen::VectorXd flood_fill_start = Eigen::VectorXd::Zero(3)) override;
+  void set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>> bcs) override;
   bool update(std::function<bool(Element&)> refine_criterion = criteria::always,
               std::function<bool(Element&)> unrefine_criterion = criteria::never) override;
   Adaptation_result plan_adaptation(std::function<bool(Element&, int)> refine_criterion,
