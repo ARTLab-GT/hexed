@@ -2,6 +2,7 @@
 #if HEXED_USE_MPI
 #include <mpi.h>
 #endif
+#include <filesystem>
 
 #include <hexed/Input.hpp>
 #include <hexed/utils.hpp>
@@ -9,6 +10,11 @@
 #include <hexed/Printer.hpp>
 
 namespace hexed {
+
+std::string strip_trailing_digits(std::string s) {
+  while (std::isdigit(s.back())) s.pop_back();
+  return s;
+}
 
 Input::Input() {
   // build-specific info
@@ -75,6 +81,24 @@ void assign(Namespace& space, std::vector<std::string> names, std::vector<T> val
   }
 }
 
+Transport_model Input::transport_model(std::string name) {
+  auto sub = inter.make_sub();
+  std::string model = inter.variables->get<std::string>(name + "_model");
+  sub.exec(model);
+  if (sub.variables->names().empty()) {
+    return inviscid;
+  } else if (sub.variables->exists("offset")) {
+    return Transport_model::sutherland(sub.variables->get<double>("ref_value"),
+                                       sub.variables->get<double>("ref_temperature"),
+                                       sub.variables->get<double>("offset"));
+  } else if (sub.variables->exists("const_value")) {
+    return Transport_model::constant(sub.variables->get<double>("const_value"));
+  } else {
+    HEXED_THROW(str_cat("invalid transport model specification `{", model, "}` for ", name), assert::User_error)
+    throw;
+  }
+}
+
 void Input::synch_variables() {
   #if HEXED_USE_MPI
   if (world_rank() == 0) {
@@ -134,22 +158,60 @@ void Input::synch_variables() {
   #endif
 }
 
-Transport_model Input::transport_model(std::string name) {
-  auto sub = inter.make_sub();
-  std::string model = inter.variables->get<std::string>(name + "_model");
-  sub.exec(model);
-  if (sub.variables->names().empty()) {
-    return inviscid;
-  } else if (sub.variables->exists("offset")) {
-    return Transport_model::sutherland(sub.variables->get<double>("ref_value"),
-                                       sub.variables->get<double>("ref_temperature"),
-                                       sub.variables->get<double>("offset"));
-  } else if (sub.variables->exists("const_value")) {
-    return Transport_model::constant(sub.variables->get<double>("const_value"));
-  } else {
-    HEXED_THROW(str_cat("invalid transport model specification `{", model, "}` for ", name), assert::User_error)
-    throw;
+std::string Input::iteration_suffix() {
+  return format_str("iter%.*i", inter.variables->get<int>("iter_width"), inter.variables->get<int>("iteration"));
+}
+
+void Input::visualize(std::string suffix) {
+  Task_message(printers::info, "visualizing");
+  std::string wd = inter.variables->get<std::string>("working_dir");
+  int n_sample = inter.variables->get<int>("vis_n_sample");
+  std::vector<std::string> vis_objects {"surface", "field"};
+  for (int i_contour = 0; ; ++i_contour) {
+    std::string name = "contour" + std::to_string(i_contour);
+    if (inter.variables->lookup<std::string>(name)) vis_objects.push_back(name);
+    else break;
+  }
+  std::string rank_str = (HEXED_USE_MPI) ? str_cat("_rank", world_rank()) : "";
+  for (std::string v : vis_objects) if (inter.variables->get<int>("vis_" + strip_trailing_digits(v))) {
+    for (std::string format : {"xdmf", "tecplot", "csv"}) if (inter.variables->get<int>("vis_" + format)) {
+      std::string vis_expr = inter.variables->get<std::string>("vis_" + strip_trailing_digits(v)
+                                                               + "_vars");
+      for (bool edges : {false, true}) {
+        std::string name = v;
+        if (edges) name = name + "_edges";
+        if (!edges || (inter.variables->get<int>("vis_edges") && inter.variables->get<int>("n_dim")
+                                                                 + (v == "field") > 2)) {
+          std::string file_name = wd + name + rank_str + suffix;
+          if (v == "surface") {
+            int bc_sn = 2*inter.variables->get<int>("n_dim");
+            _solver->visualize_surface(format, file_name, bc_sn, vis_expr, n_sample, edges);
+          } else if (v == "field") {
+            _solver->visualize_field(format, file_name, vis_expr, n_sample, edges);
+            if (inter.variables->get<int>("vis_lts_constraints")) {
+              _solver->vis_lts_constraints(format, wd + "lts_constraints" + rank_str + suffix, n_sample);
+            }
+          } else if (!edges) { // vis_type == contour0, contour1, etc
+            auto tol = inter.variables->lookup<double>(name + "_tol");
+            double const_tol = (tol ? *tol : 1e-10)*inter.variables->get<double>("general_tolerance");
+            _solver->visualize_contour(format, file_name, inter.variables->get<std::string>(v),
+                                        inter.variables->get<std::string>("vis_contour_vars"), const_tol, n_sample);
+          }
+          if (format == "xdmf") {
+            std::string latest = wd + name + rank_str + "_latest1.xmf";
+            if (std::filesystem::exists(latest)) {
+              std::filesystem::copy_file(latest, wd + name + rank_str + "_latest0.xmf",
+                                         std::filesystem::copy_options::overwrite_existing);
+            }
+            if (std::filesystem::exists(file_name + ".xmf")) {
+              std::filesystem::copy_file(file_name + ".xmf", latest, std::filesystem::copy_options::overwrite_existing);
+            }
+          }
+        }
+      }
+    }
   }
 }
+
 
 }

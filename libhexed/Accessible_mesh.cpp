@@ -3227,10 +3227,11 @@ void Accessible_mesh::balance_load() {
         elem.record = 1;
         return;
       }
-      Array<int> data_light({params.n_dim + 2});
+      Array<int> data_light({params.n_dim + 3});
       data_light(0, params.n_dim) = elem.tree->anisotropic_refinement_level();
       data_light[params.n_dim] = elem.deformed();
       data_light[params.n_dim + 1] = elem.mask();
+      data_light[params.n_dim + 2] = elem.active_shape().boundary_face();
       MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, 0, MPI_COMM_WORLD);
       Array<Int> coords = elem.tree->coordinates();
       MPI_Send(coords.data(), coords.size(), mpi_Int, rank, 0, MPI_COMM_WORLD);
@@ -3263,7 +3264,7 @@ void Accessible_mesh::balance_load() {
     Mat<> o(params.n_dim);
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) o(i_dim) = global_data[i_dim];
     for (Int i_elem = 0; i_elem < std::min(n_per_proc, n_elems - n_per_proc*world_rank()); ++i_elem) {
-      Array<int> data_light({params.n_dim + 2});
+      Array<int> data_light({params.n_dim + 3});
       MPI_Recv(data_light.data(), data_light.size(), MPI_INT, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
       Array<Int> coords({params.n_dim});
       MPI_Recv(coords.data(), coords.size(), mpi_Int, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
@@ -3271,12 +3272,13 @@ void Accessible_mesh::balance_load() {
                                                          data_light(0, params.n_dim), coords));
       auto& elem = _add_element(*_supporting_trees.back(), data_light[params.n_dim]);
       elem._mask = data_light[params.n_dim + 1];
+      int bf = data_light[params.n_dim + 2];
       if (elem.deformed()) {
         Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
         MPI_Recv(shape_data.data(), shape_data.size(), MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         Mat<3> nom_pos = shape_data(vert_size, vert_size + params.n_dim).vector();
         Mat<3> nom_shape = shape_data(vert_size + params.n_dim, vert_size + 2*params.n_dim).vector();
-        auto shape = std::make_shared<next::Element_shape>(_blocks.create_element(nom_pos, nom_shape));
+        auto shape = std::make_shared<next::Element_shape>(_blocks.create_element(nom_pos, nom_shape, bf));
         Array<double> vertex_data = shape_data(0, vert_size).reshaped({whatever, 3});
         for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
           shape->vertex(i_vert).set_pos(vertex_data(i_vert).vector());

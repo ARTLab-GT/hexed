@@ -12,5 +12,8 @@ vis_freq = 10000
 adapt_freq = 10000
 write_freq = 10000
 
+print_freq = 10
+done = {iteration >= 10}
+
 $simulate
 $print_force

@@ -17,10 +17,16 @@ class Input {
   Solver& solver();
   Transport_model transport_model(std::string name);
   void synch_variables();
+  std::string iteration_suffix();
+  void visualize(std::string suffix);
+
   Interpreter inter;
+
   private:
   std::unique_ptr<Solver> _solver;
 };
+
+enum class Mpi_orders {balance, visualize, proceed};
 
 }
 #endif

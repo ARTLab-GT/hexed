@@ -20,11 +20,6 @@ const double heat_rat = 1.4;
 
 Solver& Case::_solver() {return _input.solver();}
 
-std::string strip_trailing_digits(std::string s) {
-  while (std::isdigit(s.back())) s.pop_back();
-  return s;
-}
-
         int Case::_vari(std::string name) {return _input.inter.variables->get<        int>(name);}
      double Case::_vard(std::string name) {return _input.inter.variables->get<     double>(name);}
 std::string Case::_vars(std::string name) {return _input.inter.variables->get<std::string>(name);}
@@ -93,10 +88,6 @@ std::shared_ptr<Flow_bc> Case::_make_bc(std::string name) {
     bc = std::make_shared<Expression_bc>(_input.inter, _vars("bc_state"), flux);
   } else HEXED_THROW(format_str(1000, "unrecognized boundary condition type `%s`", name.c_str()), assert::User_error);
   return bc;
-}
-
-std::string Case::_iteration_suffix() {
-  return format_str(100, "iter%.*i", _vari("iter_width"), _vari("iteration"));
 }
 
 void force_symlink(const std::filesystem::path& target, const std::filesystem::path& link) {
@@ -175,53 +166,6 @@ std::string Case::_assignment(std::string var_name) {
   return statement;
 }
 
-void Case::_visualize(std::string suffix) {
-  Task_message(printers::info, "visualizing");
-  std::string wd = _vars("working_dir");
-  int n_sample = _vari("vis_n_sample");
-  std::vector<std::string> vis_objects {"surface", "field"};
-  for (int i_contour = 0; ; ++i_contour) {
-    std::string name = "contour" + std::to_string(i_contour);
-    if (_input.inter.variables->lookup<std::string>(name)) vis_objects.push_back(name);
-    else break;
-  }
-  for (std::string v : vis_objects) if (_vari("vis_" + strip_trailing_digits(v))) {
-    for (std::string format : {"xdmf", "tecplot", "csv"}) if (_vari("vis_" + format)) {
-      std::string vis_expr = _vars("vis_" + strip_trailing_digits(v) + "_vars");
-      for (bool edges : {false, true}) {
-        std::string name = v;
-        if (edges) name = name + "_edges";
-        if (!edges || (_vari("vis_edges") && _vari("n_dim") + (v == "field") > 2)) {
-          std::string file_name = wd + name + suffix;
-          if (v == "surface") {
-            _solver().visualize_surface(format, file_name, 2*_vari("n_dim"), vis_expr, n_sample, edges);
-          } else if (v == "field") {
-            _solver().visualize_field(format, file_name, vis_expr, n_sample, edges);
-            if (_vari("vis_lts_constraints")) {
-              _solver().vis_lts_constraints(format, wd + "lts_constraints" + suffix, n_sample);
-            }
-          } else if (!edges) { // vis_type == contour0, contour1, etc
-            std::string contour_expr = _vars("vis_contour_vars") + v + "_var = " + _vars(v) + ";";
-            auto tol = _input.inter.variables->lookup<double>(name + "_tol");
-            double const_tol = (tol ? *tol : 1e-10)*_vard("general_tolerance");
-            _solver().visualize_contour(format, file_name, _vars(v), _vars("vis_contour_vars"), const_tol, n_sample);
-          }
-          if (format == "xdmf") {
-            std::string latest = wd + name + "_latest1.xmf";
-            if (std::filesystem::exists(latest)) {
-              std::filesystem::copy_file(latest, wd + name + "_latest0.xmf",
-                                         std::filesystem::copy_options::overwrite_existing);
-            }
-            if (std::filesystem::exists(file_name + ".xmf")) {
-              std::filesystem::copy_file(file_name + ".xmf", latest, std::filesystem::copy_options::overwrite_existing);
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
 std::function<bool(Element&, int)> Case::_ref_crit(std::string name) {
   return [this, name](Element& elem, int i_dim)->bool {
     auto sub = _input.inter.make_sub();
@@ -266,6 +210,14 @@ void Case::_update_monitors() {
     assign("_noise_trend", monitor.noise_trend());
     assign("_noise_curvature", monitor.noise_curvature());
   }
+}
+
+void Case::_send_orders(Mpi_orders orders) {
+  #if HEXED_USE_MPI
+  MPI_Request request;
+  MPI_Ibcast(&orders, 1, MPI_INT, 0, MPI_COMM_WORLD, &request);
+  MPI_Wait(&request, MPI_STATUS_IGNORE);
+  #endif
 }
 
 Case::Case(std::string input_script)
@@ -505,7 +457,7 @@ Case::Case(std::string input_script)
         printers::info((newline ? "  " : "") + std::string("done. Mesh has ")
                        + to_string(_solver().mesh().n_elements()) + " elements." + (newline ? "\n  " : " "));
         _input.inter.variables->assign("flow_time", double(i_ref));
-        _visualize("_" + short_name + "_ref_sweep" + to_string(i_ref));
+        _input.visualize("_" + short_name + "_ref_sweep" + to_string(i_ref));
       }
     };
     refine_isotropic("init", "Initial", false, false);
@@ -518,7 +470,7 @@ Case::Case(std::string input_script)
       _solver().calc_jacobian();
       printers::info("  done. Mesh has " + to_string(_solver().mesh().n_elements()) + " elements.\n  ");
       _input.inter.variables->assign("flow_time", 0.);
-      _visualize("_init_geometry_fit");
+      _input.visualize("_init_geometry_fit");
     }
     refine_isotropic("geom", "Geometry", true, true);
     _input.inter.variables->assign("flow_time", 0.);
@@ -538,20 +490,13 @@ Case::Case(std::string input_script)
       printers::info("done. Mesh has " + to_string(_solver().mesh().n_elements()) + " elements. ("
                      + to_string(result.n_refine) + " new " + to_string(result.n_coarsen) + " lost)");
       _input.inter.variables->assign("flow_time", double(i_ref));
-      _visualize("_final_ref_sweep" + to_string(i_ref));
+      _input.visualize("_final_ref_sweep" + to_string(i_ref));
       if (!result.changed) break;
     }
     _input.inter.variables->assign("hexed_mesh_init", 1);
     printers::info("Meshing complete with " + to_string(_solver().mesh().n_elements()) + " elements.\n", true);
     _solver().update_preti_iters();
     _solver().print_preti_iters();
-    #if HEXED_USE_MPI
-    // end the `Supporting_process`'s standby
-    MPI_Request req;
-    int buffer = 0;
-    MPI_Ibcast(&buffer, 1, MPI_INT, 0, MPI_COMM_WORLD, &req);
-    MPI_Wait(&req, MPI_STATUS_IGNORE);
-    #endif
     return "";
   }));
 
@@ -570,7 +515,7 @@ Case::Case(std::string input_script)
     }
     bool changed = _solver().mesh().update(crits[0], crits[1]);
     _solver().calc_jacobian();
-    _visualize("_ref_sweep" + to_string(_vari("i_refinement") + 1));
+    _input.visualize("_ref_sweep" + to_string(_vari("i_refinement") + 1));
     return changed;
   }));
 
@@ -670,10 +615,9 @@ Case::Case(std::string input_script)
       _input.inter.variables->assign("flow_time", _vard("flow_time") + _vard("time_step"));
       _input.inter.variables->assign("hexed_next_flow_time", _vard("flow_time") + _vard("time_step"));
     }
+    _send_orders(Mpi_orders::balance);
     _solver().mesh().balance_load();
     _solver().calc_jacobian();
-    _solver().visualize_field("default", _vars("working_dir") + "/edges_root", "rank = mpi_rank", 10, true);
-    _solver().visualize_field("default", _vars("working_dir") + "/field_root", "rank = mpi_rank", 10, false);
     return "";
   }));
 
@@ -744,10 +688,11 @@ Case::Case(std::string input_script)
   "*/
   _input.inter.variables->create("write_mesh", new Namespace::Heisenberg<std::string>([this]() {
     Task_message(printers::info, "writing mesh");
-    std::string file_name = _vars("working_dir") + _iteration_suffix();
+    std::string file_name = _vars("working_dir") + _input.iteration_suffix();
     _solver().mesh().write(file_name);
     for (std::string suffix : {"mesh", "tree"}) {
-      force_symlink(_iteration_suffix() + "." + suffix + ".h5", _vars("working_dir") + "latest." + suffix + ".h5");
+      force_symlink(_input.iteration_suffix() + "." + suffix + ".h5", _vars("working_dir")
+                    + "latest." + suffix + ".h5");
     }
     return "";
   }));
@@ -759,9 +704,9 @@ Case::Case(std::string input_script)
   "*/
   _input.inter.variables->create("write_state", new Namespace::Heisenberg<std::string>([this]() {
     Task_message(printers::info, "writing state");
-    std::string file_name = _vars("working_dir") + _iteration_suffix();
+    std::string file_name = _vars("working_dir") + _input.iteration_suffix();
     _solver().write_state(file_name);
-    force_symlink(_iteration_suffix() + ".state.h5", _vars("working_dir") + "latest.state.h5");
+    force_symlink(_input.iteration_suffix() + ".state.h5", _vars("working_dir") + "latest.state.h5");
     return "";
   }));
 
@@ -772,7 +717,7 @@ Case::Case(std::string input_script)
   "*/
   _input.inter.variables->create("write_status", new Namespace::Heisenberg<std::string>([this]() {
     Task_message(printers::info, "writing status");
-    std::ofstream status_file(_vars("working_dir") + _iteration_suffix() + ".status.hil");
+    std::ofstream status_file(_vars("working_dir") + _input.iteration_suffix() + ".status.hil");
     std::vector<std::string> no_write {"working_dir", "input_data"};
     for (std::string name : _input.inter.variables->names()) {
       if (name.substr(0, 6) != "hexed_" &&
@@ -781,13 +726,14 @@ Case::Case(std::string input_script)
       }
     }
     status_file.close();
-    force_symlink(_iteration_suffix() + ".status.hil", _vars("working_dir") + "latest.status.hil");
+    force_symlink(_input.iteration_suffix() + ".status.hil", _vars("working_dir") + "latest.status.hil");
     return "";
   }));
 
   /*" Writes visualization files. "*/
   _input.inter.variables->create("visualize", new Namespace::Heisenberg<std::string>([this]() {
-    _visualize("_" + _iteration_suffix());
+    _input.visualize("_" + _input.iteration_suffix());
+    _send_orders(Mpi_orders::visualize);
     printers::info("Current wall clock time: " + to_string(_vard("wall_time")) + "\n");
     return "";
   }));
@@ -971,6 +917,7 @@ Case::Case(std::string input_script)
   try {
     try {
       _input.inter.exec(format_str(1000, "$read {%s}", input_script.c_str()));
+      _send_orders(Mpi_orders::proceed);
     } catch (const assert::Numerical_exception& except) {
       printers::error("\nTerminating simulation due to numerical exception.\n", true);
       _input.inter.exec("write_mesh; write_state; write_status; visualize; println performance_report;");

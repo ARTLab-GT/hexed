@@ -20,12 +20,11 @@ class Case {
   std::shared_ptr<Flow_bc> _make_bc(std::string name);
   std::vector<std::shared_ptr<Flow_bc>> _make_extremal_bcs();
   std::shared_ptr<Surface_geom> _make_geom(); // empty `shared_ptr` if no geometry
-  std::string _iteration_suffix();
   std::string _input_data_file();
-  void _visualize(std::string suffix);
   std::string _assignment(std::string var_name);
   std::function<bool(Element&, int)> _ref_crit(std::string name);
   void _update_monitors();
+  void _send_orders(Mpi_orders);
 
   Input _input;
   std::unique_ptr<std::ofstream> _output_file; // anything printed to cout will also be printed here
