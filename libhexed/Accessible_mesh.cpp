@@ -3252,6 +3252,10 @@ void Accessible_mesh::balance_load() {
           }
         }
         MPI_Send(shape_data.data(), shape_data.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
+        if (elem.active_shape().boundary_face() != next::Mesh_blocks::no_face) {
+          Array<double> points = elem.active_shape().boundary_block()->points();
+          MPI_Send(points.data(), points.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
+        }
       }
       elem.record = 2;
     };
@@ -3282,6 +3286,11 @@ void Accessible_mesh::balance_load() {
         Array<double> vertex_data = shape_data(0, vert_size).reshaped({whatever, 3});
         for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
           shape->vertex(i_vert).set_pos(vertex_data(i_vert).vector());
+        }
+        if (bf != next::Mesh_blocks::no_face) {
+          Array<double> points({3, math::pow(shape->row_size(), params.n_dim - 1)});
+          MPI_Recv(points.data(), points.size(), MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+          shape->boundary_block()->set_points(points);
         }
         std::array<std::vector<double>, 2> glued_corners;
         for (int sign : {0, 1}) {
