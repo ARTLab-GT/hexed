@@ -68,6 +68,9 @@ class Tree : public Mortal {
   const int n_dim;
   //! \brief `Element` generated from this tree (to be managed by the user of this class)
   Reciprocal_ptr<Tree, Element> elem;
+  //! \brief The index of the `Element` this tree is associated with, even if that element is on another process.
+  //! \details Initialized to -1 and populated by `Accessible_mesh`.
+  Int element_index;
   //! \brief As the name implies, used to store whatever random information you want
   std::vector<int> misc_data;
 

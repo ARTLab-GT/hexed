@@ -27,6 +27,7 @@ bool Tree::Connection_neighbors::valid() {
 Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Array<Int> root_coords)
 : n_dim{nd}
 , elem(this)
+, element_index{-1}
 , _root_sz{root_size}
 , _ref_level{root_ref_level(0, n_dim).copy()}
 , _coords{root_coords(0, n_dim).copy()}

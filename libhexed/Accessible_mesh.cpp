@@ -3217,46 +3217,56 @@ void Accessible_mesh::balance_load() {
     Int i_elem = 0;
     auto send_elem = [&](Tree& t) {
       if (!t.elem) return;
-      Int rank = (i_elem++)/n_per_proc;
+      Int rank = i_elem/n_per_proc;
       auto& elem = *t.elem;
+      t.element_index = i_elem;
       if (rank == 0) {
-        elem.record = 1;
-        return;
-      }
-      Array<int> data_light({params.n_dim + 3});
-      data_light(0, params.n_dim) = elem.tree->anisotropic_refinement_level();
-      data_light[params.n_dim] = elem.deformed();
-      data_light[params.n_dim + 1] = elem.mask();
-      data_light[params.n_dim + 2] = elem.active_shape().boundary_face();
-      MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, 0, MPI_COMM_WORLD);
-      Array<Int> coords = elem.tree->coordinates();
-      MPI_Send(coords.data(), coords.size(), mpi_Int, rank, 0, MPI_COMM_WORLD);
-      MPI_Send(elem.state(), state_size, MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
-      if (elem.deformed()) {
-        Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
-        auto& ac = elem.active_shape();
-        Array<double> vertex_data = shape_data(0, vert_size).reshaped({whatever, 3});
-        for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-          auto& vert = ac.vertex(i_vert);
-          vertex_data(i_vert).vector() = vert.point({});
-        }
-        shape_data(vert_size, vert_size + params.n_dim).vector() = ac.nominal_position();
-        shape_data(vert_size + params.n_dim, vert_size + 2*params.n_dim).vector() = ac.nominal_shape();
-        auto gc = elem.shape().glued_corners();
-        for (int sign : {0, 1}) {
-          for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-            shape_data[3*params.n_vertices() + 6 + sign*params.n_dim + i_dim] = gc[sign][i_dim];
+        elem.record = 0;
+      } else {
+        Array<int> data_light({params.n_dim + 3});
+        data_light(0, params.n_dim) = elem.tree->anisotropic_refinement_level();
+        data_light[params.n_dim] = elem.deformed();
+        data_light[params.n_dim + 1] = elem.mask();
+        data_light[params.n_dim + 2] = elem.active_shape().boundary_face();
+        MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, 0, MPI_COMM_WORLD);
+        Array<Int> coords = elem.tree->coordinates();
+        MPI_Send(coords.data(), coords.size(), mpi_Int, rank, 0, MPI_COMM_WORLD);
+        MPI_Send(&i_elem, 1, mpi_Int, rank, 0, MPI_COMM_WORLD);
+        MPI_Send(elem.state(), state_size, MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
+        if (elem.deformed()) {
+          Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
+          auto& ac = elem.active_shape();
+          Array<double> vertex_data = shape_data(0, vert_size).reshaped({whatever, 3});
+          for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
+            auto& vert = ac.vertex(i_vert);
+            vertex_data(i_vert).vector() = vert.point({});
+          }
+          shape_data(vert_size, vert_size + params.n_dim).vector() = ac.nominal_position();
+          shape_data(vert_size + params.n_dim, vert_size + 2*params.n_dim).vector() = ac.nominal_shape();
+          auto gc = elem.shape().glued_corners();
+          for (int sign : {0, 1}) {
+            for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+              shape_data[3*params.n_vertices() + 6 + sign*params.n_dim + i_dim] = gc[sign][i_dim];
+            }
+          }
+          MPI_Send(shape_data.data(), shape_data.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
+          if (elem.active_shape().boundary_face() != next::Mesh_blocks::no_face) {
+            Array<double> points = elem.active_shape().boundary_block()->points();
+            MPI_Send(points.data(), points.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
           }
         }
-        MPI_Send(shape_data.data(), shape_data.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
-        if (elem.active_shape().boundary_face() != next::Mesh_blocks::no_face) {
-          Array<double> points = elem.active_shape().boundary_block()->points();
-          MPI_Send(points.data(), points.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
-        }
+        elem.record = 2;
       }
-      elem.record = 2;
+      ++i_elem;
     };
     tree->traverse(send_elem);
+    purge();
+    for (auto& elems : _elements) {
+      auto comp = [](std::unique_ptr<Element>& elem0, std::unique_ptr<Element>& elem1) {
+        return elem0->tree->element_index < elem1->tree->element_index;
+      };
+      std::sort(elems.begin(), elems.end(), comp);
+    }
   } else {
     std::vector<double> global_data(params.n_dim + 1);
     MPI_Recv(global_data.data(), global_data.size(), MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
@@ -3272,6 +3282,7 @@ void Accessible_mesh::balance_load() {
       auto& elem = _add_element(*_supporting_trees.back(), data_light[params.n_dim]);
       elem._mask = data_light[params.n_dim + 1];
       int bf = data_light[params.n_dim + 2];
+      MPI_Recv(&elem.tree->element_index, 1, mpi_Int, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
       MPI_Recv(elem.state(), state_size, MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
       if (elem.deformed()) {
         Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
@@ -3298,7 +3309,6 @@ void Accessible_mesh::balance_load() {
       }
     }
   }
-  purge();
   connect_rest(2*params.n_dim);
   #endif
 }
