@@ -39,6 +39,9 @@ class Accessible_mesh : public Mesh {
   int _n_verts;
   Stopwatch_tree _stopwatch;
   Turbulence_model _turb;
+  // the following 2 are populated by `balance_load()`
+  Int _n_elems;
+  Int _n_per_proc;
 
   // masked sequences
   template <typename view_t, typename storage_t>
@@ -65,7 +68,7 @@ class Accessible_mesh : public Mesh {
   bool intersects_surface(Tree*);
   bool is_surface(Tree*);
   // connects new elements in `mbt<element_t>()`. helper function for `refine`
-  void connect_new(int start_at, bool is_deformed);
+  void connect_new();
   // refines a tree and sets the flood fill status for any children that intersect the surface
   void refine_set_status(Tree*);
   void refine_by_record(bool is_deformed, int start, int end);

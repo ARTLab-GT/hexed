@@ -3,6 +3,7 @@
 #include <mpi.h>
 #endif
 #include <filesystem>
+#include <fstream>
 
 #include <hexed/Input.hpp>
 #include <hexed/utils.hpp>
@@ -308,6 +309,14 @@ void Input::update() {
   }
   inter.variables->assign(be ? "pseudotime_iteration" : "iteration", iter);
   inter.variables->assign("total_iteration", inter.variables->get<int>("total_iteration") + n);
+}
+
+void Input::write_performance() {
+  if (_solver) {
+    std::string wd = inter.variables->get<std::string>("working_dir");
+    std::ofstream report_file(str_cat(wd, "/performance_report_rank", world_rank(), ".txt"));
+    report_file << _solver->stopwatch_tree().report() << _solver->mesh().stopwatch_tree().report();
+  }
 }
 
 }

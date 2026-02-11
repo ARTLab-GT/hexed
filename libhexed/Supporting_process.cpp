@@ -18,6 +18,7 @@ Supporting_process::Supporting_process() {
     bcs.push_back(_input.make_bc(_input.inter.variables->get<std::string>("surface_bc")));
     _input.solver().mesh().set_supporting_bcs(bcs);
     _standby();
+    _input.write_performance();
   } catch (const assert::Exception& except) {
     printers::error("\n" + except.name() + ": ", true);
     printers::error(except.message() + "\n");

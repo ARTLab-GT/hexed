@@ -251,9 +251,6 @@ print_final = {
     case1 = {print_type = {error}; println{simulation failed}}
     print_emph = true; $$({case} + hexed_failed)
     println({wall clock time = } + wall_time + {s = } + wall_time/minute + {min = } + wall_time/hour + {hr})
-    println {}
-    println {performance summary:}
-    println performance_report
 }
 
 {"

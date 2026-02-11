@@ -1377,6 +1377,8 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 , _n_verts{0}
 , _stopwatch("mesh")
 , _turb{turb}
+, _n_elems{-1}
+, _n_per_proc{-1}
 , buffer_dist{std::sqrt(params.n_dim)/2} // if you're getting snapping problems, try multiplying this by 2
 {
   _stopwatch.emplace("adapt", "adaptation");
@@ -1859,8 +1861,8 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
   delete_bad_extrusions();
   deform();
   purge();
-  connect_new(0, false);
-  connect_new(0, true);
+  connect_new();
+  connect_new();
   extrude(true);
   connect_rest(2*params.n_dim);
   _fit_surface();
@@ -1871,9 +1873,9 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
 }
 
 // forms connections for new tree elements of type `element_t` starting with the `starting_at`th one
-void Accessible_mesh::connect_new(int start_at, bool is_deformed) {
-  for (int i_elem = start_at; i_elem < _dereferenced_elems[is_deformed].size(); ++i_elem) {
-    auto& elem = _dereferenced_elems[is_deformed][i_elem];
+void Accessible_mesh::connect_new() {
+  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+    auto& elem = elems[i_elem];
     if (elem.tree) {
       for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
         if (elem.is_connected(i_face)) continue;
@@ -2516,8 +2518,8 @@ void Accessible_mesh::execute_adaptation() {
     changed = plan_adaptation([](Element&, int){return false;}, [](Element&, int){return false;}, false).changed;
     if (changed) printers::info("[subsweep]", true);
   }
-  connect_new(0, false);
-  connect_new(0, true);
+  connect_new();
+  connect_new();
   purge();
   connect_rest(2*params.n_dim);
   {
@@ -2749,13 +2751,13 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
       for (bool is_deformed : {0, 1}) refine_by_record(is_deformed, 0, _dereferenced_elems[is_deformed].size());
     } while (changed);
     purge();
-    connect_new(0, false);
-    connect_new(0, true);
+    connect_new();
+    connect_new();
     delete_bad_extrusions();
     deform();
     purge();
-    connect_new(0, false);
-    connect_new(0, true);
+    connect_new();
+    connect_new();
     ++_stopwatch["update"]["refinement"].work_units_completed;
   }
   extrude(true);
@@ -3053,8 +3055,8 @@ Accessible_mesh::Accessible_mesh(std::string file_name, std::vector<std::shared_
       }
     }
   }
-  connect_new(0, false);
-  connect_new(0, true);
+  connect_new();
+  connect_new();
   purge();
   connect_rest(2*params.n_dim);
 }
@@ -3200,10 +3202,9 @@ void Accessible_mesh::visualize(std::string format, std::string file_name, doubl
 
 void Accessible_mesh::balance_load() {
   #if HEXED_USE_MPI
-  Int n_elems;
-  if (world_rank() == 0) n_elems = elements().size();
-  MPI_Bcast(&n_elems, 1, mpi_Int, 0, MPI_COMM_WORLD);
-  Int n_per_proc = (n_elems + world_size() - 1)/world_size();
+  if (world_rank() == 0) _n_elems = elements().size();
+  MPI_Bcast(&_n_elems, 1, mpi_Int, 0, MPI_COMM_WORLD);
+  _n_per_proc = (_n_elems + world_size() - 1)/world_size();
   int vert_size = 3*params.n_vertices();
   int state_size = (params.n_var + 3 + params.n_forcing + params.n_offset*params.n_advection(params.row_size))
                    *params.n_qpoint();
@@ -3217,7 +3218,7 @@ void Accessible_mesh::balance_load() {
     Int i_elem = 0;
     auto send_elem = [&](Tree& t) {
       if (!t.elem) return;
-      Int rank = i_elem/n_per_proc;
+      Int rank = i_elem/_n_per_proc;
       auto& elem = *t.elem;
       t.element_index = i_elem;
       if (rank == 0) {
@@ -3272,7 +3273,7 @@ void Accessible_mesh::balance_load() {
     MPI_Recv(global_data.data(), global_data.size(), MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
     Mat<> o(params.n_dim);
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) o(i_dim) = global_data[i_dim];
-    for (Int i_elem = 0; i_elem < std::min(n_per_proc, n_elems - n_per_proc*world_rank()); ++i_elem) {
+    for (Int i_elem = 0; i_elem < std::min(_n_per_proc, _n_elems - _n_per_proc*world_rank()); ++i_elem) {
       Array<int> data_light({params.n_dim + 3});
       MPI_Recv(data_light.data(), data_light.size(), MPI_INT, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
       Array<Int> coords({params.n_dim});

@@ -22,6 +22,7 @@ class Input {
   std::shared_ptr<Flow_bc> make_bc(std::string name);
   std::vector<std::shared_ptr<Flow_bc>> make_extremal_bcs();
   void update();
+  void write_performance();
 
   Interpreter inter;
 

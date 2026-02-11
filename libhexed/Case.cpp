@@ -803,9 +803,6 @@ Case::Case(std::string input_script)
   _input.inter.variables->create<int>("n_elements", new Namespace::Heisenberg<int>([this]() {
     return _solver().mesh().n_elements();
   }));
-  _input.inter.variables->create<std::string>("performance_report", new Namespace::Heisenberg<std::string>([this]() {
-    return _solver().stopwatch_tree().report() + _solver().mesh().stopwatch_tree().report();
-  }));
 
   _input.inter.variables->create<std::string>("update_roughness", new Namespace::Heisenberg<std::string>([this]() {
     _solver().update_bound_conds();
@@ -846,6 +843,7 @@ Case::Case(std::string input_script)
     try {
       _input.inter.exec(format_str(1000, "$read {%s}", input_script.c_str()));
       _send_orders(Mpi_orders::proceed);
+      _input.write_performance();
     } catch (const assert::Numerical_exception& except) {
       printers::error("\nTerminating simulation due to numerical exception.\n", true);
       _input.inter.exec("write_mesh; write_state; write_status; visualize; println performance_report;");
