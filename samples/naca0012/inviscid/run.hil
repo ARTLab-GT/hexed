@@ -13,6 +13,7 @@ adapt_freq = 10000
 write_freq = 10000
 
 print_freq = 10
+vis_field_vars = vis_field_vars + {jacobian_determinant = jacobian_det;}
 done = {iteration >= 10}
 
 $simulate

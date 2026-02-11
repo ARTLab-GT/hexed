@@ -3258,8 +3258,6 @@ void Accessible_mesh::balance_load() {
       elem.record = 2;
     };
     tree->traverse(send_elem);
-    purge();
-    connect_rest(2*params.n_dim);
   } else {
     std::vector<double> global_data(params.n_dim + 1);
     MPI_Recv(global_data.data(), global_data.size(), MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
@@ -3301,6 +3299,8 @@ void Accessible_mesh::balance_load() {
       }
     }
   }
+  purge();
+  connect_rest(2*params.n_dim);
   #endif
 }
 

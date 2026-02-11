@@ -40,6 +40,7 @@ void Supporting_process::_standby() {
     }
     if (orders == Mpi_orders::balance) {
       _input.solver().mesh().balance_load();
+      _input.solver().calc_jacobian();
     } else if (orders == Mpi_orders::visualize) {
       _input.visualize("_" + _input.iteration_suffix());
     } else if (orders == Mpi_orders::proceed) {
