@@ -2843,10 +2843,9 @@ void Accessible_mesh::reset_masks() {
 std::vector<std::unique_ptr<Accessible_mesh::Masked_mesh>> Accessible_mesh::preti_masks(const Basis& basis, bool iso) {
   reset_masks();
   std::vector<std::unique_ptr<Masked_mesh>> masks;
-  masks.emplace_back(new Masked_mesh(*this, basis));
-  Array<int> root_arl = tree->root()->anisotropic_refinement_level();
+  masks.push_back(std::make_unique<Masked_mesh>(*this, basis));
   while (masks.back()->kernel_mesh.elems.size()) {
-    auto predicate = [this, iso, &root_arl](Element& elem){
+    auto predicate = [this, iso](Element& elem){
       int level;
       if (elem.tree->is_graft()) {
         Array<int> arl = elem.tree->anisotropic_refinement_level();
@@ -2856,7 +2855,7 @@ std::vector<std::unique_ptr<Accessible_mesh::Masked_mesh>> Accessible_mesh::pret
       }
       return level >= _mask_levels;
     };
-    masks.emplace_back(new Masked_mesh(*this, basis, predicate));
+    masks.push_back(std::make_unique<Masked_mesh>(*this, basis, predicate));
   }
   masks.pop_back();
   return masks;
