@@ -11,7 +11,9 @@ void compute_eikonal(Kernel_mesh mesh, Kernel_options opts, double msc, double m
   double dt = opts.dt;
   Vector_view<std::vector<Kernel_face_refinement>&, std::vector<Kernel_face_refinement>> face_refs
     (mesh.face_refinements);
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < mesh.elems.size(); ++i_elem) {
     double* tss = mesh.elems[i_elem].time_step_scale();
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) tss[i_qpoint] = 1.;

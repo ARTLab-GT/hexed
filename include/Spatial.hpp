@@ -55,7 +55,7 @@ class Spatial {
 
     //! apply to a sequence of elements
     virtual void operator()(Sequence<Kernel_element&>& elements) {
-      #if HEXED_USE_MPI
+      #if !HEXED_USE_MPI
       #pragma omp parallel for
       #endif
       for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
@@ -182,7 +182,7 @@ class Spatial {
       constexpr int n_face = math::pow(2, n_dim - 1);
       constexpr int nfq = math::pow(row_size, n_dim - 1);
 
-      #if HEXED_USE_MPI
+      #if !HEXED_USE_MPI
       #pragma omp parallel for
       #endif
       for (int i_ref_face = 0; i_ref_face < ref_faces.size(); ++i_ref_face) {
@@ -247,7 +247,7 @@ class Spatial {
       constexpr int n_face = math::pow(2, n_dim - 1);
       constexpr int nfq = math::pow(row_size, n_dim - 1);
 
-      #if HEXED_USE_MPI
+      #if !HEXED_USE_MPI
       #pragma omp parallel for
       #endif
       for (int i_ref_face = 0; i_ref_face < ref_faces.size(); ++i_ref_face) {
@@ -343,7 +343,7 @@ class Spatial {
         }
       }
 
-      #if HEXED_USE_MPI
+      #if !HEXED_USE_MPI
       #pragma omp parallel for
       #endif
       for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
@@ -605,7 +605,7 @@ class Spatial {
     }
 
     virtual void operator()(Sequence<Kernel_element&>& elements) {
-      #if HEXED_USE_MPI
+      #if !HEXED_USE_MPI
       #pragma omp parallel for
       #endif
       for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
@@ -686,7 +686,7 @@ class Spatial {
     Neighbor(int i_stage, int mask, pde_args... args) : _eq(args...), _stage{i_stage}, _mask{mask} {}
 
     virtual void operator()(Sequence<Hard_kernel_connection>& connections) {
-      #if HEXED_USE_MPI
+      #if !HEXED_USE_MPI
       #pragma omp parallel for
       #endif
       for (int i_con = 0; i_con < connections.size(); ++i_con) {
@@ -796,7 +796,7 @@ class Spatial {
     public:
     Neighbor_reconcile(int mask) : _mask{mask} {}
     virtual void operator()(Sequence<Hard_kernel_connection>& connections) {
-      #if HEXED_USE_MPI
+      #if !HEXED_USE_MPI
       #pragma omp parallel for
       #endif
       for (int i_con = 0; i_con < connections.size(); ++i_con) {
@@ -863,7 +863,7 @@ class Spatial {
       constexpr int n_qpoint = math::pow(row_size, n_dim);
       // compute the maximum stable time step for all elements and take the minimum
       double dt = std::numeric_limits<double>::max();
-      #if HEXED_USE_MPI
+      #if !HEXED_USE_MPI
       #pragma omp parallel for reduction(min:dt)
       #endif
       for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
