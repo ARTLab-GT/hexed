@@ -770,31 +770,20 @@ Case::Case(std::string input_script)
    *    (where \ref flow_iters defaults to 1 for simulations without shock-capturing).
   "*/
   _input.inter.variables->create("update", new Namespace::Heisenberg<std::string>([this]() {
-    HEXED_ASSERT(_vari("hexed_mesh_init"), "attempt to update flow when mesh has not been created", assert::User_error);
+    HEXED_ASSERT(_vari("hexed_mesh_init"), "attempt to update flow when mesh has not been created", assert::User_error)
     _input.inter.variables->assign("total_smear_iters", 0);
-    bool avw = _vari("capture_shocks");
-    bool avc = _vard("art_visc_constant") > 0;
-    bool be = !_vari("steady") && _vari("implicit");
-    int iter = _vari(be ? "pseudotime_iteration" : "iteration");
-    int print_freq = _vari("print_freq");
-    int n = iter ? print_freq - iter%print_freq : 1;
-    for (int i = 0; i < n; ++i) {
-      ++iter;
-      if (_input.inter.variables->get<int>("elementwise_art_visc")) {
-        HEXED_THROW("Elementwise artificial viscosity is no longer supported.", assert::Not_implemented_error)
-      } else if (avw) {
-        _solver().update_art_visc_smoothness();
-      } else if (avc) {
-        _solver().set_art_visc_constant(_vard("art_visc_constant"));
-      } else if (_solver().using_art_visc()) {
-        printers::info("Turning off artificial viscosity.\n", true);
-        _solver().set_art_visc_off();
-      }
-      _solver().update();
-    }
-    _input.inter.variables->assign(be ? "pseudotime_iteration" : "iteration", iter);
-    _input.inter.variables->assign("total_iteration", _vari("total_iteration") + n);
-    if (!be) _update_monitors();
+    _send_orders(Mpi_orders::update);
+    _input.update();
+    if (_input.inter.variables->get<int>("steady") || !_input.inter.variables->get<int>("implicit")) _update_monitors();
+    return "";
+  }));
+
+  /*"
+   * Synchronizes the \ref hil "HIL" variables on all MPI processes.
+  "*/
+  _input.inter.variables->create("synch_variables", new Namespace::Heisenberg<std::string>([this]() {
+    _send_orders(Mpi_orders::synch);
+    _input.synch_variables();
     return "";
   }));
 

@@ -59,6 +59,7 @@ start = {
     case1 = {iteration_expr = iteration_expr + {flow_time = flow_time; time_step = time_step;}}
     $$({case} + !steady)
     println({    Monitor window: } + monitor_window)
+    synch_variables
 }
 
 {"
@@ -149,6 +150,7 @@ iterate = {
         $$({case} + (!steady & implicit))
     }
     $$({case} + (hexed_time_step_done & !hexed_done))
+    synch_variables
 }
 
 {"

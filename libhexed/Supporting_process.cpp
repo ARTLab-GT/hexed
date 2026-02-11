@@ -36,13 +36,17 @@ void Supporting_process::_standby() {
     MPI_Ibcast(&orders, 1, MPI_INT, 0, MPI_COMM_WORLD, &request);
     while (!flag) {
       MPI_Test(&request, &flag, MPI_STATUS_IGNORE);
-      if (!flag) std::this_thread::sleep_for(std::chrono::milliseconds(200));
+      if (!flag) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     if (orders == Mpi_orders::balance) {
       _input.solver().mesh().balance_load();
       _input.solver().calc_jacobian();
     } else if (orders == Mpi_orders::visualize) {
       _input.visualize("_" + _input.iteration_suffix());
+    } else if (orders == Mpi_orders::update) {
+      _input.update();
+    } else if (orders == Mpi_orders::synch) {
+      _input.synch_variables();
     } else if (orders == Mpi_orders::proceed) {
       return;
     } else {

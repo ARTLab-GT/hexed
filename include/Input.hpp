@@ -21,6 +21,7 @@ class Input {
   void visualize(std::string suffix);
   std::shared_ptr<Flow_bc> make_bc(std::string name);
   std::vector<std::shared_ptr<Flow_bc>> make_extremal_bcs();
+  void update();
 
   Interpreter inter;
 
@@ -28,7 +29,7 @@ class Input {
   std::unique_ptr<Solver> _solver;
 };
 
-enum class Mpi_orders {balance, visualize, proceed};
+enum class Mpi_orders {balance, synch, visualize, update, proceed};
 
 }
 #endif

@@ -285,4 +285,29 @@ std::vector<std::shared_ptr<Flow_bc>> Input::make_extremal_bcs() {
   return bcs;
 }
 
+void Input::update() {
+  bool avw = inter.variables->get<int>("capture_shocks");
+  bool avc = inter.variables->get<double>("art_visc_constant") > 0;
+  bool be = !inter.variables->get<int>("steady") && inter.variables->get<int>("implicit");
+  int iter = inter.variables->get<int>(be ? "pseudotime_iteration" : "iteration");
+  int print_freq = inter.variables->get<int>("print_freq");
+  int n = iter ? print_freq - iter%print_freq : 1;
+  for (int i = 0; i < n; ++i) {
+    ++iter;
+    if (inter.variables->get<int>("elementwise_art_visc")) {
+      HEXED_THROW("Elementwise artificial viscosity is no longer supported.", assert::Not_implemented_error)
+    } else if (avw) {
+      _solver->update_art_visc_smoothness();
+    } else if (avc) {
+      _solver->set_art_visc_constant(inter.variables->get<double>("art_visc_constant"));
+    } else if (_solver->using_art_visc()) {
+      printers::info("Turning off artificial viscosity.\n", true);
+      _solver->set_art_visc_off();
+    }
+    _solver->update();
+  }
+  inter.variables->assign(be ? "pseudotime_iteration" : "iteration", iter);
+  inter.variables->assign("total_iteration", inter.variables->get<int>("total_iteration") + n);
+}
+
 }
