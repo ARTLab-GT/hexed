@@ -1421,6 +1421,7 @@ Element& Accessible_mesh::_add_element(Tree& t, bool is_deformed, int surface_fa
 
 void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
                                Connection_direction dir, std::string context) {
+  if (world_rank() > 0) printers::info(str_cat("connecting ", world_rank(), "\n"));
   context = " [" + context + "]";
   int nd = params.n_dim;
   int nv = params.n_vertices();
@@ -1515,19 +1516,22 @@ void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
       HEXED_ASSERT(face_arr[0]->connected() == face_arr[1]->connected(),
                    "Exactly one of the faces is already connected.")
       if (!face_arr[0]->connected()) {
+        if (world_rank() > 0) printers::info(str_cat("connecting ", world_rank(), "\n"), true);
         _neighbor_cons[is_deformed].emplace_back(faces[0]->storage_params(), face_arr, dir.rotate);
       }
     }
   }
   // the order of the following two line is important to make sure that true vertices are glued to true shapes
-  if (!shared_fake) next::Element_shape::connect(active_shapes, dir);
-  next::Element_shape::connect(shapes, dir);
-  if (!all_trees_connected) {
-    std::array<std::vector<Tree*>, 2> trees;
-    for (int i_side = 0; i_side < 2; ++i_side) {
-      for (Element* elem : elems[i_side]) trees[i_side].push_back(elem->tree.get());
+  if (world_rank() == 0) {
+    if (!shared_fake) next::Element_shape::connect(active_shapes, dir);
+    next::Element_shape::connect(shapes, dir);
+    if (!all_trees_connected) {
+      std::array<std::vector<Tree*>, 2> trees;
+      for (int i_side = 0; i_side < 2; ++i_side) {
+        for (Element* elem : elems[i_side]) trees[i_side].push_back(elem->tree.get());
+      }
+      tree->connect(trees, dir);
     }
-    tree->connect(trees, dir);
   }
 }
 
@@ -1895,7 +1899,8 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
 // forms connections for new tree elements of type `element_t` starting with the `starting_at`th one
 void Accessible_mesh::connect_new() {
   if (world_rank() == 0) {
-    auto task = [this](Tree& t) {
+    std::vector<Int> n_cons(world_size(), 0);
+    auto task = [&n_cons, this](Tree& t) {
       if (t.element_index < 0) return;
       for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
         Tree* n = t.find_neighbor(i_face);
@@ -1921,7 +1926,7 @@ void Accessible_mesh::connect_new() {
                 std::vector<Int> data(params.n_vertices() + 5);
                 for (int i_side : {0, 1}) {
                   for (int i = 0; i < params.n_vertices()/2; ++i) {
-                    data[i_side*params.n_vertices()/2] = neighbs.trees[i_side][i]->element_index;
+                    data[i_side*params.n_vertices()/2 + i] = neighbs.trees[i_side][i]->element_index;
                   }
                   data[params.n_vertices() + i_side] = neighbs.direction.i_dim[i_side];
                   data[params.n_vertices() + 2 + i_side] = neighbs.direction.face_sign[i_side];
@@ -1929,6 +1934,7 @@ void Accessible_mesh::connect_new() {
                 }
                 printers::info(str_cat("sending ", *ranks.begin(), "\n"));
                 MPI_Send(data.data(), data.size(), mpi_Int, *ranks.begin(), 0, MPI_COMM_WORLD);
+                ++n_cons[*ranks.begin()];
               }
             }
           }
@@ -1940,19 +1946,22 @@ void Accessible_mesh::connect_new() {
       }
     };
     tree->traverse(task);
-    for (int rank = 1; rank < world_size(); ++rank) {
-      MPI_Send(nullptr, 0, MPI_INT, rank, 1, MPI_COMM_WORLD);
+    if (_n_per_proc < _n_elems) {
+      for (int rank = 1; rank < world_size(); ++rank) {
+        printers::info(str_cat("n ", rank, " ", n_cons[rank], "\n"));
+        MPI_Send(&n_cons[rank], 1, mpi_Int, rank, 1, MPI_COMM_WORLD);
+      }
     }
-    printers::error("done\n", true);
   } else {
-    Int n_cons = 0;
-    while (true) {
+    for (Int n_cons = 0, n_sent = std::numeric_limits<Int>::max(); n_cons < n_sent;) {
       MPI_Status status;
       MPI_Probe(0, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
       if (status.MPI_TAG == 1) {
-        printers::info(str_cat("terminating after ", n_cons, " connections\n"), true);
-        break;
+        MPI_Recv(&n_sent, 1, mpi_Int, 0, 1, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        printers::info(str_cat("N ", world_rank(), " ", n_sent, "\n"));
+        continue;
       }
+      printers::info(str_cat("receiving ", world_rank(), "\n"));
       ++n_cons;
       std::vector<Int> data(params.n_vertices() + 5);
       MPI_Recv(data.data(), data.size(), mpi_Int, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
