@@ -1421,7 +1421,6 @@ Element& Accessible_mesh::_add_element(Tree& t, bool is_deformed, int surface_fa
 
 void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
                                Connection_direction dir, std::string context) {
-  if (world_rank() > 0) printers::info(str_cat("connecting ", world_rank(), "\n"));
   context = " [" + context + "]";
   int nd = params.n_dim;
   int nv = params.n_vertices();
@@ -1516,7 +1515,6 @@ void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
       HEXED_ASSERT(face_arr[0]->connected() == face_arr[1]->connected(),
                    "Exactly one of the faces is already connected.")
       if (!face_arr[0]->connected()) {
-        if (world_rank() > 0) printers::info(str_cat("connecting ", world_rank(), "\n"), true);
         _neighbor_cons[is_deformed].emplace_back(faces[0]->storage_params(), face_arr, dir.rotate);
       }
     }
@@ -1932,7 +1930,6 @@ void Accessible_mesh::connect_new() {
                   data[params.n_vertices() + 2 + i_side] = neighbs.direction.face_sign[i_side];
                   data[params.n_vertices() + 4] = neighbs.direction.rotate;
                 }
-                printers::info(str_cat("sending ", *ranks.begin(), "\n"));
                 MPI_Send(data.data(), data.size(), mpi_Int, *ranks.begin(), 0, MPI_COMM_WORLD);
                 ++n_cons[*ranks.begin()];
               }
@@ -1948,7 +1945,6 @@ void Accessible_mesh::connect_new() {
     tree->traverse(task);
     if (_n_per_proc < _n_elems) {
       for (int rank = 1; rank < world_size(); ++rank) {
-        printers::info(str_cat("n ", rank, " ", n_cons[rank], "\n"));
         MPI_Send(&n_cons[rank], 1, mpi_Int, rank, 1, MPI_COMM_WORLD);
       }
     }
@@ -1958,10 +1954,8 @@ void Accessible_mesh::connect_new() {
       MPI_Probe(0, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
       if (status.MPI_TAG == 1) {
         MPI_Recv(&n_sent, 1, mpi_Int, 0, 1, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-        printers::info(str_cat("N ", world_rank(), " ", n_sent, "\n"));
         continue;
       }
-      printers::info(str_cat("receiving ", world_rank(), "\n"));
       ++n_cons;
       std::vector<Int> data(params.n_vertices() + 5);
       MPI_Recv(data.data(), data.size(), mpi_Int, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
