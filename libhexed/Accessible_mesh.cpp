@@ -1914,6 +1914,7 @@ void Accessible_mesh::connect_new() {
             if (ranks.size() == 1 && ranks.contains(0)) {
               _connect(neighbs.elements(), neighbs.direction, "connect_new");
             } else {
+              #if HEXED_USE_MPI
               if (ranks.size() == 1) {
                 std::vector<Int> data(params.n_vertices() + 5);
                 for (int i_side : {0, 1}) {
@@ -1927,6 +1928,9 @@ void Accessible_mesh::connect_new() {
                 MPI_Send(data.data(), data.size(), mpi_Int, *ranks.begin(), 0, MPI_COMM_WORLD);
                 ++n_cons[*ranks.begin()];
               }
+              #else
+              HEXED_THROW("Nonzero MPI rank calculated.")
+              #endif
             }
           }
         } else {
@@ -1937,12 +1941,15 @@ void Accessible_mesh::connect_new() {
       }
     };
     tree->traverse(task);
+    #if HEXED_USE_MPI
     if (_n_per_proc < _n_elems) {
       for (int rank = 1; rank < world_size(); ++rank) {
         MPI_Send(&n_cons[rank], 1, mpi_Int, rank, 1, MPI_COMM_WORLD);
       }
     }
+    #endif
   } else {
+    #if HEXED_USE_MPI
     for (Int n_cons = 0, n_sent = std::numeric_limits<Int>::max(); n_cons < n_sent;) {
       MPI_Status status;
       MPI_Probe(0, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
@@ -1975,6 +1982,7 @@ void Accessible_mesh::connect_new() {
       dir.rotate = data[params.n_vertices() + 4];
       _connect(con_elems, dir, "connect_new");
     }
+    #endif
   }
 }
 

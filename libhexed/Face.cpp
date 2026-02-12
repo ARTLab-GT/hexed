@@ -7,8 +7,9 @@ Face::Face(Storage_params params, int i_d, int s, bool is_def, double* data)
 , _i_dim{i_d}
 , _sign{s}
 , _is_def{is_def}
-, _neighbor_connection{this}
-, _face_ref_fine{this}
+, _neighbor_connection(this)
+, _face_ref_fine(this)
+, _remote_face_con(this)
 , _n_face_qpoint{params.n_qpoint()/params.row_size}
 , _n_state{std::max(2*params.n_var, params.n_dim + params.n_advection(params.row_size))}
 , _n_normal{is_def*params.n_dim}
@@ -44,6 +45,11 @@ void Face::associate(Boundary_connection& con) {
   _boundary_connection.set(&con);
 }
 
+void Face::associate(Remote_face& f) {
+  ASSERT_NOT_ASSOCIATED
+  _remote_face_assoc.set(&f);
+}
+
 #define ASSERT_NOT_CONNECTED \
   HEXED_ASSERT(!_neighbor_connection, "already connected to a `Neighbor_connection`") \
   HEXED_ASSERT(!_face_ref_fine, "already connected to a `Face_refinement`") \
@@ -56,6 +62,11 @@ void Face::connect(Reciprocal_ptr<Neighbor_connection, Face>& con) {
 void Face::connect(Reciprocal_ptr<Face_refinement, Face>& ref) {
   ASSERT_NOT_CONNECTED
   _face_ref_fine.pair(ref);
+}
+
+void Face::connect(Reciprocal_ptr<Remote_face, Face>& f) {
+  ASSERT_NOT_CONNECTED
+  _remote_face_con.pair(f);
 }
 
 void Face::disconnect() {

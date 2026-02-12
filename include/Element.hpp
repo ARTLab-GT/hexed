@@ -152,4 +152,5 @@ class Element : public Kernel_element, public Mortal {
 };
 
 }
+#include "Tree.hpp"
 #endif
