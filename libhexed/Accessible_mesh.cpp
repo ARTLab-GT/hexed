@@ -1,6 +1,7 @@
 #include <filesystem>
 #include <fstream>
 #include <queue>
+#include <set>
 #include <H5Cpp.h>
 #include <hexed/Accessible_mesh.hpp>
 #include <hexed/math.hpp>
@@ -1162,7 +1163,7 @@ void Accessible_mesh::_fit_surface() {
       HEXED_THROW("Unacceptable quality after surface warping.")
     }
   }
-  tree->update_indices();
+  _update_indices();
   visualize("default", "fit_complete", 0.);
 }
 
@@ -1358,6 +1359,18 @@ void Accessible_mesh::_optimize(int min_pow, int max_pow, bool check_snapping) {
   ++_stopwatch["update"]["fit surface"]["optimization"].work_units_completed;
 }
 
+void Accessible_mesh::_update_indices() {
+  _n_elems = elems.size();
+  _n_per_proc = _n_elems;
+  tree->update_indices();
+  Int i_elem = 0;
+  auto task = [&i_elem](Tree& t){
+    if (t.elem) t.element_index = i_elem++;
+    else t.element_index = -1;
+  };
+  tree->traverse(task);
+}
+
 Storage_params incr_res_cache(Storage_params params) {
   params.n_stage += 1;
   return params;
@@ -1417,6 +1430,8 @@ void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
   bool null_elem = false;
   bool shared_fake = false;
   bool all_trees_connected = true;
+  bool any_faces_connected = false;
+  bool all_faces_connected = true;
   for (int i_side = 0; i_side < 2; ++i_side) {
     HEXED_ASSERT(Int(elems[i_side].size()) == nv/2, "wrong number of element pointers" + context)
     for (int i_elem = 0; i_elem < nv/2; ++i_elem) {
@@ -1426,15 +1441,8 @@ void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
         continue;
       }
       faces.emplace_back(&elems[i_side][i_elem]->face(dir.i_face(i_side)));
-      if (faces.back()->connected()) {
-        for (int j_side = 0; j_side < 2; ++j_side) {
-          for (int j_elem = 0; j_elem < nv/2; ++j_elem) {
-            elems[j_side][j_elem]->shape().visualize("default", str_cat("duplicate_connection_elem", j_side, j_elem));
-          }
-        }
-        visualize("default", "duplicate_connection_mesh");
-        printers::warn("(Face is already connected.)", true);
-      }
+      any_faces_connected = any_faces_connected || faces.back()->connected();
+      all_faces_connected = all_faces_connected && faces.back()->connected();
       shapes[i_side].push_back(&elems[i_side][i_elem]->shape());
       active_shapes[i_side].push_back(&elems[i_side][i_elem]->active_shape());
       shared_fake = shared_fake || elems[i_side][i_elem]->shared_fake();
@@ -1444,6 +1452,16 @@ void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
     }
   }
   HEXED_ASSERT(!null_elem, "An element is null." + context)
+  if (any_faces_connected != all_faces_connected) {
+    for (int j_side = 0; j_side < 2; ++j_side) {
+      for (int j_elem = 0; j_elem < nv/2; ++j_elem) {
+        elems[j_side][j_elem]->shape().visualize("default", str_cat("duplicate_connection_elem", j_side, j_elem));
+      }
+    }
+    visualize("default", "duplicate_connection_mesh");
+    printers::warn("(Face is already connected.)", true);
+  }
+  if (all_faces_connected) return;
   _face_refs.emplace_back();
   std::vector<int> fvi {face_vertex_inds(nd, dir)};
   Array<int> permute_inds({2, nv/2});
@@ -1538,6 +1556,7 @@ void Accessible_mesh::_connect(Element* coarse, std::vector<Element*> fine,
 void Accessible_mesh::_connect_boundary(Element& elem, int i_dim, int face_sign, int bc_serial_n) {
   HEXED_ASSERT(bc_serial_n < int(bound_conds.size()), "demand for non-existent `Boundary_condition`");
   Face& face = elem.face(2*i_dim + face_sign);
+  if (face.connected()) return;
   _bound_cons.emplace_back(face, bc_serial_n, bound_conds[bc_serial_n]->n_prescribed(params.n_dim));
 }
 
@@ -1861,12 +1880,13 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
   delete_bad_extrusions();
   deform();
   purge();
-  connect_new();
+  _update_indices();
   connect_new();
   extrude(true);
   connect_rest(2*params.n_dim);
   _fit_surface();
   purge();
+  _update_indices();
   connect_rest(2*params.n_dim);
   _n_verts = _blocks.verts().size();
   printers::info("  done.\n");
@@ -1874,20 +1894,41 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
 
 // forms connections for new tree elements of type `element_t` starting with the `starting_at`th one
 void Accessible_mesh::connect_new() {
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    auto& elem = elems[i_elem];
-    if (elem.tree) {
+  if (world_rank() == 0) {
+    auto task = [this](Tree& t) {
+      if (t.element_index < 0) return;
       for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
-        if (elem.is_connected(i_face)) continue;
-        Tree* n = elem.tree->find_neighbor(i_face);
-        if (exists(n)) {
-          auto neighbs = elem.tree->find_connection_neighbors(i_face);
-          if (neighbs.valid()) _connect(neighbs.elements(), neighbs.direction, "connect_new");
-        } else if (!n && elem.active_shape().boundary_face() != i_face) {
-          _connect_boundary(elem, i_face/2, i_face%2, i_face);
+        Tree* n = t.find_neighbor(i_face);
+        if (n) {
+          //if ((n->anisotropic_refinement_level() - t.anisotropic_refinement_level()).abs().extreme(1) <= 1) {
+          if (true) {
+            auto neighbs = t.find_connection_neighbors(i_face);
+            bool valid = true;
+            std::set<Int> ranks;
+            for (int i_side = 0; i_side < 2; ++i_side) {
+              for (int i = 0; i < params.n_vertices()/2; ++i) {
+                if (neighbs.trees[i_side][i]) {
+                  valid = valid && neighbs.trees[i_side][i]->element_index >= 0;
+                  ranks.insert(neighbs.trees[i_side][i]->element_index/_n_per_proc);
+                } else {
+                  valid = false;
+                }
+              }
+            }
+            if (valid) {
+              if (ranks.size() == 1 && ranks.contains(0)) {
+                _connect(neighbs.elements(), neighbs.direction, "connect_new");
+              }
+            }
+          }
+        } else {
+          if (t.elem) if (t.elem->active_shape().boundary_face() != i_face) {
+            _connect_boundary(*t.elem, i_face/2, i_face%2, i_face);
+          }
         }
       }
-    }
+    };
+    tree->traverse(task);
   }
 }
 
@@ -2518,9 +2559,9 @@ void Accessible_mesh::execute_adaptation() {
     changed = plan_adaptation([](Element&, int){return false;}, [](Element&, int){return false;}, false).changed;
     if (changed) printers::info("[subsweep]", true);
   }
-  connect_new();
-  connect_new();
   purge();
+  _update_indices();
+  connect_new();
   connect_rest(2*params.n_dim);
   {
     auto verts = _blocks.verts();
@@ -2530,7 +2571,6 @@ void Accessible_mesh::execute_adaptation() {
                             - surf_geom->nearest_point(vert.point({})).point()).norm();
     }
   }
-  tree->update_indices();
 }
 
 bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
@@ -2751,12 +2791,12 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
       for (bool is_deformed : {0, 1}) refine_by_record(is_deformed, 0, _dereferenced_elems[is_deformed].size());
     } while (changed);
     purge();
-    connect_new();
+    _update_indices();
     connect_new();
     delete_bad_extrusions();
     deform();
     purge();
-    connect_new();
+    _update_indices();
     connect_new();
     ++_stopwatch["update"]["refinement"].work_units_completed;
   }
@@ -2768,6 +2808,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
     _n_verts = _blocks.verts().size();
   }
   purge();
+  _update_indices();
   _n_verts = _blocks.verts().size();
   _stopwatch["update"].work_units_completed += 1;
   Int n_after = elems.size();
@@ -2775,7 +2816,6 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
   for (int i_elem = 0; i_elem < n_after; ++i_elem) {
     elems[i_elem].refinement_floor() = elems[i_elem].tree->anisotropic_refinement_level();
   }
-  tree->update_indices();
   return n_after - n_before;
 }
 
@@ -3055,9 +3095,9 @@ Accessible_mesh::Accessible_mesh(std::string file_name, std::vector<std::shared_
       }
     }
   }
-  connect_new();
-  connect_new();
   purge();
+  _update_indices();
+  connect_new();
   connect_rest(2*params.n_dim);
 }
 
@@ -3310,6 +3350,7 @@ void Accessible_mesh::balance_load() {
       }
     }
   }
+  connect_new();
   connect_rest(2*params.n_dim);
   #endif
 }
