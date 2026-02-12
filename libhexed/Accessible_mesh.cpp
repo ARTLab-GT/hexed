@@ -1900,24 +1900,35 @@ void Accessible_mesh::connect_new() {
       for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
         Tree* n = t.find_neighbor(i_face);
         if (n) {
-          //if ((n->anisotropic_refinement_level() - t.anisotropic_refinement_level()).abs().extreme(1) <= 1) {
-          if (true) {
-            auto neighbs = t.find_connection_neighbors(i_face);
-            bool valid = true;
-            std::set<Int> ranks;
-            for (int i_side = 0; i_side < 2; ++i_side) {
-              for (int i = 0; i < params.n_vertices()/2; ++i) {
-                if (neighbs.trees[i_side][i]) {
-                  valid = valid && neighbs.trees[i_side][i]->element_index >= 0;
-                  ranks.insert(neighbs.trees[i_side][i]->element_index/_n_per_proc);
-                } else {
-                  valid = false;
-                }
+          auto neighbs = t.find_connection_neighbors(i_face);
+          bool valid = true;
+          std::set<Int> ranks;
+          for (int i_side = 0; i_side < 2; ++i_side) {
+            for (int i = 0; i < params.n_vertices()/2; ++i) {
+              if (neighbs.trees[i_side][i]) {
+                valid = valid && neighbs.trees[i_side][i]->element_index >= 0;
+                ranks.insert(neighbs.trees[i_side][i]->element_index/_n_per_proc);
+              } else {
+                valid = false;
               }
             }
-            if (valid) {
-              if (ranks.size() == 1 && ranks.contains(0)) {
-                _connect(neighbs.elements(), neighbs.direction, "connect_new");
+          }
+          if (valid) {
+            if (ranks.size() == 1 && ranks.contains(0)) {
+              _connect(neighbs.elements(), neighbs.direction, "connect_new");
+            } else {
+              if (ranks.size() == 1) {
+                std::vector<Int> data(params.n_vertices() + 5);
+                for (int i_side : {0, 1}) {
+                  for (int i = 0; i < params.n_vertices()/2; ++i) {
+                    data[i_side*params.n_vertices()/2] = neighbs.trees[i_side][i]->element_index;
+                  }
+                  data[params.n_vertices() + i_side] = neighbs.direction.i_dim[i_side];
+                  data[params.n_vertices() + 2 + i_side] = neighbs.direction.face_sign[i_side];
+                  data[params.n_vertices() + 4] = neighbs.direction.rotate;
+                }
+                printers::info(str_cat("sending ", *ranks.begin(), "\n"));
+                MPI_Send(data.data(), data.size(), mpi_Int, *ranks.begin(), 0, MPI_COMM_WORLD);
               }
             }
           }
@@ -1929,6 +1940,44 @@ void Accessible_mesh::connect_new() {
       }
     };
     tree->traverse(task);
+    for (int rank = 1; rank < world_size(); ++rank) {
+      MPI_Send(nullptr, 0, MPI_INT, rank, 1, MPI_COMM_WORLD);
+    }
+    printers::error("done\n", true);
+  } else {
+    Int n_cons = 0;
+    while (true) {
+      MPI_Status status;
+      MPI_Probe(0, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
+      if (status.MPI_TAG == 1) {
+        printers::info(str_cat("terminating after ", n_cons, " connections\n"), true);
+        break;
+      }
+      ++n_cons;
+      std::vector<Int> data(params.n_vertices() + 5);
+      MPI_Recv(data.data(), data.size(), mpi_Int, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+      std::array<std::vector<Element*>, 2> con_elems;
+      Connection_direction dir;
+      for (int i_side : {0, 1}) {
+        for (int i = 0; i < params.n_vertices()/2; ++i) {
+          auto comp = [](const std::unique_ptr<Element>& ptr, Int index) {
+            return ptr->tree->element_index < index;
+          };
+          Element* elem = nullptr;
+          Int index = data[i_side*params.n_vertices()/2 + i];
+          for (bool is_def : {false, true}) {
+            auto it = std::lower_bound(_elements[is_def].begin(), _elements[is_def].end(), index, comp);
+            if (it != _elements[is_def].end()) if ((**it).tree->element_index == index) elem = it->get();
+          }
+          HEXED_ASSERT(elem, "Element not found.")
+          con_elems[i_side].push_back(elem);
+        }
+        dir.i_dim[i_side] = data[params.n_vertices() + i_side];
+        dir.face_sign[i_side] = data[params.n_vertices() + 2 + i_side];
+      }
+      dir.rotate = data[params.n_vertices() + 4];
+      _connect(con_elems, dir, "connect_new");
+    }
   }
 }
 
