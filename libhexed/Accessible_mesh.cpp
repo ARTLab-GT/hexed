@@ -1419,49 +1419,17 @@ Element& Accessible_mesh::_add_element(Tree& t, bool is_deformed, int surface_fa
   return elem;
 }
 
-void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
-                               Connection_direction dir, std::string context) {
+bool Accessible_mesh::_connect_faces(std::vector<Mortal_ptr<Face>> faces, Connection_direction dir,
+                                     std::string context) {
   context = " [" + context + "]";
   int nd = params.n_dim;
   int nv = params.n_vertices();
-  std::vector<Mortal_ptr<Face>> faces;
-  std::array<std::vector<next::Element_shape*>, 2> shapes;
-  std::array<std::vector<next::Element_shape*>, 2> active_shapes;
-  bool null_elem = false;
-  bool shared_fake = false;
-  bool all_trees_connected = true;
-  bool any_faces_connected = false;
-  bool all_faces_connected = true;
-  for (int i_side = 0; i_side < 2; ++i_side) {
-    HEXED_ASSERT(Int(elems[i_side].size()) == nv/2, "wrong number of element pointers" + context)
-    for (int i_elem = 0; i_elem < nv/2; ++i_elem) {
-      if (!elems[i_side][i_elem]) {
-        null_elem = true;
-        faces.emplace_back();
-        continue;
-      }
-      faces.emplace_back(&elems[i_side][i_elem]->face(dir.i_face(i_side)));
-      any_faces_connected = any_faces_connected || faces.back()->connected();
-      all_faces_connected = all_faces_connected && faces.back()->connected();
-      shapes[i_side].push_back(&elems[i_side][i_elem]->shape());
-      active_shapes[i_side].push_back(&elems[i_side][i_elem]->active_shape());
-      shared_fake = shared_fake || elems[i_side][i_elem]->shared_fake();
-      auto search_dir = Tree::get_direction(dir.i_face(i_side), params.n_dim);
-      bool connected = exists(elems[i_side][i_elem]->tree.value().find_neighbor(search_dir));
-      all_trees_connected = all_trees_connected && connected;
-    }
-  }
-  HEXED_ASSERT(!null_elem, "An element is null." + context)
-  if (any_faces_connected != all_faces_connected) {
-    for (int j_side = 0; j_side < 2; ++j_side) {
-      for (int j_elem = 0; j_elem < nv/2; ++j_elem) {
-        elems[j_side][j_elem]->shape().visualize("default", str_cat("duplicate_connection_elem", j_side, j_elem));
-      }
-    }
-    visualize("default", "duplicate_connection_mesh");
-    printers::warn("(Face is already connected.)", true);
-  }
-  if (all_faces_connected) return;
+  HEXED_ASSERT(Int(faces.size()) == nv, "wrong number of faces" + context)
+  auto pred = [](auto& f){return f->connected();};
+  bool any_faces_connected = std::any_of(faces.begin(), faces.end(), pred);
+  bool all_faces_connected = std::all_of(faces.begin(), faces.end(), pred);
+  HEXED_ASSERT(any_faces_connected == all_faces_connected, "Some faces are connected, but not all." + context)
+  if (all_faces_connected) return false;
   _face_refs.emplace_back();
   std::vector<int> fvi {face_vertex_inds(nd, dir)};
   Array<int> permute_inds({2, nv/2});
@@ -1519,8 +1487,34 @@ void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
       }
     }
   }
+  return true;
+}
+
+void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
+                               Connection_direction dir, std::string context) {
+  context = " [" + context + "]";
+  int nv = params.n_vertices();
+  std::vector<Mortal_ptr<Face>> faces;
+  std::array<std::vector<next::Element_shape*>, 2> shapes;
+  std::array<std::vector<next::Element_shape*>, 2> active_shapes;
+  bool shared_fake = false;
+  bool all_trees_connected = true;
+  for (int i_side = 0; i_side < 2; ++i_side) {
+    HEXED_ASSERT(Int(elems[i_side].size()) == nv/2, "wrong number of element pointers" + context)
+    for (int i_elem = 0; i_elem < nv/2; ++i_elem) {
+      HEXED_ASSERT(elems[i_side][i_elem], "null element" + context)
+      faces.emplace_back(&elems[i_side][i_elem]->face(dir.i_face(i_side)));
+      shapes[i_side].push_back(&elems[i_side][i_elem]->shape());
+      active_shapes[i_side].push_back(&elems[i_side][i_elem]->active_shape());
+      shared_fake = shared_fake || elems[i_side][i_elem]->shared_fake();
+      auto search_dir = Tree::get_direction(dir.i_face(i_side), params.n_dim);
+      bool connected = exists(elems[i_side][i_elem]->tree.value().find_neighbor(search_dir));
+      all_trees_connected = all_trees_connected && connected;
+    }
+  }
+  bool connected = _connect_faces(std::move(faces), dir, context + "[ connect elements]");
   // the order of the following two line is important to make sure that true vertices are glued to true shapes
-  if (world_rank() == 0) {
+  if (connected && world_rank() == 0) {
     if (!shared_fake) next::Element_shape::connect(active_shapes, dir);
     next::Element_shape::connect(shapes, dir);
     if (!all_trees_connected) {
