@@ -64,9 +64,9 @@ void Face::connect(Reciprocal_ptr<Face_refinement, Face>& ref) {
   _face_ref_fine.pair(ref);
 }
 
-void Face::connect(Reciprocal_ptr<Remote_face, Face>& f) {
+void Face::connect(Reciprocal_ptr<Remote_face, Face>& remote) {
   ASSERT_NOT_CONNECTED
-  _remote_face_con.pair(f);
+  _remote_face_con.pair(remote);
 }
 
 void Face::disconnect() {
@@ -95,7 +95,7 @@ Array<double> Face::normal() {
 int Face::mask() const {
   if (_element) {
     return _element->mask();
-  } else if (_boundary_connection) {
+  } else if (_boundary_connection || _remote_face_assoc) {
     return -1;
   } else if (_face_ref_coarse) {
     return _face_ref_coarse->coarse().mask();
@@ -114,6 +114,8 @@ double Face::nominal_area() const {
     return _boundary_connection->inside().nominal_area();
   } else if (_face_ref_coarse) {
     return _face_ref_coarse->coarse().nominal_area()/2;
+  } else if (_remote_face_assoc) {
+    return _remote_face_assoc->nominal_area();
   }
   HEXED_THROW("`Face` must be associated to call `nominal_area()`.") throw;
 }

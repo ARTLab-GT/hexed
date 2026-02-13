@@ -1907,10 +1907,12 @@ Element& Accessible_mesh::_find_element(Int index) {
 
 // forms connections for new tree elements of type `element_t` starting with the `starting_at`th one
 void Accessible_mesh::connect_new() {
+  #if HEXED_USE_MPI
   const int tag_connection = 0;
   const int tag_n = 1;
   const int tag_face = 2;
   const int tag_deformation = 3;
+  #endif
   auto connect_indices = [this](std::vector<Int>& data) {
     std::vector<Mortal_ptr<Face>> faces;
     Connection_direction dir;
@@ -1927,10 +1929,12 @@ void Accessible_mesh::connect_new() {
         Int rank = index/_n_per_proc;
         if (rank == world_rank()) {
           faces.emplace_back(&_find_element(index).face(dir.i_face(i_side)));
+          HEXED_ASSERT(!faces.back()->connected(), "Face already connected.")
         } else {
           bool is_def = data[i_side*params.n_vertices()/2 + i]%2;
           _remote_faces[rank].emplace_back(rank, params, is_def, index, dir.i_face(i_side));
           faces.emplace_back(&_remote_faces[rank].back().face());
+          HEXED_ASSERT(!faces.back()->connected(), "Remote face already connected.")
           remote = true;
         }
       }
@@ -1948,17 +1952,20 @@ void Accessible_mesh::connect_new() {
           auto neighbs = t.find_connection_neighbors(i_face);
           bool valid = true;
           std::set<Int> ranks;
+          Int min_index = std::numeric_limits<Int>::max();
           for (int i_side = 0; i_side < 2; ++i_side) {
             for (int i = 0; i < params.n_vertices()/2; ++i) {
               if (neighbs.trees[i_side][i]) {
-                valid = valid && neighbs.trees[i_side][i]->element_index >= 0;
-                ranks.insert(neighbs.trees[i_side][i]->element_index/_n_per_proc);
+                Int index = neighbs.trees[i_side][i]->element_index;
+                valid = valid && index >= 0;
+                ranks.insert(index/_n_per_proc);
+                min_index = std::min(min_index, index);
               } else {
                 valid = false;
               }
             }
           }
-          if (valid) {
+          if (valid && t.element_index == min_index) {
             if (ranks.size() == 1 && ranks.contains(0)) {
               _connect(neighbs.elements(), neighbs.direction, "connect_new");
             } else {
@@ -2021,6 +2028,8 @@ void Accessible_mesh::connect_new() {
         int def = elem.deformed();
         MPI_Send(&def, 1, MPI_INT, 0, tag_deformation, MPI_COMM_WORLD);
         _remote_faces[0].emplace_back(0, elem.face(data[1]));
+        printers::info(str_cat(world_rank(), " "));
+        printers::info(str_cat(&_remote_faces[0].back().face(), "\n"));
       } else {
         MPI_Recv(data.data(), data.size(), mpi_Int, 0, tag_connection, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         connect_indices(data);
@@ -3012,8 +3021,12 @@ next::Sequence<Boundary_connection&> Accessible_mesh::boundary_connections() {
 
 void Accessible_mesh::transfer_face_data(bool direction, std::function<Array<double>(Face&)> access) {
   #if HEXED_USE_MPI
+  try {
   for (int rank = 0; rank < world_size(); ++rank) {
     for (Remote_face& rf : _remote_faces[rank]) rf.transfer(direction, access);
+  }
+  } catch (const assert::Exception& e) {
+    HEXED_THROW("in transfer:\n" + std::string(e.what()))
   }
   #endif
 }

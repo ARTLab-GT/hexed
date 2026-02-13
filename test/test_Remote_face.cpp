@@ -15,7 +15,7 @@ TEST_CASE("Remote_face") {
     REQUIRE(!rf.face().connected());
   }
   SECTION("connected") {
-    hexed::Tree tree(2, 1.);
+    hexed::Tree tree(2, .7);
     hexed::Element elem(params, tree, false);
     tree.element_index = 60;
     hexed::Face& face = elem.face(2);
@@ -27,5 +27,6 @@ TEST_CASE("Remote_face") {
     REQUIRE(rf.face().remote_face_associated() == nullptr);
     REQUIRE(rf.face().remote_face_connected() == &rf);
     REQUIRE(rf.face().connected());
+    REQUIRE(rf.nominal_area() == Catch::Approx(.7));
   }
 }

@@ -15,6 +15,7 @@ class Remote_face : public Mortal {
   Int element_index() const;
   Int total_index();
   Face& face();
+  double nominal_area() const;
   #if HEXED_USE_MPI
   void transfer(bool direction, std::function<Array<double>(Face&)>);
   #endif
@@ -23,6 +24,7 @@ class Remote_face : public Mortal {
   int _rank;
   Int _i_elem;
   bool _is_assoc;
+  double _area;
   std::unique_ptr<Face> _associated;
   Reciprocal_ptr<Remote_face, Face> _connected;
 };

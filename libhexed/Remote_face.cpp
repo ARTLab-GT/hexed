@@ -10,6 +10,7 @@ Remote_face::Remote_face(int rank, Storage_params params, bool is_def, Int i_ele
 : _rank{rank}
 , _i_elem{i_elem}
 , _is_assoc{true}
+, _area{-1.}
 , _associated{std::make_unique<Face>(params, i_face/2, i_face%2, is_def)}
 , _connected(this)
 {
@@ -26,6 +27,7 @@ Remote_face::Remote_face(int rank, Face& f)
 : _rank{rank}
 , _i_elem{get_index(f)}
 , _is_assoc{false}
+, _area{f.nominal_area()}
 , _connected(this)
 {
   f.connect(_connected);
@@ -39,6 +41,8 @@ Face& Remote_face::face() {
   HEXED_ASSERT(_associated || _connected, "no face")
   return _associated ?  *_associated : *_connected;
 }
+
+double Remote_face::nominal_area() const {return _area;}
 
 #if HEXED_USE_MPI
 void Remote_face::transfer(bool direction, std::function<Array<double>(Face&)> access) {
