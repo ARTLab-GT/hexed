@@ -40,10 +40,21 @@ Face& Remote_face::face() {
   return _associated ?  *_associated : *_connected;
 }
 
-void Remote_face::transfer(bool direction, std::function<Array<double>(Face&)>) {
-  HEXED_ASSERT(HEXED_USE_MPI, "`Remote_face` is for MPI.")
-  #if HEXED_USE_MPI
-  #endif
+#if HEXED_USE_MPI
+void Remote_face::transfer(bool direction, std::function<Array<double>(Face&)> access) {
+  Int index = 2*face().storage_params().n_dim*_i_elem + face().i_face();
+  if (direction == bool(_associated)) {
+    MPI_Send(&index, 1, mpi_Int, _rank, 0, MPI_COMM_WORLD);
+    Array<double> arr = access(face());
+    MPI_Send(arr.data(), arr.size(), MPI_DOUBLE, _rank, 0, MPI_COMM_WORLD);
+  } else {
+    Int other_index;
+    MPI_Recv(&other_index, 1, mpi_Int, _rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    HEXED_ASSERT(other_index == index, "Messages out of order.")
+    Array<double> arr = access(face());
+    MPI_Recv(arr.data(), arr.size(), MPI_DOUBLE, _rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  }
 }
+#endif
 
 }

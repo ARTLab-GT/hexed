@@ -2,6 +2,7 @@
 #define HEXED_REMOTE_FACE_HPP_
 
 #include <functional>
+#include "config.hpp"
 #include "Face.hpp"
 
 namespace hexed {
@@ -14,7 +15,9 @@ class Remote_face : public Mortal {
   Int element_index() const;
   Int total_index();
   Face& face();
+  #if HEXED_USE_MPI
   void transfer(bool direction, std::function<Array<double>(Face&)>);
+  #endif
 
   private:
   int _rank;

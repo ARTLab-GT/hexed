@@ -28,6 +28,7 @@ class Accessible_mesh : public Mesh {
   std::array<std::vector<Neighbor_connection>, 2> _neighbor_cons;
   std::vector<std::vector<Face_refinement>> _face_refs;
   std::vector<Boundary_connection> _bound_cons;
+  std::vector<std::vector<Remote_face>> _remote_faces;
   std::shared_ptr<Surface_geom> surf_geom;
   std::array<std::vector<Mortal_ptr<Neighbor_connection>>, 3> _extrude_cons;
   std::unique_ptr<Tree> tree; // could be null! don't forget to check
@@ -65,6 +66,7 @@ class Accessible_mesh : public Mesh {
   // visualizes the mesh and returns the same string (used to manipulate `HEXED_ASSERT`)
   std::string _vis_return(std::string);
   Element& _add_element(Tree&, bool is_deformed, int surface_face = next::Mesh_blocks::no_face);
+  Element& _find_element(Int index);
   bool intersects_surface(Tree*);
   bool is_surface(Tree*);
   // connects new elements in `mbt<element_t>()`. helper function for `refine`
@@ -76,7 +78,7 @@ class Accessible_mesh : public Mesh {
   void purge();
   void delete_bad_extrusions();
   void deform();
-  bool _connect_faces(std::vector<Mortal_ptr<Face>>, Connection_direction dir, std::string context);
+  bool _connect_faces(std::vector<Mortal_ptr<Face>>&, Connection_direction dir, std::string context);
   void _connect(std::array<std::vector<Element*>, 2> elems, Connection_direction dir, std::string context);
   void _connect(std::array<Element*, 2>, Connection_direction, std::string context = "");
   void _connect(Element*, std::vector<Element*>, Connection_direction,
@@ -183,6 +185,7 @@ class Accessible_mesh : public Mesh {
   Flow_bc& boundary_condition(int bc_sn) {return *bound_conds[bc_sn];}
   //! \returns a view of all connections between an element and a boundary condition
   next::Sequence<Boundary_connection&> boundary_connections();
+  void transfer_face_data(bool direction, std::function<Array<double>(Face&)>);
   inline int n_elements() override {return elements().size();}
   //! convenience typedef for the Vector_view used to access Vertex objects
   //! \note test for this is in `test_Solver.cpp` so that the result can be visualized

@@ -415,6 +415,7 @@ void Solver::calc_jacobian() {
       }
     }
   }
+  acc_mesh->transfer_face_data(true, [](Face& f){return f.normal();});
   // do some extra work to make sure each face knows its normal vectors
   auto face_refs = acc_mesh->face_refinements();
   #if !HEXED_USE_MPI

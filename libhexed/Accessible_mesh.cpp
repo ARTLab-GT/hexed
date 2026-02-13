@@ -1383,6 +1383,7 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 , _dereferenced_elems{_elements[0], _elements[1]}
 , elems{_dereferenced_elems[0], _dereferenced_elems[1]}
 , kernel_elems{elems}
+, _remote_faces(world_size())
 , verts_are_reset{false}
 , _mask_levels{0}
 , _basis(params.row_size)
@@ -1419,13 +1420,16 @@ Element& Accessible_mesh::_add_element(Tree& t, bool is_deformed, int surface_fa
   return elem;
 }
 
-bool Accessible_mesh::_connect_faces(std::vector<Mortal_ptr<Face>> faces, Connection_direction dir,
+bool Accessible_mesh::_connect_faces(std::vector<Mortal_ptr<Face>>& faces, Connection_direction dir,
                                      std::string context) {
   context = " [" + context + "]";
   int nd = params.n_dim;
   int nv = params.n_vertices();
   HEXED_ASSERT(Int(faces.size()) == nv, "wrong number of faces" + context)
-  auto pred = [](auto& f){return f->connected();};
+  auto pred = [context](auto& f){
+    HEXED_ASSERT(f, "face is null" + context)
+    return f->connected();
+  };
   bool any_faces_connected = std::any_of(faces.begin(), faces.end(), pred);
   bool all_faces_connected = std::all_of(faces.begin(), faces.end(), pred);
   HEXED_ASSERT(any_faces_connected == all_faces_connected, "Some faces are connected, but not all." + context)
@@ -1512,7 +1516,7 @@ void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
       all_trees_connected = all_trees_connected && connected;
     }
   }
-  bool connected = _connect_faces(std::move(faces), dir, context + "[ connect elements]");
+  bool connected = _connect_faces(faces, dir, context + "[ connect elements]");
   // the order of the following two line is important to make sure that true vertices are glued to true shapes
   if (connected && world_rank() == 0) {
     if (!shared_fake) next::Element_shape::connect(active_shapes, dir);
@@ -1888,11 +1892,55 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
   printers::info("  done.\n");
 }
 
+Element& Accessible_mesh::_find_element(Int index) {
+  auto comp = [](const std::unique_ptr<Element>& ptr, Int index) {
+    return ptr->tree->element_index < index;
+  };
+  Element* elem = nullptr;
+  for (bool is_def : {0, 1}) {
+    auto it = std::lower_bound(_elements[is_def].begin(), _elements[is_def].end(), index, comp);
+    if (it != _elements[is_def].end()) if ((**it).tree->element_index == index) elem = it->get();
+  }
+  HEXED_ASSERT(elem, "Element not found.")
+  return *elem;
+}
+
 // forms connections for new tree elements of type `element_t` starting with the `starting_at`th one
 void Accessible_mesh::connect_new() {
+  const int tag_connection = 0;
+  const int tag_n = 1;
+  const int tag_face = 2;
+  const int tag_deformation = 3;
+  auto connect_indices = [this](std::vector<Int>& data) {
+    std::vector<Mortal_ptr<Face>> faces;
+    Connection_direction dir;
+    for (int i_side : {0, 1}) {
+      dir.i_dim[i_side] = data[params.n_vertices() + i_side];
+      dir.face_sign[i_side] = data[params.n_vertices() + 2 + i_side];
+    }
+    dir.rotate = data[params.n_vertices() + 4];
+    std::string context = "connect_new";
+    bool remote = false;
+    for (int i_side : {0, 1}) {
+      for (int i = 0; i < params.n_vertices()/2; ++i) {
+        Int index = data[i_side*params.n_vertices()/2 + i]/2;
+        Int rank = index/_n_per_proc;
+        if (rank == world_rank()) {
+          faces.emplace_back(&_find_element(index).face(dir.i_face(i_side)));
+        } else {
+          bool is_def = data[i_side*params.n_vertices()/2 + i]%2;
+          _remote_faces[rank].emplace_back(rank, params, is_def, index, dir.i_face(i_side));
+          faces.emplace_back(&_remote_faces[rank].back().face());
+          remote = true;
+        }
+      }
+    }
+    if (remote) context += " (remote)";
+    _connect_faces(faces, dir, context);
+  };
   if (world_rank() == 0) {
     std::vector<Int> n_cons(world_size(), 0);
-    auto task = [&n_cons, this](Tree& t) {
+    auto task = [&n_cons, &connect_indices, this](Tree& t) {
       if (t.element_index < 0) return;
       for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
         Tree* n = t.find_neighbor(i_face);
@@ -1915,17 +1963,27 @@ void Accessible_mesh::connect_new() {
               _connect(neighbs.elements(), neighbs.direction, "connect_new");
             } else {
               #if HEXED_USE_MPI
-              if (ranks.size() == 1) {
-                std::vector<Int> data(params.n_vertices() + 5);
-                for (int i_side : {0, 1}) {
-                  for (int i = 0; i < params.n_vertices()/2; ++i) {
-                    data[i_side*params.n_vertices()/2 + i] = neighbs.trees[i_side][i]->element_index;
+              Int host_rank = (ranks.size() == 1) ? *ranks.begin() : 0;
+              std::vector<Int> data(params.n_vertices() + 5);
+              for (int i_side : {0, 1}) {
+                for (int i = 0; i < params.n_vertices()/2; ++i) {
+                  Int index = neighbs.trees[i_side][i]->element_index;
+                  int def = 0;
+                  if (index/_n_per_proc != host_rank) {
+                    Int data [2] {index, neighbs.direction.i_face(i_side)};
+                    MPI_Send(data, 2, mpi_Int, index/_n_per_proc, tag_face, MPI_COMM_WORLD);
+                    MPI_Recv(&def, 1, MPI_INT, index/_n_per_proc, tag_deformation, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
                   }
-                  data[params.n_vertices() + i_side] = neighbs.direction.i_dim[i_side];
-                  data[params.n_vertices() + 2 + i_side] = neighbs.direction.face_sign[i_side];
-                  data[params.n_vertices() + 4] = neighbs.direction.rotate;
+                  data[i_side*params.n_vertices()/2 + i] = 2*index + def;
                 }
-                MPI_Send(data.data(), data.size(), mpi_Int, *ranks.begin(), 0, MPI_COMM_WORLD);
+                data[params.n_vertices() + i_side] = neighbs.direction.i_dim[i_side];
+                data[params.n_vertices() + 2 + i_side] = neighbs.direction.face_sign[i_side];
+                data[params.n_vertices() + 4] = neighbs.direction.rotate;
+              }
+              if (host_rank == 0) {
+                connect_indices(data);
+              } else {
+                MPI_Send(data.data(), data.size(), mpi_Int, *ranks.begin(), tag_connection, MPI_COMM_WORLD);
                 ++n_cons[*ranks.begin()];
               }
               #else
@@ -1944,43 +2002,30 @@ void Accessible_mesh::connect_new() {
     #if HEXED_USE_MPI
     if (_n_per_proc < _n_elems) {
       for (int rank = 1; rank < world_size(); ++rank) {
-        MPI_Send(&n_cons[rank], 1, mpi_Int, rank, 1, MPI_COMM_WORLD);
+        MPI_Send(&n_cons[rank], 1, mpi_Int, rank, tag_n, MPI_COMM_WORLD);
       }
     }
     #endif
   } else {
     #if HEXED_USE_MPI
     for (Int n_cons = 0, n_sent = std::numeric_limits<Int>::max(); n_cons < n_sent;) {
+      std::vector<Int> data(params.n_vertices() + 5);
       MPI_Status status;
       MPI_Probe(0, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
-      if (status.MPI_TAG == 1) {
-        MPI_Recv(&n_sent, 1, mpi_Int, 0, 1, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+      if (status.MPI_TAG == tag_n) {
+        MPI_Recv(&n_sent, 1, mpi_Int, 0, tag_n, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         continue;
+      } else if (status.MPI_TAG == tag_face) {
+        MPI_Recv(data.data(), 2, mpi_Int, 0, tag_face, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        Element& elem = _find_element(data[0]);
+        int def = elem.deformed();
+        MPI_Send(&def, 1, MPI_INT, 0, tag_deformation, MPI_COMM_WORLD);
+        _remote_faces[0].emplace_back(0, elem.face(data[1]));
+      } else {
+        MPI_Recv(data.data(), data.size(), mpi_Int, 0, tag_connection, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        connect_indices(data);
+        ++n_cons;
       }
-      ++n_cons;
-      std::vector<Int> data(params.n_vertices() + 5);
-      MPI_Recv(data.data(), data.size(), mpi_Int, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-      std::array<std::vector<Element*>, 2> con_elems;
-      Connection_direction dir;
-      for (int i_side : {0, 1}) {
-        for (int i = 0; i < params.n_vertices()/2; ++i) {
-          auto comp = [](const std::unique_ptr<Element>& ptr, Int index) {
-            return ptr->tree->element_index < index;
-          };
-          Element* elem = nullptr;
-          Int index = data[i_side*params.n_vertices()/2 + i];
-          for (bool is_def : {false, true}) {
-            auto it = std::lower_bound(_elements[is_def].begin(), _elements[is_def].end(), index, comp);
-            if (it != _elements[is_def].end()) if ((**it).tree->element_index == index) elem = it->get();
-          }
-          HEXED_ASSERT(elem, "Element not found.")
-          con_elems[i_side].push_back(elem);
-        }
-        dir.i_dim[i_side] = data[params.n_vertices() + i_side];
-        dir.face_sign[i_side] = data[params.n_vertices() + 2 + i_side];
-      }
-      dir.rotate = data[params.n_vertices() + 4];
-      _connect(con_elems, dir, "connect_new");
     }
     #endif
   }
@@ -2963,6 +3008,14 @@ next::Sequence<Flow_bc&> Accessible_mesh::boundary_conditions() {
 
 next::Sequence<Boundary_connection&> Accessible_mesh::boundary_connections() {
   return next::Sequence<Boundary_connection&>::vector_view(_bound_cons);
+}
+
+void Accessible_mesh::transfer_face_data(bool direction, std::function<Array<double>(Face&)> access) {
+  #if HEXED_USE_MPI
+  for (int rank = 0; rank < world_size(); ++rank) {
+    for (Remote_face& rf : _remote_faces[rank]) rf.transfer(direction, access);
+  }
+  #endif
 }
 
 Storage_params read_params(std::string file_name) {
