@@ -75,16 +75,32 @@ TEST_CASE("reciprocal") {
     REQUIRE(ptr1.get() == nullptr);
 
     ptr0.pair(ptr1);
-    hexed::Reciprocal_ptr<Derived0, Derived1> ptr3(std::move(ptr0));
-    REQUIRE(ptr3.mine.get() == &d01);
-    REQUIRE(!ptr0);
-    REQUIRE(ptr1);
-    REQUIRE(ptr3);
-    REQUIRE(!ptr0.paired());
-    REQUIRE(ptr1.paired());
-    REQUIRE(ptr3.paired());
-    REQUIRE(ptr1.get() == &d01);
-    REQUIRE(ptr3.get() == &d10);
+    SECTION("move construction") {
+      hexed::Reciprocal_ptr<Derived0, Derived1> ptr3(std::move(ptr0));
+      REQUIRE(ptr3.mine.get() == &d01);
+      REQUIRE(!ptr0);
+      REQUIRE(ptr1);
+      REQUIRE(ptr3);
+      REQUIRE(!ptr0.paired());
+      REQUIRE(ptr1.paired());
+      REQUIRE(ptr3.paired());
+      REQUIRE(ptr1.get() == &d01);
+      REQUIRE(ptr3.get() == &d10);
+    }
+    SECTION("move assignment") {
+      Derived0 d03("polyglottal");
+      hexed::Reciprocal_ptr<Derived0, Derived1> ptr3(&d03);
+      ptr3 = std::move(ptr0);
+      REQUIRE(ptr3.mine.get() == &d01);
+      REQUIRE(!ptr0);
+      REQUIRE(ptr1);
+      REQUIRE(ptr3);
+      REQUIRE(!ptr0.paired());
+      REQUIRE(ptr1.paired());
+      REQUIRE(ptr3.paired());
+      REQUIRE(ptr1.get() == &d01);
+      REQUIRE(ptr3.get() == &d10);
+    }
   }
 
   SECTION("Reciprocal_list") {

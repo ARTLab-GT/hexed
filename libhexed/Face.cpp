@@ -29,6 +29,7 @@ Face::Face(Storage_params params, int i_d, int s, bool is_def, double* data)
   HEXED_ASSERT(!_element, "already associated with an `Element`") \
   HEXED_ASSERT(!_face_ref_coarse, "already associated with a `Face_refinement`") \
   HEXED_ASSERT(!_boundary_connection, "already associated with a `Boundary_connection`") \
+  HEXED_ASSERT(!_remote_face_assoc, "already associated with a `Remote_face`") \
 
 void Face::associate(Element& elem) {
   ASSERT_NOT_ASSOCIATED
@@ -53,6 +54,7 @@ void Face::associate(Remote_face& f) {
 #define ASSERT_NOT_CONNECTED \
   HEXED_ASSERT(!_neighbor_connection, "already connected to a `Neighbor_connection`") \
   HEXED_ASSERT(!_face_ref_fine, "already connected to a `Face_refinement`") \
+  HEXED_ASSERT(!_remote_face_con, "already connected to a `Remote_face`") \
 
 void Face::connect(Reciprocal_ptr<Neighbor_connection, Face>& con) {
   ASSERT_NOT_CONNECTED

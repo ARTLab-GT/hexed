@@ -1926,6 +1926,15 @@ void Accessible_mesh::connect_new() {
     for (int i_side : {0, 1}) {
       for (int i = 0; i < params.n_vertices()/2; ++i) {
         Int index = data[i_side*params.n_vertices()/2 + i]/2;
+        bool repeat = false;
+        for (int j = 0; j < i; ++j) {
+          if (data[i_side*params.n_vertices()/2 + j]/2 == index) {
+            faces.emplace_back(faces[i_side*params.n_vertices()/2 + j].get());
+            repeat = true;
+            break;
+          }
+        }
+        if (repeat) continue;
         Int rank = index/_n_per_proc;
         if (rank == world_rank()) {
           faces.emplace_back(&_find_element(index).face(dir.i_face(i_side)));
@@ -1977,8 +1986,10 @@ void Accessible_mesh::connect_new() {
                   Int index = neighbs.trees[i_side][i]->element_index;
                   int def = 0;
                   if (index/_n_per_proc != host_rank) {
-                    Int data [2] {index, neighbs.direction.i_face(i_side)};
-                    MPI_Send(data, 2, mpi_Int, index/_n_per_proc, tag_face, MPI_COMM_WORLD);
+                    bool repeat = std::any_of(neighbs.trees[i_side].begin(), neighbs.trees[i_side].end(),
+                                              [index](Tree* t) { return t->element_index == index; });
+                    Int data [3] {index, neighbs.direction.i_face(i_side), repeat};
+                    MPI_Send(data, 3, mpi_Int, index/_n_per_proc, tag_face, MPI_COMM_WORLD);
                     MPI_Recv(&def, 1, MPI_INT, index/_n_per_proc, tag_deformation, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
                   }
                   data[i_side*params.n_vertices()/2 + i] = 2*index + def;
@@ -2023,13 +2034,11 @@ void Accessible_mesh::connect_new() {
         MPI_Recv(&n_sent, 1, mpi_Int, 0, tag_n, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         continue;
       } else if (status.MPI_TAG == tag_face) {
-        MPI_Recv(data.data(), 2, mpi_Int, 0, tag_face, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        MPI_Recv(data.data(), 3, mpi_Int, 0, tag_face, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         Element& elem = _find_element(data[0]);
         int def = elem.deformed();
         MPI_Send(&def, 1, MPI_INT, 0, tag_deformation, MPI_COMM_WORLD);
-        _remote_faces[0].emplace_back(0, elem.face(data[1]));
-        printers::info(str_cat(world_rank(), " "));
-        printers::info(str_cat(&_remote_faces[0].back().face(), "\n"));
+        if (!data[2]) _remote_faces[0].emplace_back(0, elem.face(data[1]));
       } else {
         MPI_Recv(data.data(), data.size(), mpi_Int, 0, tag_connection, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         connect_indices(data);
@@ -3021,12 +3030,8 @@ next::Sequence<Boundary_connection&> Accessible_mesh::boundary_connections() {
 
 void Accessible_mesh::transfer_face_data(bool direction, std::function<Array<double>(Face&)> access) {
   #if HEXED_USE_MPI
-  try {
   for (int rank = 0; rank < world_size(); ++rank) {
     for (Remote_face& rf : _remote_faces[rank]) rf.transfer(direction, access);
-  }
-  } catch (const assert::Exception& e) {
-    HEXED_THROW("in transfer:\n" + std::string(e.what()))
   }
   #endif
 }
