@@ -846,7 +846,8 @@ Case::Case(std::string input_script)
       _input.write_performance();
     } catch (const assert::Numerical_exception& except) {
       printers::error("\nTerminating simulation due to numerical exception.\n", true);
-      _input.inter.exec("write_mesh; write_state; write_status; visualize; println performance_report;");
+      _input.inter.exec("write_mesh; write_state; write_status; visualize;");
+      _input.write_performance();
       _input.inter.variables->assign("hexed_failed", 1);
       throw except;
     }

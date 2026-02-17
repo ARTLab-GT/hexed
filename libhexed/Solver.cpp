@@ -1818,15 +1818,15 @@ void Solver::integrate_surface(std::string expr, int bc_sn) {
   const int nq = params.n_qpoint();
   const int nfq = nq/basis.row_size;
   auto bc_cons {acc_mesh->boundary_connections()};
-  Boundary_connection* reference_con = nullptr;
-  for (auto& con : bc_cons) {
-    if (con.boundary_condition() == bc_sn) reference_con = &con;
-  }
-  if (!reference_con) return;
+  Tree dummy_tree(nd, 1);
+  Element dummy_elem(params, dummy_tree, true);
+  next::Mesh_blocks dummy_blocks(nd, basis);
+  dummy_elem.create_shape(dummy_blocks);
+  Boundary_connection dummy_con(dummy_elem.face(0), bc_sn, params.n_dim);
   Vis_evaluator<Boundary_connection> evaluator(
     _interpreter(),
     [&](Namespace& space, Boundary_connection& con){vis_variables::surface(space, con);},
-    expr, *reference_con, params.n_dim - 1
+    expr, dummy_con, params.n_dim - 1
   );
   std::vector<std::string> var_names = evaluator.var_names();
   Mat<> weights = math::pow_outer(basis.node_weights(), params.n_dim - 1);
