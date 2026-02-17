@@ -17,7 +17,6 @@
 namespace hexed {
 
 class Tree;
-class Accessible_mesh;
 
 /*! \brief Stores data associated with one mesh element.
  * \details Container only---does not have implementations of or information about the basis and algorithms.
@@ -44,7 +43,6 @@ class Element : public Kernel_element, public Mortal {
   std::vector<Face> _faces;
   Array<int> _refinement_data;
   int _get_i_bf();
-  friend Accessible_mesh; // necessary for `Accessible_mesh::set_mask`... need a better way to do this
 
   public:
   std::array<Int, 6> face_record; //!< \brief for algorithms to book-keep information related to faces
@@ -98,6 +96,7 @@ class Element : public Kernel_element, public Mortal {
   double* bulk_av_coef(); //!< layout: [i_qpoint]
   double* laplacian_av_coef(); //!< layout: [i_qpoint]
   double* art_visc_forcing(); //!< layout: [i_forcing][i_qpoint]
+  void set_mask(int);
   //! \brief returns whether the element is included in the masked mesh.
   //! \details value can be set with `Accessible_mesh::set_mask`
   int mask() const override {return _mask;}

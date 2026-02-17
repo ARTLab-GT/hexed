@@ -2956,8 +2956,8 @@ Accessible_mesh::Masked_mesh::Masked_mesh(Accessible_mesh& mesh, const Basis& ba
 {
   #pragma omp parallel for
   for (int i_elem = 0; i_elem < mesh.elems.size(); ++i_elem) {
-    if (mesh.elems[i_elem]._mask >= mesh._mask_levels - 1 && mask(mesh.elems[i_elem])) {
-      mesh.elems[i_elem]._mask = mesh._mask_levels;
+    if (mesh.elems[i_elem].mask() >= mesh._mask_levels - 1 && mask(mesh.elems[i_elem])) {
+      mesh.elems[i_elem].set_mask(mesh._mask_levels);
     }
   }
   _masked_elems.populate(mesh.elems, [&](Element& elem){return elem.mask() >= mesh._mask_levels;});
@@ -2979,12 +2979,7 @@ Accessible_mesh::Masked_mesh::Masked_mesh(Accessible_mesh& mesh, const Basis& ba
   for (auto& vec : mesh._face_refs) {
     kernel_mesh.face_refinements.emplace_back();
     for (auto& ref : vec) {
-      auto ref_elems = ref.elements();
-      int mask = -1;
-      for (int i_side = 0; i_side < 2; ++i_side) {
-        for (Element* elem : ref_elems[i_side]) mask = std::max(mask, elem->mask());
-      }
-      if (mask >= mesh._mask_levels) kernel_mesh.face_refinements.back().push_back(ref.kernel_face_refinement());
+      if (ref.mask() >= mesh._mask_levels) kernel_mesh.face_refinements.back().push_back(ref.kernel_face_refinement());
     }
     if (kernel_mesh.face_refinements.back().empty()) kernel_mesh.face_refinements.pop_back();
   }
@@ -2995,7 +2990,7 @@ void Accessible_mesh::reset_masks() {
   _mask_levels = 0;
   #pragma omp parallel for
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    elems[i_elem]._mask = 0;
+    elems[i_elem].set_mask(0);
   }
 }
 
@@ -3446,7 +3441,7 @@ void Accessible_mesh::balance_load() {
       _supporting_trees.push_back(std::make_unique<Tree>(params.n_dim, global_data[params.n_dim], o,
                                                          data_light(0, params.n_dim), coords));
       auto& elem = _add_element(*_supporting_trees.back(), data_light[params.n_dim]);
-      elem._mask = data_light[params.n_dim + 1];
+      elem.set_mask(data_light[params.n_dim + 1]);
       int bf = data_light[params.n_dim + 2];
       MPI_Recv(&elem.tree->element_index, 1, mpi_Int, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
       MPI_Recv(elem.state(), state_size, MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);

@@ -19,9 +19,11 @@ class Face_refinement : public Mortal {
   std::array<std::vector<Element*>, 2> elements();
   Connection_direction get_direction();
   Kernel_face_refinement kernel_face_refinement();
+  int mask();
 
   private:
   std::pair<Connection_direction, bool> _dir_reverse();
+  std::array<std::vector<Face*>, 2> _terminal_faces();
   Reciprocal_ptr<Face_refinement, Face> _coarse;
   int _split_dim;
   Face _fine0;

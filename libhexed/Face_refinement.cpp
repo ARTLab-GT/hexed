@@ -15,73 +15,85 @@ Face_refinement::Face_refinement(Face& face, int sdim)
   _fine1.associate(*this);
 }
 
-Face& find_element_face(Face& face, bool upstream) {
+Face& find_terminal_face(Face& face, bool upstream) {
   if (upstream) {
     HEXED_ASSERT(face.associated(), "Face is not associated.")
-    if (face.element()) {
-      return face;
+    if (face.face_ref_coarse()) {
+      return find_terminal_face(face.face_ref_coarse()->coarse(), true);
     } else {
-      return find_element_face(face.face_ref_coarse()->coarse(), true);
+      return face;
     }
   } else {
     HEXED_ASSERT(face.connected(), "Face is not connected.")
     if (face.neighbor_connection()) {
-      return find_element_face(face.neighbor_connection()->opposite_face(face), true);
+      return find_terminal_face(face.neighbor_connection()->opposite_face(face), true);
     } else {
-      return find_element_face(*face.face_ref_fine()->fine()[0], false);
+      return find_terminal_face(*face.face_ref_fine()->fine()[0], false);
     }
   }
 }
 
-void find_elements(Face& face, std::vector<Element*>& elems, std::vector<int> bounds, bool upstream) {
+void find_terminal_faces(Face& face, std::vector<Face*>& term, std::vector<int> bounds, bool upstream) {
   if (upstream) {
     HEXED_ASSERT(face.associated(), "Face is not associated.")
-    if (face.element()) {
+    if (face.face_ref_coarse()) {
+      find_terminal_faces(face.face_ref_coarse()->coarse(), term, bounds, true);
+    } else {
       for (int i = bounds[0]; i < bounds[1]; ++i) {
         for (int j = bounds[2]; j < bounds[3]; ++j) {
-          elems[2*i + j] = face.element();
+          term[2*i + j] = &face;
         }
       }
-    } else {
-      find_elements(face.face_ref_coarse()->coarse(), elems, bounds, true);
     }
   } else {
     HEXED_ASSERT(face.connected(), "Face is not connected.")
     if (face.neighbor_connection()) {
-      find_elements(face.neighbor_connection()->opposite_face(face), elems, bounds, true);
+      find_terminal_faces(face.neighbor_connection()->opposite_face(face), term, bounds, true);
     } else {
       for (int i_fine = 0; i_fine < 2; ++i_fine) {
         auto& ref = *face.face_ref_fine();
         auto b = bounds;
         b[2*(ref.split_dim() + (ref.coarse().storage_params().n_dim < 3)) + !i_fine] += math::sign(i_fine);
-        find_elements(*ref.fine()[i_fine], elems, b, false);
+        find_terminal_faces(*ref.fine()[i_fine], term, b, false);
       }
     }
   }
 }
 
 std::array<std::vector<Element*>, 2> Face_refinement::elements() {
+  auto term = _terminal_faces();
   std::array<std::vector<Element*>, 2> elems;
+  for (int i_side : {0, 1}) {
+    for (int i_fine = 0; i_fine < (int)term[i_side].size(); ++i_fine) {
+      HEXED_ASSERT(term[i_side][i_fine]->element(), "Terminal face has no element.")
+      elems[i_side].push_back(term[i_side][i_fine]->element());
+    }
+  }
+  return elems;
+}
+
+std::array<std::vector<Face*>, 2> Face_refinement::_terminal_faces() {
+  std::array<std::vector<Face*>, 2> term;
   std::array<Face*, 2> start_from {fine()[0], &coarse()};
   auto par = coarse().storage_params();
   int n_fine = par.n_vertices()/2;
   auto dir_rev = _dir_reverse();
   for (int upstream = 0; upstream < 2; ++upstream) {
     int i_side = upstream != dir_rev.second;
-    elems[i_side].resize(n_fine, nullptr);
-    auto& elem_face = find_element_face(*start_from[upstream], upstream);
+    term[i_side].resize(n_fine, nullptr);
+    auto& term_face = find_terminal_face(*start_from[upstream], upstream);
     std::vector<int> bounds {0, 1 + (par.n_dim > 2), 0, 1 + (par.n_dim > 1)};
-    find_elements(elem_face, elems[i_side], bounds, false);
+    find_terminal_faces(term_face, term[i_side], bounds, false);
   }
   std::vector<int> fvi = face_vertex_inds(par.n_dim, dir_rev.first);
-  std::array<std::vector<Element*>, 2> permuted;
+  std::array<std::vector<Face*>, 2> permuted;
   for (int i_side = 0; i_side < 2; ++i_side) {
     permuted[i_side].resize(n_fine, nullptr);
     for (int i_fine = 0; i_fine < n_fine; ++i_fine) {
-      if (dir_rev.second) permuted[i_side][i_fine] = elems[i_side][fvi[i_fine]];
-      else permuted[i_side][fvi[i_fine]] = elems[i_side][i_fine];
+      if (dir_rev.second) permuted[i_side][i_fine] = term[i_side][fvi[i_fine]];
+      else permuted[i_side][fvi[i_fine]] = term[i_side][i_fine];
     }
-    for (Element* p : permuted[i_side]) HEXED_ASSERT(p, "null element")
+    for (Face* p : permuted[i_side]) HEXED_ASSERT(p, "null face")
   }
   return permuted;
 }
@@ -109,6 +121,16 @@ Kernel_face_refinement Face_refinement::kernel_face_refinement() {
   kfr.mask = coarse().mask();
   kfr.split_dim = split_dim();
   return kfr;
+}
+
+int Face_refinement::mask() {
+  int m = -1;
+  auto term = _terminal_faces();
+  for (int i_side : {0, 1}) {
+    auto comp = [](Face* a, Face* b) { return a->mask() < b->mask(); };
+    m = std::max(m, (**std::max_element(term[i_side].begin(), term[i_side].end(), comp)).mask());
+  }
+  return m;
 }
 
 }

@@ -286,6 +286,10 @@ double* Element::advection_state() {
   return art_visc_forcing() + params.n_forcing*params.n_qpoint();
 }
 
+void Element::set_mask(int m) {
+  _mask = m;
+}
+
 double Element::jacobian(int i_dim, int j_dim, int i_qpoint) const {
   if (_is_def) {
     Mat<dyn, dyn> inv(n_dim, n_dim);
