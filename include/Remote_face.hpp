@@ -24,6 +24,7 @@ class Remote_face : public Mortal {
   int _rank;
   Int _i_elem;
   bool _is_assoc;
+  int _mask;
   double _area;
   std::unique_ptr<Face> _associated;
   Reciprocal_ptr<Remote_face, Face> _connected;
