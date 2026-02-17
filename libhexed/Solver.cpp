@@ -415,7 +415,7 @@ void Solver::calc_jacobian() {
       }
     }
   }
-  acc_mesh->transfer_face_data(true, [](Face& f){return f.normal();});
+  acc_mesh->transfer_face_data(false, [](Face& f){return f.normal();});
   // do some extra work to make sure each face knows its normal vectors
   auto face_refs = acc_mesh->face_refinements();
   #if !HEXED_USE_MPI
@@ -460,7 +460,7 @@ void Solver::calc_jacobian() {
     Array<double> nrml0 = con.face(0).normal()*(con.face(0).nominal_area()*math::sign(!dir.flip_normal(0)));
     Array<double> nrml1 = temp_storage(0, params.n_dim)*(con.face(1).nominal_area()*math::sign(!dir.flip_normal(1)));
     HEXED_ASSERT((nrml0 - nrml1).norm() < 1e-3*con.face(0).nominal_area(),
-                 str_cat("normal mismatch: ", dir, "\n", nrml0, nrml1))
+                 str_cat("normal mismatch: ", dir, "\n", nrml0, nrml1, "nominal area = ", con.face(0).nominal_area()))
   }
   _preti_masks[0]->desired_iters = 1;
   _preti_masks[0]->repeat = true;

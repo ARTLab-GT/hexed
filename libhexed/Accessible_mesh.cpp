@@ -1986,7 +1986,7 @@ void Accessible_mesh::connect_new() {
                   Int index = neighbs.trees[i_side][i]->element_index;
                   int def = 0;
                   if (index/_n_per_proc != host_rank) {
-                    bool repeat = std::any_of(neighbs.trees[i_side].begin(), neighbs.trees[i_side].end(),
+                    bool repeat = std::any_of(neighbs.trees[i_side].begin(), neighbs.trees[i_side].begin() + i,
                                               [index](Tree* t) { return t->element_index == index; });
                     Int data [3] {index, neighbs.direction.i_face(i_side), repeat};
                     MPI_Send(data, 3, mpi_Int, index/_n_per_proc, tag_face, MPI_COMM_WORLD);

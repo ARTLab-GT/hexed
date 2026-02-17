@@ -47,6 +47,7 @@ double Remote_face::nominal_area() const {return _area;}
 #if HEXED_USE_MPI
 void Remote_face::transfer(bool direction, std::function<Array<double>(Face&)> access) {
   Int index = 2*face().storage_params().n_dim*_i_elem + face().i_face();
+  HEXED_ASSERT(_associated || _connected, "no face")
   if (direction == bool(_associated)) {
     MPI_Send(&index, 1, mpi_Int, _rank, 0, MPI_COMM_WORLD);
     Array<double> arr = access(face());
