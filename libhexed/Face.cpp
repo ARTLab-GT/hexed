@@ -97,10 +97,12 @@ Array<double> Face::normal() {
 int Face::mask() const {
   if (_element) {
     return _element->mask();
-  } else if (_boundary_connection || _remote_face_assoc) {
+  } else if (_boundary_connection) {
     return -1;
   } else if (_face_ref_coarse) {
     return _face_ref_coarse->coarse().mask();
+  } else if (_remote_face_assoc) {
+    return _remote_face_assoc->mask();
   }
   HEXED_THROW("`Face` must be associated to call `mask()`.") throw;
 }

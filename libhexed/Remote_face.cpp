@@ -60,6 +60,7 @@ Face& Remote_face::face() {
   return _associated ?  *_associated : *_connected;
 }
 
+int Remote_face::mask() const {return _mask;}
 double Remote_face::nominal_area() const {return _area;}
 
 #if HEXED_USE_MPI
