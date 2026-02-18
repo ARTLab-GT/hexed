@@ -43,6 +43,7 @@ class Face : public Mortal {
   Array<double> advection_state();
   Array<double> full_state();
   Array<double> normal();
+  Array<double> fqpoint_data();
   Array<double> discontinuity(); //!< \details layout: [state, flux][n_var]
   int mask() const;
   double nominal_area() const;

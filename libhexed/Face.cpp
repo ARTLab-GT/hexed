@@ -94,6 +94,10 @@ Array<double> Face::normal() {
   return _normal();
 }
 
+Array<double> Face::fqpoint_data() {
+  return _data();
+}
+
 int Face::mask() const {
   if (_element) {
     return _element->mask();

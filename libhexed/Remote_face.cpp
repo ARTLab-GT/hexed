@@ -67,7 +67,7 @@ double Remote_face::nominal_area() const {return _area;}
 void Remote_face::transfer(bool direction, Int start, Int stop) {
   Int index = 2*face().storage_params().n_dim*_i_elem + face().i_face();
   HEXED_ASSERT(_associated || _connected, "no face")
-  Array<double> arr = face().full_state()(start, stop);
+  Array<double> arr = face().fqpoint_data()(start, stop);
   if (direction == bool(_associated)) {
     MPI_Send(&index, 1, mpi_Int, _rank, 0, MPI_COMM_WORLD);
     MPI_Send(arr.data(), arr.size(), MPI_DOUBLE, _rank, 0, MPI_COMM_WORLD);

@@ -417,6 +417,7 @@ void Solver::calc_jacobian() {
     }
   }
   int offset = params.face_normal_offset(params.n_dim, params.n_var, params.row_size);
+  // note that for Cartesian faces, the indices are out of bounds so the transfer does nothing
   acc_mesh->transfer_face_data(false, offset, offset + params.n_dim);
   // do some extra work to make sure each face knows its normal vectors
   auto face_refs = acc_mesh->face_refinements();
@@ -1112,7 +1113,6 @@ void Solver::update() {
                   .conv_substep = (sub_iters > 1) && use_ldg(),
                   .implicit_opts = implicit_opts,
                 };
-                acc_mesh->transfer_face_data(0, 0, params.n_var);
                 apply_state_bcs();
                 if (use_ldg() && !i && !i_sub) {
                   compute_navier_stokes(km, opts, [this](){apply_flux_bcs();}, visc, therm_cond, stke_amb, std_amb);
