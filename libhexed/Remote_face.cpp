@@ -64,18 +64,17 @@ int Remote_face::mask() const {return _mask;}
 double Remote_face::nominal_area() const {return _area;}
 
 #if HEXED_USE_MPI
-void Remote_face::transfer(bool direction, std::function<Array<double>(Face&)> access) {
+void Remote_face::transfer(bool direction, Int start, Int stop) {
   Int index = 2*face().storage_params().n_dim*_i_elem + face().i_face();
   HEXED_ASSERT(_associated || _connected, "no face")
+  Array<double> arr = face().full_state()(start, stop);
   if (direction == bool(_associated)) {
     MPI_Send(&index, 1, mpi_Int, _rank, 0, MPI_COMM_WORLD);
-    Array<double> arr = access(face());
     MPI_Send(arr.data(), arr.size(), MPI_DOUBLE, _rank, 0, MPI_COMM_WORLD);
   } else {
     Int other_index;
     MPI_Recv(&other_index, 1, mpi_Int, _rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
     HEXED_ASSERT(other_index == index, "Messages out of order.")
-    Array<double> arr = access(face());
     MPI_Recv(arr.data(), arr.size(), MPI_DOUBLE, _rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   }
 }

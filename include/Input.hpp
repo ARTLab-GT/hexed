@@ -30,7 +30,7 @@ class Input {
   std::unique_ptr<Solver> _solver;
 };
 
-enum class Mpi_orders {balance, synch, visualize, update, proceed};
+enum class Mpi_orders {balance, synch, visualize, compute_residuals, update, proceed};
 
 }
 #endif

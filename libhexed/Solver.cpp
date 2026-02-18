@@ -200,6 +200,7 @@ double Solver::max_dt(double msc, double msd) {
 
 void Solver::_init_face_state() {
   compute_write_face(_kernel_mesh());
+  acc_mesh->transfer_face_data(0, 0, end);
   compute_prolong(_kernel_mesh());
   auto bc_cons {acc_mesh->boundary_connections()};
   #if !HEXED_USE_MPI
@@ -415,7 +416,8 @@ void Solver::calc_jacobian() {
       }
     }
   }
-  acc_mesh->transfer_face_data(false, [](Face& f){return f.normal();});
+  int offset = params.face_normal_offset(params.n_dim, params.n_var, params.row_size);
+  acc_mesh->transfer_face_data(false, offset, offset + params.n_dim);
   // do some extra work to make sure each face knows its normal vectors
   auto face_refs = acc_mesh->face_refinements();
   #if !HEXED_USE_MPI
@@ -1110,6 +1112,7 @@ void Solver::update() {
                   .conv_substep = (sub_iters > 1) && use_ldg(),
                   .implicit_opts = implicit_opts,
                 };
+                acc_mesh->transfer_face_data(0, 0, params.n_var);
                 apply_state_bcs();
                 if (use_ldg() && !i && !i_sub) {
                   compute_navier_stokes(km, opts, [this](){apply_flux_bcs();}, visc, therm_cond, stke_amb, std_amb);

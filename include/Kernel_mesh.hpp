@@ -24,6 +24,7 @@ struct Kernel_mesh {
   std::vector<Hard_kernel_connection> car_connections;
   std::vector<Hard_kernel_connection> def_connections;
   std::vector<std::vector<Kernel_face_refinement>> face_refinements;
+  std::function<void(bool direction, Int start, Int stop)> transfer;
 };
 
 }

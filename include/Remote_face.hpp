@@ -18,7 +18,7 @@ class Remote_face : public Mortal {
   int mask() const;
   double nominal_area() const;
   #if HEXED_USE_MPI
-  void transfer(bool direction, std::function<Array<double>(Face&)>);
+  void transfer(bool direction, Int start, Int stop);
   #endif
 
   private:

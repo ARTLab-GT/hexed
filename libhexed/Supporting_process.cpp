@@ -44,6 +44,10 @@ void Supporting_process::_standby() {
       _input.solver().calc_jacobian();
     } else if (orders == Mpi_orders::visualize) {
       _input.visualize("_" + _input.iteration_suffix());
+    } else if (orders == Mpi_orders::compute_residuals) {
+      bool unsteady_implicit = !_input.inter.variables->get<int>("steady")
+                               && _input.inter.variables->get<int>("implicit");
+      _input.solver().compute_residual(unsteady_implicit);
     } else if (orders == Mpi_orders::update) {
       _input.update();
     } else if (orders == Mpi_orders::synch) {

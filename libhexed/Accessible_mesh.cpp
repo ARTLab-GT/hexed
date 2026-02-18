@@ -2943,15 +2943,16 @@ void update_pos(next::Vertex& vert, Mat<3> pos) {
 Accessible_mesh::Masked_mesh::Masked_mesh(Accessible_mesh& mesh, const Basis& basis,
                                           std::function<bool(Element&)> mask)
 : kernel_mesh {
-    mesh.params.n_dim,
-    mesh.params.row_size,
-    mesh.params.n_var,
-    mesh._mask_levels,
-    basis,
-    mesh._turb,
-    _masked_car_elems.slice,
-    _masked_def_elems.slice,
-    _masked_elems.slice,
+    .n_dim = mesh.params.n_dim,
+    .row_size = mesh.params.row_size,
+    .n_var = mesh.params.n_var,
+    .mask_level = mesh._mask_levels,
+    .basis = basis,
+    .turb_model = mesh._turb,
+    .car_elems = _masked_car_elems.slice,
+    .def_elems = _masked_def_elems.slice,
+    .elems = _masked_elems.slice,
+    .transfer = [&mesh](bool direction, Int start, Int stop) { mesh.transfer_face_data(direction, start, stop); },
   }
 {
   #pragma omp parallel for
@@ -3023,10 +3024,10 @@ next::Sequence<Boundary_connection&> Accessible_mesh::boundary_connections() {
   return next::Sequence<Boundary_connection&>::vector_view(_bound_cons);
 }
 
-void Accessible_mesh::transfer_face_data(bool direction, std::function<Array<double>(Face&)> access) {
+void Accessible_mesh::transfer_face_data(bool direction, Int start, Int stop) {
   #if HEXED_USE_MPI
   for (int rank = 0; rank < world_size(); ++rank) {
-    for (Remote_face& rf : _remote_faces[rank]) rf.transfer(direction, access);
+    for (Remote_face& rf : _remote_faces[rank]) rf.transfer(direction, start, stop);
   }
   #endif
 }

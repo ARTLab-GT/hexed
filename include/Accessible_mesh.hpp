@@ -185,7 +185,7 @@ class Accessible_mesh : public Mesh {
   Flow_bc& boundary_condition(int bc_sn) {return *bound_conds[bc_sn];}
   //! \returns a view of all connections between an element and a boundary condition
   next::Sequence<Boundary_connection&> boundary_connections();
-  void transfer_face_data(bool direction, std::function<Array<double>(Face&)>);
+  void transfer_face_data(bool direction, Int start, Int stop);
   inline int n_elements() override {return elements().size();}
   //! convenience typedef for the Vector_view used to access Vertex objects
   //! \note test for this is in `test_Solver.cpp` so that the result can be visualized

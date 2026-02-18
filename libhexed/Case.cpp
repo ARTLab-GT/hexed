@@ -711,6 +711,7 @@ Case::Case(std::string input_script)
   _input.inter.variables->create("compute_residuals", new Namespace::Heisenberg<std::string>([this]() {
     int nd = _solver().storage_params().n_dim;
     Physical_residual phys_resid;
+    _send_orders(Mpi_orders::compute_residuals);
     auto compute_res = [&](bool unsteady_implicit, std::string prefix) {
       _solver().compute_residual(unsteady_implicit);
       auto res = _solver().integral_field(Pow(phys_resid, 2));
