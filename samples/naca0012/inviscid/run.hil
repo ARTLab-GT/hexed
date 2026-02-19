@@ -12,14 +12,10 @@ vis_freq = 10000
 adapt_freq = 10000
 write_freq = 10000
 
-print_freq = 10
-max_safety = 1e-10
 fix_nonphysical = false
+amr = false
 vis_field_vars = vis_field_vars + {jacobian_determinant = jacobian_det; tss = tss;}
-{
-working_dir = {hexed_out_serial}
-}
-done = {iteration >= 10}
+working_dir = {hexed_out_serial1}
 
 $simulate
 $print_force

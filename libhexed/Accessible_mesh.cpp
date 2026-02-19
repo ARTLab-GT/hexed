@@ -2017,8 +2017,10 @@ void Accessible_mesh::connect_new() {
               _connect_boundary(*t.elem, i_face/2, i_face%2, i_face);
             }
           } else {
+            #if HEXED_USE_MPI
             std::vector<Int> data {t.element_index, i_face};
             MPI_Send(data.data(), data.size(), mpi_Int, rank, tag_boundary_connection, MPI_COMM_WORLD);
+            #endif
           }
         }
       }
