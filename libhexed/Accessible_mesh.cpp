@@ -1912,6 +1912,7 @@ void Accessible_mesh::connect_new() {
   const int tag_n = 1;
   const int tag_face = 2;
   const int tag_deformation = 3;
+  const int tag_boundary_connection = 4;
   #endif
   auto connect_indices = [this](std::vector<Int>& data) {
     std::vector<Mortal_ptr<Face>> faces;
@@ -2010,8 +2011,14 @@ void Accessible_mesh::connect_new() {
             }
           }
         } else {
-          if (t.elem) if (t.elem->active_shape().boundary_face() != i_face) {
-            _connect_boundary(*t.elem, i_face/2, i_face%2, i_face);
+          int rank = t.element_index/_n_per_proc;
+          if (rank == 0) {
+            if (t.elem->active_shape().boundary_face() != i_face) {
+              _connect_boundary(*t.elem, i_face/2, i_face%2, i_face);
+            }
+          } else {
+            std::vector<Int> data {t.element_index, i_face};
+            MPI_Send(data.data(), data.size(), mpi_Int, rank, tag_boundary_connection, MPI_COMM_WORLD);
           }
         }
       }
@@ -2039,6 +2046,12 @@ void Accessible_mesh::connect_new() {
         int def = elem.deformed();
         MPI_Send(&def, 1, MPI_INT, 0, tag_deformation, MPI_COMM_WORLD);
         if (!data[2]) _remote_faces[0].emplace_back(0, elem.face(data[1]));
+      } else if (status.MPI_TAG == tag_boundary_connection) {
+        MPI_Recv(data.data(), 2, mpi_Int, 0, tag_boundary_connection, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        auto& elem = _find_element(data[0]);
+        if (elem.active_shape().boundary_face() != data[1]) {
+          _connect_boundary(elem, data[1]/2, data[1]%2, data[1]);
+        }
       } else {
         MPI_Recv(data.data(), data.size(), mpi_Int, 0, tag_connection, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         connect_indices(data);
