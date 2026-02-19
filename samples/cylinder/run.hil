@@ -4,6 +4,7 @@ domain_center0 = -2*reference_length
 domain_center1 = 2*reference_length
 domain_size = 4*reference_length
 extremal_bc10 = {nonpenetration}
+extremal_bc01 = {pressure_outflow}
 shell {python3 make_geom.py}
 geom0 = {auto.csv}
 
