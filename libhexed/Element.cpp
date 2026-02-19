@@ -22,10 +22,8 @@ Element::Element(Storage_params params_arg, Tree& t, bool is_def)
 , residual{0.}
 , flux_uncert{0.}
 , has_shock{false}
-, spread_shock{false}
 {
   tree.pair(t.elem);
-  tree->set_status(1);
   for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
     for (int sign = 0; sign < 2; ++sign) {
       _faces.emplace_back(params, i_dim, sign, is_def, data.data() + _data_size + (2*i_dim + sign)*face_size);

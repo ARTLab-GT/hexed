@@ -1,8 +1,8 @@
 n_dim = 2
 reference_length = 0.02
-domain_center0 = -reference_length
-domain_center1 = reference_length
-domain_size = 2*reference_length
+domain_center0 = -2*reference_length
+domain_center1 = 2*reference_length
+domain_size = 4*reference_length
 extremal_bc10 = {nonpenetration}
 shell {python3 make_geom.py}
 geom0 = {auto.csv}
@@ -16,6 +16,8 @@ conductivity_model = air_const_prandtl_conductivity
 monitor_vars = {heating_rate = heating_rate;}
 capture_shocks = true
 
+{working_dir = {hexed_out_discontinuous_tss}}
+vis_field_vars = vis_field_vars + {has_shock = has_shock; tree_status = tree_status;}
 print_freq = 10
 vis_freq = write_freq = 1000
 

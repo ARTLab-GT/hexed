@@ -1146,6 +1146,7 @@ void Accessible_mesh::_fit_surface() {
   for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
     elem_view[i_elem].active_shape().is_new = false;
     elem_view[i_elem].remember_pos();
+    elem_view[i_elem].tree->set_status(1);
   }
   {
     auto new_all_verts = _blocks.verts();

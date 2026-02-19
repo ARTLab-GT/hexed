@@ -733,8 +733,8 @@ void Solver::update_art_visc_smoothness() {
   stopwatch["set art visc"]["advection"].stopwatch.pause();
   stopwatch["set art visc"]["advection"].work_units_completed += elements.size();
   // compute projection onto Legendre polynomial
-  Eigen::VectorXd weights = basis.node_weights();
-  Eigen::VectorXd orth = basis.orthogonal(av_rs - 1);
+  Mat<> weights = basis.node_weights();
+  Mat<> orth = basis.orthogonal(av_rs - 1);
   #if !HEXED_USE_MPI
   #pragma omp parallel for
   #endif
@@ -759,45 +759,12 @@ void Solver::update_art_visc_smoothness() {
         forcing[i_qpoint] += std::isfinite(f) ? std::max(0., std::min(f, 1e10*l*l)) : 0.;
       }
     }
-    double has_shock = false;
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
       double l = wall_shock_width + wall_dist[i_qpoint]*shock_width_growth;
-      has_shock = has_shock || forcing[i_qpoint] > 1e-8;
       double speed_sq = 2*state[(nd + 1)*nq + i_qpoint]/state[nd*nq + i_qpoint];
       forcing[i_qpoint] = l*std::sqrt(forcing[i_qpoint]*std::abs(speed_sq));
     }
-    elements[i_elem].has_shock = has_shock;
-    elements[i_elem].spread_shock = false;
   } // Cauchy-Kovalevskaya-style derivative estimate complete!
-
-  for (int spread_iter = 0; spread_iter < 0; ++spread_iter) {
-    for (bool is_def : {0, 1}) {
-      #if !HEXED_USE_MPI
-      #pragma omp parallel for
-      #endif
-      for (Neighbor_connection& con : acc_mesh->neighbor_connections(is_def)) {
-        bool shock = false;
-        bool has_elems = true;
-        for (int i_side = 0; i_side < 2; ++i_side) {
-          Element* elem = con.face(i_side).find_element();
-          has_elems = has_elems && elem;
-          if (elem) shock = shock || elem->has_shock;
-        }
-        if (!shock || !has_elems) continue;
-        for (int i_side = 0; i_side < 2; ++i_side) {
-          #pragma omp atomic write
-          con.face(i_side).find_element()->spread_shock = true;
-        }
-      }
-    }
-    #if !HEXED_USE_MPI
-    #pragma omp parallel for
-    #endif
-    for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
-      auto& elem = elements[i_elem];
-      elem.has_shock = elem.has_shock || elem.spread_shock;
-    }
-  }
 
   // begin root-smear-square operation
   double diff_ratio = _namespace->get<double>("av_diff_ratio");
@@ -813,6 +780,7 @@ void Solver::update_art_visc_smoothness() {
                   /_namespace->get<double>("freestream" + std::to_string(nd)));
   double resid = 0;
   Mat<> qpoint_weights = math::pow_outer(basis.node_weights(), nd);
+  double thresh = _namespace->get<double>("shock_refinement_threshold");
   #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(+:resid)
   #endif
@@ -822,18 +790,23 @@ void Solver::update_art_visc_smoothness() {
     double* forcing = elements[i_elem].art_visc_forcing();
     double* wall_dist = elements[i_elem].laplacian_av_coef();
     double volume = math::pow(elements[i_elem].nominal_size(), nd);
+    double avg_av = 0;
+    double max_scale = 0;
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
       double l = wall_shock_width + wall_dist[i_qpoint]*shock_width_growth;
       double f = mult*forcing[nq + i_qpoint];
       double new_av = l*us_max*f/(l*us_max + f);
       resid += math::pow(av[i_qpoint] - new_av, 2)*qpoint_weights(i_qpoint)*volume;
       av[i_qpoint] = new_av;
+      avg_av += av[i_qpoint]*qpoint_weights(i_qpoint);
       // put the flow state back how we found it
       double scale = sqrt(2*state[nd*nq + i_qpoint]*state[(nd + 1)*nq + i_qpoint]);
+      max_scale = std::max(max_scale, l*scale);
       for (int i_dim = 0; i_dim < nd; ++i_dim) {
         state[i_dim*nq + i_qpoint] *= scale;
       }
     }
+    elements[i_elem].has_shock = avg_av > thresh*max_scale;
   }
   _namespace->assign("art_visc_residual", std::sqrt(resid));
   // update the face state

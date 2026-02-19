@@ -558,6 +558,9 @@ final_unrefine_if = {false}
 
 {"The minimum ratio of the element size to the shock capturing width in \ref shock_refine_if "shock refinement"."}
 shock_refinement_floor = 1.5
+{"For the purpose of shock refinement, elements will be considered to have shocks if their artificial viscosity forcing
+exceeds `shock_refinement_threshold` times the local shock capturing width times the local flow speed."}
+shock_refinement_threshold = 3e-2
 
 {"
 Mesh refinement criterion for shock refinement.
