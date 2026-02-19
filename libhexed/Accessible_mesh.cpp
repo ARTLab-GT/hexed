@@ -1862,7 +1862,13 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
     #pragma omp parallel for
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
-      if (elem.tree) if (intersects_surface(elem.tree.get())) elem.tree->set_status(0);
+      if (elem.tree) {
+        if (intersects_surface(elem.tree.get())) {
+          elem.tree->set_status(0);
+        } else {
+          elem.tree->set_status(Tree::unprocessed);
+        }
+      }
     }
       // pefrorm flood fill
     Tree* start = tree->find_leaf(flood_fill_start);
@@ -2067,7 +2073,7 @@ void Accessible_mesh::connect_new() {
 void Accessible_mesh::refine_set_status(Tree* t) {
   t->refine();
   for (Tree* child : t->children()) {
-    child->set_status(intersects_surface(child) - 1);
+    child->set_status(intersects_surface(child) ? 0 : Tree::unprocessed);
   }
 }
 
