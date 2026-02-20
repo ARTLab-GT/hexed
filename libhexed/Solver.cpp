@@ -1617,31 +1617,6 @@ void Solver::reset_counters() {
   _namespace->assign("fix_iters", 0);
 }
 
-std::vector<double> Solver::integral_field(const Qpoint_func& integrand) {
-  Stopwatch_tree::Starter sw_starter(stopwatch["integrals"]["field"]);
-  // compute `n_dim`-dimensional quadrature weights from 1D weights
-  Eigen::VectorXd weights = math::pow_outer(basis.node_weights(), params.n_dim);
-  // now compute the integral with the above quadrature weights
-  Mat<dyn, dyn> integral = Mat<dyn, dyn>::Zero(integrand.n_var(params.n_dim), 1);
-  auto& elements = acc_mesh->elements();
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for reduction(+:integral)
-  #endif
-  for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
-    Element& element {elements[i_elem]};
-    double volume = element.nominal_volume();
-    for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) {
-      auto qpoint_integrand {integrand(element, basis, i_qpoint, _namespace->get<double>("flow_time"))};
-      for (unsigned i_var = 0; i_var < qpoint_integrand.size(); ++i_var) {
-        integral(i_var) += weights[i_qpoint]*volume*qpoint_integrand[i_var]*element.jacobian_determinant(i_qpoint);
-      }
-    }
-  }
-  stopwatch["integrals"]["field"].work_units_completed += 1;
-  stopwatch["integrals"].work_units_completed += 1;
-  return {integral.data(), integral.data() + integral.size()};
-}
-
 //! \cond
 template <typename T>
 class Vis_evaluator {
@@ -1849,8 +1824,16 @@ void Solver::integrate_surface(std::string expr, int bc_sn) {
       }
     }
   }
-  for (int i_var = 0; i_var < (int)var_names.size(); ++i_var) {
-    _namespace->assign("integral_surface_" + var_names[i_var], integral(i_var));
+  Mat<> reduced(var_names.size());
+  #if HEXED_USE_MPI
+  MPI_Reduce(integral.data(), reduced.data(), var_names.size(), MPI_DOUBLE, MPI_SUM, 0, MPI_COMM_WORLD);
+  #else
+  reduced = integral;
+  #endif
+  if (world_rank() == 0) {
+    for (int i_var = 0; i_var < (int)var_names.size(); ++i_var) {
+      _namespace->assign("integral_surface_" + var_names[i_var], reduced(i_var));
+    }
   }
   ++stopwatch["integrals"]["surface"].work_units_completed;
   ++stopwatch["integrals"].work_units_completed;

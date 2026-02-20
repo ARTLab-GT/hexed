@@ -694,7 +694,8 @@ void hexed::Case::_create_heisenbergs() {
    * The integrals of the variables are assigned to float variables named
    * `integral_field_VAR` where `VAR` is the name of the variable.
   "*/
-  _create_heisenberg<std::string>("integrate_field", false, [this]() {
+  _create_heisenberg<std::string>("integrate_field", true, [this]() {
+    _input.synch_variables();
     _solver().integrate_field(_vars("integrand_field"));
     return "";
   });
@@ -705,7 +706,8 @@ void hexed::Case::_create_heisenbergs() {
    * The integrals of the variables are assigned to float variables
    * named `integral_surface_var` where `var` is the name of the variable.
   "*/
-  _create_heisenberg<std::string>("integrate_surface", false, [this]() {
+  _create_heisenberg<std::string>("integrate_surface", true, [this]() {
+    _input.synch_variables();
     _solver().integrate_surface(_vars("integrand_surface"), 2*_vari("n_dim"));
     return "";
   });

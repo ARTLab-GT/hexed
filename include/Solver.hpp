@@ -252,7 +252,6 @@ class Solver {
   //! \brief obtain performance data
   const Stopwatch_tree& stopwatch_tree();
   //! \brief compute an integral over the entire flow field at the current time
-  std::vector<double> integral_field(const Qpoint_func& integrand);
   void integrate_field(std::string expression);
   //! \brief compute an integral over all surfaces where a particular boundary condition has been enforced
   void integrate_surface(std::string expression, int bc_sn);
