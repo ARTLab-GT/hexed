@@ -1791,8 +1791,16 @@ void Solver::integrate_field(std::string expr) {
       integral(i_var) += volume*weights.dot(qpoints(nd + i_var).vector());
     }
   }
-  for (int i_var = 0; i_var < (int)var_names.size(); ++i_var) {
-    _namespace->assign("integral_field_" + var_names[i_var], integral(i_var));
+  Mat<> reduced(var_names.size());
+  #if HEXED_USE_MPI
+  MPI_Reduce(integral.data(), reduced.data(), var_names.size(), MPI_DOUBLE, MPI_SUM, 0, MPI_COMM_WORLD);
+  #else
+  reduced = integral;
+  #endif
+  if (world_rank() == 0) {
+    for (int i_var = 0; i_var < (int)var_names.size(); ++i_var) {
+      _namespace->assign("integral_field_" + var_names[i_var], reduced(i_var));
+    }
   }
   ++stopwatch["integrals"]["field"].work_units_completed;
   ++stopwatch["integrals"].work_units_completed;
