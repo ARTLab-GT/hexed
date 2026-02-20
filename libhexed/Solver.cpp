@@ -183,10 +183,12 @@ bool Solver::use_ldg() {
 
 double Solver::max_dt(double msc, double msd) {
   Kernel_options opts {
-    stopwatch["cartesian"],
-    stopwatch["deformed"],
-    stopwatch["prolong/restrict"],
-    0, 0, bool(_namespace->get<int>("use_filter")),
+    .sw_car = stopwatch["cartesian"],
+    .sw_def = stopwatch["deformed"],
+    .sw_pr = stopwatch["prolong/restrict"],
+    .sw_transfer = stopwatch["transfer"],
+    .dt = 0,
+    .i_stage = 0,
   };
   bool local_time = _time_scheme != explicit_unsteady;
   double stke_amb = _namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
@@ -239,7 +241,6 @@ Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
 , _time_scheme{time_scheme}
 , _iter{0}
 {
-  _namespace->assign_default("max_time_step", huge); // maximum allowed time step
   _namespace->assign_default("fix_nonphys_max_safety", .2); // staility ratio for fixing nonphysical state
   _namespace->assign_default("av_diff_ratio", .3); // ratio of diffusion time to advection width
   // final scaling parameter applied to artificial viscosity coefficient
@@ -267,6 +268,7 @@ Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
   // setup categories for performance reporting
   std::string unit = "(element*(time integration stage))";
   stopwatch.emplace("prolong/restrict", unit);
+  stopwatch.emplace("transfer", "face transfer");
   stopwatch.emplace("fix nonphysical", "(element*(fix nonphysical iter))");
   stopwatch["fix nonphysical"].emplace("check nonphysical", "(element*update)");
   stopwatch.emplace("set art visc", stopwatch.work_unit_name);
@@ -507,6 +509,7 @@ void Solver::update_wall_dist(Int n_iter) {
     .sw_car = stopwatch["compute wall distance"]["cartesian"],
     .sw_def = stopwatch["compute wall distance"]["deformed"],
     .sw_pr = stopwatch["compute wall distance"]["prolong/restrict"],
+    .sw_transfer = stopwatch["transfer"],
     .dt = 1.,
     .i_stage = 0,
   };
@@ -622,13 +625,12 @@ void Solver::diffuse_art_visc(double diff_time) {
   double n_cheby = _namespace->get<double>("n_cheby_av");
   double cheby_safety = _namespace->get<double>("cheby_safety");
   Kernel_options opts {
-    stopwatch["set art visc"]["diffusion"]["cartesian"],
-    stopwatch["set art visc"]["diffusion"]["deformed"],
-    stopwatch["prolong/restrict"],
-    0.,
-    0,
-    false,
-    false,
+    .sw_car = stopwatch["set art visc"]["diffusion"]["cartesian"],
+    .sw_def = stopwatch["set art visc"]["diffusion"]["deformed"],
+    .sw_pr = stopwatch["prolong/restrict"],
+    .sw_transfer = stopwatch["transfer"],
+    .dt = 0.,
+    .i_stage = 0,
   };
   double wall_shock_width = _namespace->get<double>("wall_shock_width");
   double shock_width_growth = _namespace->get<double>("shock_width_growth");
@@ -690,13 +692,12 @@ bool Solver::update_art_visc_smoothness() {
   compute_prolong(_kernel_mesh());
   double adv_safety = _namespace->get<double>("av_advect_max_safety");
   Kernel_options opts {
-    sw_adv["cartesian"],
-    sw_adv["deformed"],
-    stopwatch["prolong/restrict"],
-    1.,
-    0,
-    false,
-    false,
+    .sw_car = sw_adv["cartesian"],
+    .sw_def = sw_adv["deformed"],
+    .sw_pr = stopwatch["prolong/restrict"],
+    .sw_transfer = stopwatch["transfer"],
+    .dt = 1.,
+    .i_stage = 0,
   };
 
   // begin estimation of high-order derivative in the style of the Cauchy-Kovalevskaya theorem
@@ -994,6 +995,7 @@ void Solver::_update_recursive(int preti_level, double safety) {
         .sw_car = stopwatch["cartesian"],
         .sw_def = stopwatch["deformed"],
         .sw_pr = stopwatch["prolong/restrict"],
+        .sw_transfer = stopwatch["transfer"],
         .dt = dt,
         .i_stage = i,
         .compute_residual = false,
@@ -1089,6 +1091,7 @@ void Solver::update() {
                   .sw_car = stopwatch["cartesian"],
                   .sw_def = stopwatch["deformed"],
                   .sw_pr = stopwatch["prolong/restrict"],
+                  .sw_transfer = stopwatch["transfer"],
                   .dt = dt/sub_iters,
                   .i_stage = i,
                   .compute_residual = false,
@@ -1166,11 +1169,12 @@ void Solver::smooth_init_cond(Int n_iter) {
   printers::info("Smoothing initial state...");
   auto km = _kernel_mesh();
   Kernel_options opts {
-    stopwatch["fix nonphysical"]["cartesian"],
-    stopwatch["fix nonphysical"]["deformed"],
-    stopwatch["prolong/restrict"],
-    1.,
-    0,
+    .sw_car = stopwatch["fix nonphysical"]["cartesian"],
+    .sw_def = stopwatch["fix nonphysical"]["deformed"],
+    .sw_pr = stopwatch["prolong/restrict"],
+    .sw_transfer = stopwatch["transfer"],
+    .dt = 1.,
+    .i_stage = 0,
   };
   max_dt_fix_nonphysical(km, opts, 1., _namespace->get<double>("fix_nonphys_max_safety"), true);
   for (Int iter = 0; iter < n_iter; ++iter) {
@@ -1187,6 +1191,7 @@ void Solver::compute_residual(bool unsteady_implicit) {
     .sw_car = stopwatch["cartesian"],
     .sw_def = stopwatch["deformed"],
     .sw_pr = stopwatch["prolong/restrict"],
+    .sw_transfer = stopwatch["transfer"],
     .dt = 1.,
     .i_stage = 0,
     .compute_residual = true,
@@ -1367,6 +1372,7 @@ void Solver::compute_spectral_uncertainty() {
       .sw_car = stopwatch["cartesian"],
       .sw_def = stopwatch["deformed"],
       .sw_pr = stopwatch["prolong/restrict"],
+      .sw_transfer = stopwatch["transfer"],
       .dt = 1.,
       .i_stage = 0,
       .compute_residual = true,
@@ -1584,13 +1590,12 @@ bool Solver::fix_nonphysical(double stability_ratio, int sub_iter) {
     for (int inner = 0; inner < 100; ++inner, ++iter) {
       double dt = stability_ratio;
       Kernel_options opts {
-        stopwatch["fix nonphysical"]["cartesian"],
-        stopwatch["fix nonphysical"]["deformed"],
-        stopwatch["prolong/restrict"],
-        0.,
-        0,
-        false,
-        false,
+        .sw_car = stopwatch["fix nonphysical"]["cartesian"],
+        .sw_def = stopwatch["fix nonphysical"]["deformed"],
+        .sw_pr = stopwatch["prolong/restrict"],
+        .sw_transfer = stopwatch["transfer"],
+        .dt = 0.,
+        .i_stage = 0,
       };
       max_dt_fix_nonphysical(_kernel_mesh(), opts, dt, dt, true);
       auto bc_cons {acc_mesh->boundary_connections()};
