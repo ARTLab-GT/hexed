@@ -18,11 +18,11 @@ int main(int argc, char* argv[]) {
   omp_set_num_threads(omp_get_max_threads() - 2);
   #endif
   if (hexed::world_rank() == 0) {
-    if (argc == 1) hexed::Case c;
+    if (argc == 1) hexed::Case c("interactive.hil");
     else if (argc == 2) hexed::Case c(argv[1]);
     else HEXED_THROW("`hexecute` accepts exactly 0 or 1 arguments", hexed::assert::User_error);
   } else {
-    hexed::Supporting_process sp;
+    hexed::Case c;
   }
   #if HEXED_USE_MPI
   MPI_Finalize();

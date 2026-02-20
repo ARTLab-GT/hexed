@@ -24,7 +24,21 @@ class Case {
   std::string _assignment(std::string var_name);
   std::function<bool(Element&, int)> _ref_crit(std::string name);
   void _update_monitors();
-  void _send_orders(Mpi_orders);
+  void _send_orders(std::string);
+  void _standby();
+  void _create_heisenbergs();
+  template <typename T>
+  void _create_heisenberg(std::string name, bool parallel, std::function<T()> action) {
+    _input.inter.variables->create(name, new Namespace::Heisenberg<T>([this, name, parallel, action]() {
+      if (parallel) {
+        if (world_rank() == 0) _send_orders(name);
+      } else {
+        HEXED_ASSERT(world_rank() == 0, "Serial Heisenberg variable evaluated on a non-root process.")
+      }
+      return action();
+    }));
+  }
+  void _handle_exception(const assert::Exception&);
 
   Input _input;
   std::unique_ptr<std::ofstream> _output_file; // anything printed to cout will also be printed here
@@ -34,7 +48,8 @@ class Case {
   std::vector<Convergence_monitor> _monitors;
   Convergence_monitor _log_residual_hist;
   public:
-  Case(std::string input_script = "interactive.hil");
+  Case(std::string input_script); //! \brief Constructor for the root process.
+  Case(); //! \brief Constructor for non-root processes.
   Case(const Case&) = delete;
   ~Case();
 };

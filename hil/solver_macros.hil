@@ -34,6 +34,7 @@ start = {
     case1 = {$set_shock; $set_ramping}
     $$({case} + capture_shocks)
     compute_freestream
+    synch_variables
     create_solver
     init_residual_momentum = 0.
     init_residual_density = 0.
@@ -199,6 +200,8 @@ simulate = {
     $start
     mesh
     init_state
+    synch_variables
+    balance_load
     $solve
 }
 
@@ -214,6 +217,7 @@ read_restart = {
     println {reading restart data...}
     $read(input_data + {.status.hil})
     $setup_io
+    synch_variables
     create_solver
     read_mesh
     hexed_mesh_init = true
