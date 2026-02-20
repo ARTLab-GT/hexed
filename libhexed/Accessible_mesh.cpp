@@ -18,12 +18,6 @@
 
 namespace hexed {
 
-// makes an assertion and if it fails, visualizes the mesh before throwing
-#define VIS_ASSERT(expression, message, ...) \
-    HEXED_ASSERT(expression, \
-                 _vis_return(message + std::string(" Writing diagnostic visualization to `meshing_diagnostic.*`")) \
-                 __VA_OPT__(,) __VA_ARGS__) \
-
 bool exists(Tree* tree) {
   if (tree) if (tree->elem) {
     int record;
@@ -32,14 +26,6 @@ bool exists(Tree* tree) {
     if (record != 2) return true;
   }
   return false;
-}
-
-std::string Accessible_mesh::_vis_return(std::string str) {
-  auto blocks = _blocks.boundary_sides();
-  #pragma omp parallel for
-  for (auto& b : blocks) b.reset();
-  visualize("default", "meshing_diagnostic");
-  return str;
 }
 
 namespace dijkstra {
@@ -3471,8 +3457,8 @@ void Accessible_mesh::balance_load() {
       if (elem.deformed()) {
         Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
         MPI_Recv(shape_data.data(), shape_data.size(), MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-        Mat<3> nom_pos = shape_data(vert_size, vert_size + params.n_dim).vector();
-        Mat<3> nom_shape = shape_data(vert_size + params.n_dim, vert_size + 2*params.n_dim).vector();
+        Mat<3> nom_pos = resize(shape_data(vert_size, vert_size + params.n_dim).vector(), 3);
+        Mat<3> nom_shape = resize(shape_data(vert_size + params.n_dim, vert_size + 2*params.n_dim).vector(), 3);
         auto shape = std::make_shared<next::Element_shape>(_blocks.create_element(nom_pos, nom_shape, bf));
         Array<double> vertex_data = shape_data(0, vert_size).reshaped({whatever, 3});
         for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
@@ -3481,7 +3467,7 @@ void Accessible_mesh::balance_load() {
         if (bf != next::Mesh_blocks::no_face) {
           Array<double> points({3, math::pow(shape->row_size(), params.n_dim - 1)});
           MPI_Recv(points.data(), points.size(), MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-          shape->boundary_block()->set_points(points);
+          shape->boundary_block()->set_points(points());
         }
         std::array<std::vector<double>, 2> glued_corners;
         for (int sign : {0, 1}) {

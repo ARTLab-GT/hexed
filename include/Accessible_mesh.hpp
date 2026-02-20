@@ -63,8 +63,6 @@ class Accessible_mesh : public Mesh {
     }
   };
 
-  // visualizes the mesh and returns the same string (used to manipulate `HEXED_ASSERT`)
-  std::string _vis_return(std::string);
   Element& _add_element(Tree&, bool is_deformed, int surface_face = next::Mesh_blocks::no_face);
   Element& _find_element(Int index);
   bool intersects_surface(Tree*);

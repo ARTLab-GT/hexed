@@ -630,7 +630,8 @@ void hexed::Case::_create_heisenbergs() {
     HEXED_ASSERT(_vari("hexed_mesh_init"), "attempt to update flow when mesh has not been created", assert::User_error)
     _input.inter.variables->assign("total_smear_iters", 0);
     _input.update();
-    if (_input.inter.variables->get<int>("steady") || !_input.inter.variables->get<int>("implicit")) _update_monitors();
+    bool needs_monitors = _input.inter.variables->get<int>("steady") || !_input.inter.variables->get<int>("implicit");
+    if (world_rank() == 0 && needs_monitors) _update_monitors();
     return "";
   });
 
