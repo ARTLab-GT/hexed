@@ -89,6 +89,10 @@ av_advect_iters = 1
 av_diff_iters = 1
 {"Number of times to update the real flow equations for each nominal solver iteration."}
 flow_iters = 1
+{"Like \ref max_safety, but for artificial viscosity advection equation."}
+av_advect_max_safety = .7
+{"Like \ref max_safety, but for artificial viscosity diffusion equation."}
+av_diff_max_safety = .5
 
 {"
 Maximum allowable time step.
@@ -375,6 +379,12 @@ If problems are found, it will run as many Laplacian smearing iterations as nece
 Results in a major robustness improvement and comes at a modest performance cost.
 "}
 fix_nonphysical = true
+
+{"
+If the artificial viscosity equations explode, the solver will reinitialize the artificial viscosity variables,
+then run this many multiples of `av_advect_iters` and `av_diff_iters` to attempt to recover.
+"}
+fix_art_visc_iters = 1000
 
 {"
 Directory in which to write output files.
@@ -883,10 +893,10 @@ $loop
 
 {"Number of sub-iterations to run in each nominal iteration
 to get an efficient balance between time spent on the flow and artificial viscosity equations."}
-shock_sub_iters = 12
+shock_sub_iters = 10
 {"Number of Chebyshev-acceleration stages to use for the artificial viscosity diffusion equation.
 For computational efficiency, this should usually be comparable to \ref shock_sub_iters ."}
-n_cheby_av = 12
+n_cheby_av = 10
 {"If \ref true, shock-capturing with smoothness-based artificial viscosity will be enabled.
 This is a novel artificial viscosity scheme specific to Hexed.
 See \cite smith-pierce_solver2024 for details."}

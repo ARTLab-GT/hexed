@@ -246,8 +246,6 @@ Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
   _namespace->assign_default("av_visc_mult", 1e2);
   // maximum artificial viscosity coefficient before scaling (i.e. nondimensional)
   _namespace->assign_default("av_unscaled_max", 5.);
-  _namespace->assign_default("av_advect_max_safety", .7); // stability ratio for advection
-  _namespace->assign_default("av_diff_max_safety", .7); // stability ratio for diffusion
   _namespace->assign_default("vis_art_visc_vars", 0);
   _namespace->assign_default("n_cheby_bl", 1);
   _namespace->assign_default("n_cheby_flow", 1);
@@ -452,7 +450,7 @@ void Solver::calc_jacobian() {
     con.position() = elem.face_position(basis)(con.inside().i_dim())(con.inside().sign());
     if (con.inside().is_deformed()) con.ghost().normal() = con.inside().normal();
   }
-  share_vertex_data(&Element::vertex_time_step_scale, false);
+  //share_vertex_data(&Element::vertex_time_step_scale, false);
   // check that all the normals agree on both faces of every connection
   for (Neighbor_connection& con : acc_mesh->neighbor_connections(1)) {
     auto dir = con.get_direction();
@@ -557,16 +555,12 @@ void Solver::initialize(std::string(expr)) {
     for (int i_var = 0; i_var < params.n_var; ++i_var) {
       sub.variables->assign_array(state(i_var), state_vars[i_var]);
     }
-    for (int i_adv = 0; i_adv < params.n_offset*params.n_advection(params.row_size); ++i_adv) {
-      for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
-        elem.advection_state()[i_adv*nq + i_qpoint] = 1.;
-      }
-    }
     Array<double>({params.n_var, nq}, elem.residual_cache()) = 0;
     if (_time_scheme != explicit_unsteady) {
       Array<double>({params.n_var, nq}, elem.stage(2 + elem.deformed())) = state;
     }
   }
+  init_art_visc();
   if (is_implicit(_time_scheme)) _init_stage_storage(0);
   auto& elems = acc_mesh->elements();
   #if !HEXED_USE_MPI
@@ -578,6 +572,26 @@ void Solver::initialize(std::string(expr)) {
     }
   }
   _init_face_state();
+}
+
+void Solver::init_art_visc() {
+  int nq = params.n_qpoint();
+  auto& elements = acc_mesh->elements();
+  #if !HEXED_USE_MPI
+  #pragma omp parallel for
+  #endif
+  for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
+    auto& elem = elements[i_elem];
+    for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
+      for (int i_adv = 0; i_adv < params.n_offset*params.n_advection(params.row_size); ++i_adv) {
+        elem.advection_state()[i_adv*nq + i_qpoint] = 1.;
+      }
+      for (int i_forcing = 0; i_forcing < params.n_forcing; ++i_forcing) {
+        elem.art_visc_forcing()[i_forcing*nq + i_qpoint] = 0.;
+      }
+      elem.bulk_av_coef()[i_qpoint] = 0.;
+    }
+  }
 }
 
 bool Solver::using_art_visc() {
@@ -644,7 +658,7 @@ void Solver::diffuse_art_visc(double diff_time) {
   }
 }
 
-void Solver::update_art_visc_smoothness() {
+bool Solver::update_art_visc_smoothness() {
   stopwatch.stopwatch.start();
   stopwatch["set art visc"].stopwatch.start();
   use_art_visc = true;
@@ -748,15 +762,9 @@ void Solver::update_art_visc_smoothness() {
       for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
         double proj = 0;
         for (int i_proj = 0; i_proj < rs; ++i_proj) {
-          double& a = adv[(i_proj + i_offset*rs)*nq + i_qpoint];
-          // try to recover from any blow-ups in the advection equation
-          if (!std::isfinite(a)) a = 0;
-          a = std::max(-100., std::min(100., a));
-          proj += a*weights(i_proj)*orth(i_proj);
+          proj += adv[(i_proj + i_offset*rs)*nq + i_qpoint]*weights(i_proj)*orth(i_proj);
         }
-        double f = proj*proj;
-        double l = wall_shock_width + wall_dist[i_qpoint]*shock_width_growth;
-        forcing[i_qpoint] += std::isfinite(f) ? std::max(0., std::min(f, 1e10*l*l)) : 0.;
+        forcing[i_qpoint] += proj*proj;
       }
     }
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
@@ -781,8 +789,9 @@ void Solver::update_art_visc_smoothness() {
   double resid = 0;
   Mat<> qpoint_weights = math::pow_outer(basis.node_weights(), nd);
   double thresh = _namespace->get<double>("shock_refinement_threshold");
+  bool is_ok = true;
   #if !HEXED_USE_MPI
-  #pragma omp parallel for reduction(+:resid)
+  #pragma omp parallel for reduction(+:resid) reduction(&:is_ok)
   #endif
   for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
     double* state = elements[i_elem].state();
@@ -795,9 +804,10 @@ void Solver::update_art_visc_smoothness() {
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
       double l = wall_shock_width + wall_dist[i_qpoint]*shock_width_growth;
       double f = mult*forcing[nq + i_qpoint];
-      double new_av = l*us_max*f/(l*us_max + f);
+      double new_av = std::abs(l*us_max*f/(l*us_max + f));
       resid += math::pow(av[i_qpoint] - new_av, 2)*qpoint_weights(i_qpoint)*volume;
-      av[i_qpoint] = new_av;
+      av[i_qpoint] = new_av < 1e3*us_max ? new_av : l*us_max;
+      is_ok = is_ok && std::isfinite(new_av);
       avg_av += av[i_qpoint]*qpoint_weights(i_qpoint);
       // put the flow state back how we found it
       double scale = sqrt(2*state[nd*nq + i_qpoint]*state[(nd + 1)*nq + i_qpoint]);
@@ -815,6 +825,7 @@ void Solver::update_art_visc_smoothness() {
   stopwatch["set art visc"].stopwatch.pause();
   stopwatch["set art visc"].work_units_completed += elements.size();
   stopwatch.stopwatch.pause();
+  return is_ok;
 }
 
 void Solver::_init_stage_storage(int stage) {

@@ -298,7 +298,20 @@ void Input::update() {
     if (inter.variables->get<int>("elementwise_art_visc")) {
       HEXED_THROW("Elementwise artificial viscosity is no longer supported.", assert::Not_implemented_error)
     } else if (avw) {
-      _solver->update_art_visc_smoothness();
+      bool art_visc_ok = _solver->update_art_visc_smoothness();
+      if (!art_visc_ok) {
+        printers::warn("Warning:", true);
+        printers::warn(" artificial viscosity equations exploded. Recomputing artificial viscisity...");
+        _solver->init_art_visc();
+        for (int i = 0; i < inter.variables->get<int>("fix_art_visc_iters"); ++i) {
+          art_visc_ok = _solver->update_art_visc_smoothness();
+        }
+        printers::warn("done\n");
+        if (!art_visc_ok) {
+          printers::warn("Warning: ", true);
+          printers::warn(" artificial viscosity equations exploded again. Continuing the simulation anyway.\n");
+        }
+      }
     } else if (avc) {
       _solver->set_art_visc_constant(inter.variables->get<double>("art_visc_constant"));
     } else if (_solver->using_art_visc()) {

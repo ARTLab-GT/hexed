@@ -164,6 +164,8 @@ class Solver {
   //! \brief set the flow state from an HIL expression
   //! \details `espression` must set the variables `momentum0`, ..., `momentum[n_dim - 1]`, `density`, `energy`
   void initialize(std::string expression);
+  //! \brief Initializes the smoothness-based artificial viscosity variables.
+  void init_art_visc();
   bool using_art_visc(); //!< \brief returns `true` if artificial viscosity is currently turned on
   void set_art_visc_off(); //!< \brief turns off artificial viscosity
   //! \brief turns on artificial viscosity and initializes coefficient to a uniform value
@@ -219,7 +221,8 @@ class Solver {
   //! \brief check whether flowfield is physically admissible (e.g. density and energy are positive)
   Is_physical_result is_physical();
   //! \brief updates the aritificial viscosity coefficient based on smoothness of the flow variables
-  void update_art_visc_smoothness();
+  //! \returns `true` iff the computed artificial viscosity is finite everywhere.
+  bool update_art_visc_smoothness();
   /*! \brief (experimental) sets artificial viscosity based on elementwise smoothness
    * \details Based on the work of Persson et al. on artificial viscosity with elementwise smoothness indicators.
    * Implemented primarily for evaluating the difference
