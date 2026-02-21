@@ -8,6 +8,7 @@ TEST_CASE("Remote_face") {
     REQUIRE(rf.rank() == 3);
     REQUIRE(rf.element_index() == 60);
     REQUIRE(rf.face().i_face() == 2);
+    REQUIRE(rf.is_associated());
     REQUIRE(rf.total_index() == 242);
     REQUIRE(rf.face().remote_face_associated() == &rf);
     REQUIRE(rf.face().associated());
@@ -23,6 +24,7 @@ TEST_CASE("Remote_face") {
     REQUIRE(rf.rank() == 3);
     REQUIRE(rf.element_index() == 60);
     REQUIRE(rf.face().i_face() == 2);
+    REQUIRE(!rf.is_associated());
     REQUIRE(rf.total_index() == 242);
     REQUIRE(rf.face().remote_face_associated() == nullptr);
     REQUIRE(rf.face().remote_face_connected() == &rf);

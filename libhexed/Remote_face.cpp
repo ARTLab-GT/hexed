@@ -60,6 +60,7 @@ Face& Remote_face::face() {
   return _associated ?  *_associated : *_connected;
 }
 
+bool Remote_face::is_associated() const {return _is_assoc;}
 int Remote_face::mask() const {return _mask;}
 double Remote_face::nominal_area() const {return _area;}
 

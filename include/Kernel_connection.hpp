@@ -64,5 +64,13 @@ struct Kernel_face_refinement {
   int split_dim; //! \brief Whether the face is split along dimension 0 or (in 3D) dimension 1
 };
 
+//! \brief The minimal amoutn of data that the kernels need about a `Remote_face`
+struct Kernel_remote_face {
+  public:
+  double* data; //! \details layout [i_var][i_face_qpoint]
+  bool associated; //! \brief `true` iff `this` is associated with an element (as opposed to connected to something)
+  int rank; //! \brief The MPI rank of the process that has the corresponding `Remote_face`
+};
+
 }
 #endif

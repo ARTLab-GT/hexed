@@ -15,6 +15,7 @@ class Remote_face : public Mortal {
   Int element_index() const;
   Int total_index();
   Face& face();
+  bool is_associated() const;
   int mask() const;
   double nominal_area() const;
   #if HEXED_USE_MPI

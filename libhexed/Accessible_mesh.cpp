@@ -2960,7 +2960,6 @@ Accessible_mesh::Masked_mesh::Masked_mesh(Accessible_mesh& mesh, const Basis& ba
     .car_elems = _masked_car_elems.slice,
     .def_elems = _masked_def_elems.slice,
     .elems = _masked_elems.slice,
-    .transfer = [&mesh](bool direction, Int start, Int stop) { mesh.transfer_face_data(direction, start, stop); },
   }
 {
   #pragma omp parallel for
@@ -2991,6 +2990,13 @@ Accessible_mesh::Masked_mesh::Masked_mesh(Accessible_mesh& mesh, const Basis& ba
       if (ref.mask() >= mesh._mask_levels) kernel_mesh.face_refinements.back().push_back(ref.kernel_face_refinement());
     }
     if (kernel_mesh.face_refinements.back().empty()) kernel_mesh.face_refinements.pop_back();
+  }
+  for (int rank = 0; rank < world_size(); ++rank) {
+    for (auto& rf : mesh._remote_faces[rank]) {
+      if (rf.mask() >= mesh._mask_levels) {
+        kernel_mesh.remote_faces.emplace_back(rf.face().fqpoint_data().data(), rf.is_associated(), rank);
+      }
+    }
   }
   ++mesh._mask_levels;
 }

@@ -284,6 +284,31 @@ class Spatial {
     }
   };
 
+  template <int n_dim, int row_size>
+  class Transfer_face_data : public Kernel<Kernel_remote_face> {
+    static constexpr int _n_var = std::max(Pde_templ<n_dim, row_size>::n_extrap, Pde_templ<n_dim, row_size>::n_update);
+    bool _direction;
+    bool _offset;
+    int _n_var_storage;
+
+    public:
+    Transfer_face_data(bool direction, bool offset, int n_var_storage)
+    : _direction{direction}, _offset{offset}, _n_var_storage{n_var_storage}
+    {}
+
+    virtual void operator()(Sequence<Kernel_remote_face>& remote_faces) {
+      #if HEXED_USE_MPI
+      constexpr int nfq = math::pow(row_size, n_dim - 1);
+      for (Int i_face = 0; i_face < (Int)remote_faces.size(); ++i_face) {
+        auto f = remote_faces[i_face];
+        double* data = f.data + _offset*_n_var_storage*nfq;
+        if (_direction == f.associated) MPI_Send(data, _n_var*nfq, MPI_DOUBLE, f.rank, 0, MPI_COMM_WORLD);
+        else MPI_Recv(data, _n_var*nfq, MPI_DOUBLE, f.rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+      }
+      #endif
+    }
+  };
+
   /*! \brief Performs the update to the element state after the shared numerical flux has been computed.
    * \details In other words, performs the part of the algorithm that only uses local data
    * (or in other words does not directly depend on neighboring elements).
