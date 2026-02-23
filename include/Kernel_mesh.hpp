@@ -24,7 +24,7 @@ struct Kernel_mesh {
   std::vector<Hard_kernel_connection> car_connections;
   std::vector<Hard_kernel_connection> def_connections;
   std::vector<std::vector<Kernel_face_refinement>> face_refinements;
-  std::vector<Kernel_remote_face> remote_faces;
+  std::vector<std::array<std::vector<double*>, 2>> remote_faces;
 };
 
 }

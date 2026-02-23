@@ -2991,10 +2991,11 @@ Accessible_mesh::Masked_mesh::Masked_mesh(Accessible_mesh& mesh, const Basis& ba
     }
     if (kernel_mesh.face_refinements.back().empty()) kernel_mesh.face_refinements.pop_back();
   }
+  kernel_mesh.remote_faces.resize(world_size());
   for (int rank = 0; rank < world_size(); ++rank) {
     for (auto& rf : mesh._remote_faces[rank]) {
       if (rf.mask() >= mesh._mask_levels) {
-        kernel_mesh.remote_faces.emplace_back(rf.face().fqpoint_data().data(), rf.is_associated(), rank);
+        kernel_mesh.remote_faces[rank][rf.is_associated()].push_back(rf.face().fqpoint_data().data());
       }
     }
   }

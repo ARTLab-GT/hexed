@@ -8,7 +8,7 @@
   Vector_view<Hard_kernel_connection> car_cons(mesh.car_connections); \
   Vector_view<Hard_kernel_connection> def_cons(mesh.def_connections); \
   Vector_view<std::vector<Kernel_face_refinement>&, std::vector<Kernel_face_refinement>> face_refs(mesh.face_refinements); \
-  Vector_view<Kernel_remote_face> remote_faces(mesh.remote_faces); \
+  Vector_view<std::array<std::vector<double*>, 2>&, std::array<std::vector<double*>, 2>> remote_faces(mesh.remote_faces); \
   (*kernel_factory<Spatial<Pde_templ, false>::Neighbor>(mesh.n_dim, mesh.row_size, opts.i_stage, mesh.mask_level, mesh.n_var __VA_OPT__(,) __VA_ARGS__))(car_cons, opts.sw_car, "neighbor"); \
   (*kernel_factory<Spatial<Pde_templ,  true>::Neighbor>(mesh.n_dim, mesh.row_size, opts.i_stage, mesh.mask_level, mesh.n_var __VA_OPT__(,) __VA_ARGS__))(def_cons, opts.sw_def, "neighbor"); \
   (*kernel_factory<Spatial<Pde_templ, false>::Restrict_refined>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.mask_level, mesh.n_var))(face_refs, opts.sw_pr); \

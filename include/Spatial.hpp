@@ -285,7 +285,7 @@ class Spatial {
   };
 
   template <int n_dim, int row_size>
-  class Transfer_face_data : public Kernel<Kernel_remote_face> {
+  class Transfer_face_data : public Kernel<std::array<std::vector<double*>, 2>&> {
     static constexpr int _n_var = std::max(Pde_templ<n_dim, row_size>::n_extrap, Pde_templ<n_dim, row_size>::n_update);
     bool _direction;
     bool _offset;
@@ -296,14 +296,31 @@ class Spatial {
     : _direction{direction}, _offset{offset}, _n_var_storage{n_var_storage}
     {}
 
-    virtual void operator()(Sequence<Kernel_remote_face>& remote_faces) {
+    virtual void operator()(Sequence<std::array<std::vector<double*>, 2>&>& remote_faces) {
       #if HEXED_USE_MPI
       constexpr int nfq = math::pow(row_size, n_dim - 1);
-      for (Int i_face = 0; i_face < (Int)remote_faces.size(); ++i_face) {
-        auto f = remote_faces[i_face];
-        double* data = f.data + _offset*_n_var_storage*nfq;
-        if (_direction == f.associated) MPI_Send(data, _n_var*nfq, MPI_DOUBLE, f.rank, 0, MPI_COMM_WORLD);
-        else MPI_Recv(data, _n_var*nfq, MPI_DOUBLE, f.rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+      for (int rank = 0; rank < world_size(); ++rank) {
+        constexpr Int buf_sz = 1000;
+        constexpr Int buf_faces = buf_sz/(_n_var*nfq);
+        double buffer[buf_sz] {};
+        const Int n_send_faces = remote_faces[rank][_direction].size();
+        for (Int i_send = 0; i_send < (n_send_faces + buf_faces - 1)/buf_faces; ++i_send) {
+          const Int n_faces = std::min(buf_faces, n_send_faces - i_send*buf_faces);
+          for (Int i_face = 0; i_face < n_faces; ++i_face) {
+            double* data = remote_faces[rank][_direction][i_face + i_send*buf_faces] + _offset*_n_var_storage*nfq;
+            std::memcpy(buffer + i_face*_n_var*nfq, data, _n_var*nfq*sizeof(double));
+          }
+          MPI_Send(buffer, _n_var*nfq*n_faces, MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
+        }
+        const Int n_recv_faces = remote_faces[rank][!_direction].size();
+        for (Int i_recv = 0; i_recv < (n_recv_faces + buf_faces - 1)/buf_faces; ++i_recv) {
+          const Int n_faces = std::min(buf_faces, n_recv_faces - i_recv*buf_faces);
+          MPI_Recv(buffer, _n_var*nfq*n_faces, MPI_DOUBLE, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+          for (Int i_face = 0; i_face < n_faces; ++i_face) {
+            double* data = remote_faces[rank][!_direction][i_face + i_recv*buf_faces] + _offset*_n_var_storage*nfq;
+            std::memcpy(data, buffer + i_face*_n_var*nfq, _n_var*nfq*sizeof(double));
+          }
+        }
       }
       #endif
     }
