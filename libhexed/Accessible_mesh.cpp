@@ -1985,6 +1985,7 @@ void Accessible_mesh::connect_new() {
                       auto& elem = _find_element(index);
                       _remote_faces[host_rank].emplace_back(host_rank, elem.face(neighbs.direction.i_face(i_side)));
                     } else {
+                      //! \todo in 3D, for 2 on 2 faces, this could hang. Needs `MPI_Isend`
                       Int data [3] {index, neighbs.direction.i_face(i_side), host_rank};
                       MPI_Send(data, 3, mpi_Int, rank, tag_face, MPI_COMM_WORLD);
                     }
