@@ -1904,7 +1904,6 @@ void Accessible_mesh::connect_new() {
   const int tag_connection = 0;
   const int tag_n = 1;
   const int tag_face = 2;
-  const int tag_deformation = 3;
   const int tag_boundary_connection = 4;
   #endif
   auto connect_indices = [this](std::vector<Int>& data) {
@@ -1919,10 +1918,10 @@ void Accessible_mesh::connect_new() {
     bool remote = false;
     for (int i_side : {0, 1}) {
       for (int i = 0; i < params.n_vertices()/2; ++i) {
-        Int index = data[i_side*params.n_vertices()/2 + i]/2;
+        Int index = data[i_side*params.n_vertices()/2 + i];
         bool repeat = false;
         for (int j = 0; j < i; ++j) {
-          if (data[i_side*params.n_vertices()/2 + j]/2 == index) {
+          if (data[i_side*params.n_vertices()/2 + j] == index) {
             faces.emplace_back(faces[i_side*params.n_vertices()/2 + j].get());
             repeat = true;
             break;
@@ -1934,8 +1933,7 @@ void Accessible_mesh::connect_new() {
           faces.emplace_back(&_find_element(index).face(dir.i_face(i_side)));
           HEXED_ASSERT(!faces.back()->connected(), "Face already connected.")
         } else {
-          bool is_def = data[i_side*params.n_vertices()/2 + i]%2;
-          _remote_faces[rank].emplace_back(rank, params, is_def, index, dir.i_face(i_side));
+          _remote_faces[rank].emplace_back(rank, params, index, dir.i_face(i_side));
           faces.emplace_back(&_remote_faces[rank].back().face());
           HEXED_ASSERT(!faces.back()->connected(), "Remote face already connected.")
           remote = true;
@@ -1954,7 +1952,7 @@ void Accessible_mesh::connect_new() {
         if (n) {
           auto neighbs = t.find_connection_neighbors(i_face);
           bool valid = true;
-          std::set<Int> ranks;
+          std::multiset<Int> ranks;
           Int min_index = std::numeric_limits<Int>::max();
           for (int i_side = 0; i_side < 2; ++i_side) {
             for (int i = 0; i < params.n_vertices()/2; ++i) {
@@ -1969,24 +1967,29 @@ void Accessible_mesh::connect_new() {
             }
           }
           if (valid && t.element_index == min_index) {
-            if (ranks.size() == 1 && ranks.contains(0)) {
+            if (ranks.count(0) == ranks.size()) {
               _connect(neighbs.elements(), neighbs.direction, "connect_new");
             } else {
               #if HEXED_USE_MPI
-              Int host_rank = (ranks.size() == 1) ? *ranks.begin() : 0;
+              auto comp = [&ranks](Int r0, Int r1) {return ranks.count(r0) < ranks.count(r1);};
+              Int host_rank = *std::max_element(ranks.begin(), ranks.end(), comp);
               std::vector<Int> data(params.n_vertices() + 5);
               for (int i_side : {0, 1}) {
                 for (int i = 0; i < params.n_vertices()/2; ++i) {
                   Int index = neighbs.trees[i_side][i]->element_index;
-                  int def = 0;
-                  if (index/_n_per_proc != host_rank) {
-                    bool repeat = std::any_of(neighbs.trees[i_side].begin(), neighbs.trees[i_side].begin() + i,
-                                              [index](Tree* t) { return t->element_index == index; });
-                    Int data [3] {index, neighbs.direction.i_face(i_side), repeat};
-                    MPI_Send(data, 3, mpi_Int, index/_n_per_proc, tag_face, MPI_COMM_WORLD);
-                    MPI_Recv(&def, 1, MPI_INT, index/_n_per_proc, tag_deformation, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                  Int rank = index/_n_per_proc;
+                  bool repeat = std::any_of(neighbs.trees[i_side].begin(), neighbs.trees[i_side].begin() + i,
+                                            [index](Tree* t) { return t->element_index == index; });
+                  if (rank != host_rank && !repeat) {
+                    if (rank == 0) {
+                      auto& elem = _find_element(index);
+                      _remote_faces[host_rank].emplace_back(host_rank, elem.face(neighbs.direction.i_face(i_side)));
+                    } else {
+                      Int data [3] {index, neighbs.direction.i_face(i_side), host_rank};
+                      MPI_Send(data, 3, mpi_Int, rank, tag_face, MPI_COMM_WORLD);
+                    }
                   }
-                  data[i_side*params.n_vertices()/2 + i] = 2*index + def;
+                  data[i_side*params.n_vertices()/2 + i] = index;
                 }
                 data[params.n_vertices() + i_side] = neighbs.direction.i_dim[i_side];
                 data[params.n_vertices() + 2 + i_side] = neighbs.direction.face_sign[i_side];
@@ -1995,8 +1998,8 @@ void Accessible_mesh::connect_new() {
               if (host_rank == 0) {
                 connect_indices(data);
               } else {
-                MPI_Send(data.data(), data.size(), mpi_Int, *ranks.begin(), tag_connection, MPI_COMM_WORLD);
-                ++n_cons[*ranks.begin()];
+                MPI_Send(data.data(), data.size(), mpi_Int, host_rank, tag_connection, MPI_COMM_WORLD);
+                ++n_cons[host_rank];
               }
               #else
               HEXED_THROW("Nonzero MPI rank calculated.")
@@ -2038,16 +2041,15 @@ void Accessible_mesh::connect_new() {
       } else if (status.MPI_TAG == tag_face) {
         MPI_Recv(data.data(), 3, mpi_Int, 0, tag_face, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         Element& elem = _find_element(data[0]);
-        int def = elem.deformed();
-        MPI_Send(&def, 1, MPI_INT, 0, tag_deformation, MPI_COMM_WORLD);
-        if (!data[2]) _remote_faces[0].emplace_back(0, elem.face(data[1]));
+        Int host_rank = data[2];
+        _remote_faces[host_rank].emplace_back(host_rank, elem.face(data[1]));
       } else if (status.MPI_TAG == tag_boundary_connection) {
         MPI_Recv(data.data(), 2, mpi_Int, 0, tag_boundary_connection, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         auto& elem = _find_element(data[0]);
         if (elem.active_shape().boundary_face() != data[1]) {
           _connect_boundary(elem, data[1]/2, data[1]%2, data[1]);
         }
-      } else {
+      } else if (status.MPI_TAG == tag_connection) {
         MPI_Recv(data.data(), data.size(), mpi_Int, 0, tag_connection, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         connect_indices(data);
         ++n_cons;

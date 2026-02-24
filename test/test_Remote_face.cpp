@@ -4,7 +4,7 @@
 TEST_CASE("Remote_face") {
   hexed::Storage_params params {1, 4, 2, hexed::config::max_row_size};
   SECTION("associated") {
-    hexed::Remote_face rf(3, params, true, 60, 2);
+    hexed::Remote_face rf(3, params, 60, 2);
     REQUIRE(rf.rank() == 3);
     REQUIRE(rf.element_index() == 60);
     REQUIRE(rf.face().i_face() == 2);

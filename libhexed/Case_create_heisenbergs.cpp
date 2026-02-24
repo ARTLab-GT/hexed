@@ -17,11 +17,14 @@ void force_symlink(const std::filesystem::path& target, const std::filesystem::p
 }
 
 void hexed::Case::_create_heisenbergs() {
-  _create_heisenberg<std::string>("setup_output", false, [this]() {
-    _output_file.reset(new std::ofstream(_vars("working_dir") + "output.txt"));
+  _create_heisenberg<std::string>("setup_output", true, [this]() {
+    _input.synch_variables();
+    std::string fname = _vars("working_dir") + "output" + (HEXED_USE_MPI ? str_cat(world_rank()) : "") + ".txt";
+    _output_file = std::make_unique<std::ofstream>(fname);
     for (auto* printer : {&printers::info, &printers::warn, &printers::error}) {
       printer->printers.emplace_back(std::make_shared<Stream_printer>(*_output_file));
     }
+    if (world_rank()) return "";
     char utc [100];
     std::strftime(utc, 100, "%Y-%m-%d %H:%M:%S", std::gmtime(&_start_time));
     printers::info(format_str(1000, "Commencing simulation with Hexed version %i.%i.%i (commit %s) at %s UTC (%i Unix Time).\n",

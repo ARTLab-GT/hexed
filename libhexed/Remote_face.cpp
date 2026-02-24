@@ -3,29 +3,32 @@
 #include <mpi.h>
 #endif
 #include <hexed/Remote_face.hpp>
+#include <hexed/Printer.hpp>
 
 namespace hexed {
 
 const int tag_rf_construct = 100;
 
-Remote_face::Remote_face(int rank, Storage_params params, bool is_def, Int i_elem, int i_face)
+Remote_face::Remote_face(int rank, Storage_params params, Int i_elem, int i_face)
 : _rank{rank}
 , _i_elem{i_elem}
 , _is_assoc{true}
 , _mask{-1}
 , _area{-1.}
-, _associated{std::make_unique<Face>(params, i_face/2, i_face%2, is_def)}
 , _connected(this)
 {
-  _associated->associate(*this);
+  int is_def = 0;
   #if HEXED_USE_MPI
-  Int index = 2*face().storage_params().n_dim*_i_elem + face().i_face();
   Int other_index;
   MPI_Recv(&other_index, 1, mpi_Int, _rank, tag_rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-  HEXED_ASSERT(other_index == index, "`Remote_face`s constructed out of order.")
+  HEXED_ASSERT(other_index == 2*params.n_dim*i_elem + i_face, "`Remote_face`s constructed out of order.")
   MPI_Recv(&_mask, 1, MPI_INT, _rank, tag_rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   MPI_Recv(&_area, 1, MPI_DOUBLE, _rank, tag_rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  MPI_Recv(&is_def, 1, MPI_INT, _rank, tag_rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  MPI_Send(nullptr, 0, MPI_INT, _rank, tag_rf_construct, MPI_COMM_WORLD);
   #endif
+  _associated = std::make_unique<Face>(params, i_face/2, i_face%2, is_def);
+  _associated->associate(*this);
 }
 
 Int get_index(Face& f) {
@@ -48,6 +51,9 @@ Remote_face::Remote_face(int rank, Face& f)
   MPI_Send(&index, 1, mpi_Int, _rank, tag_rf_construct, MPI_COMM_WORLD);
   MPI_Send(&_mask, 1, MPI_INT, _rank, tag_rf_construct, MPI_COMM_WORLD);
   MPI_Send(&_area, 1, MPI_DOUBLE, _rank, tag_rf_construct, MPI_COMM_WORLD);
+  int is_def = f.is_deformed();
+  MPI_Send(&is_def, 1, MPI_INT, _rank, tag_rf_construct, MPI_COMM_WORLD);
+  MPI_Recv(nullptr, 0, MPI_INT, _rank, tag_rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   #endif
 }
 

@@ -9,7 +9,7 @@ namespace hexed {
 
 class Remote_face : public Mortal {
   public:
-  Remote_face(int rank, Storage_params, bool is_deformed, Int i_elem, int i_face);
+  Remote_face(int rank, Storage_params, Int i_elem, int i_face);
   Remote_face(int rank, Face&);
   int rank() const;
   Int element_index() const;
