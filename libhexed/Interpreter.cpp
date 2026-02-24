@@ -7,6 +7,7 @@
 #include <hexed/Interpreter.hpp>
 #include <hexed/Path.hpp>
 #include <hexed/Printer.hpp>
+#include <hexed/constants.hpp>
 
 namespace hexed {
 
@@ -336,6 +337,20 @@ Interpreter::Interpreter(std::vector<std::string> preload)
       HEXED_ASSERT(val.s.has_value(), "operand of `shell` must be `string`", Hil_exception);
       std::cout << std::flush; // apparently this is necessary sometimes?
       return _Dynamic_value(std::system(val.s->c_str()));
+    }},
+    {"format_time", [this](const _Dynamic_value& val) {
+      double seconds;
+      if (val.i) seconds = val.i.value();
+      else if (val.d) seconds = val.d.value();
+      else HEXED_THROW("Can only format scalar numeric values as times.")
+      std::string result;
+      for (double unit : {constants::day, constants::hour, constants::minute, constants::second}) {
+        int n = seconds/unit;
+        result += str_cat(n, ":");
+        seconds -= n*unit;
+      }
+      result.pop_back();
+      return _Dynamic_value(result);
     }},
   }
 , _bin_ops {

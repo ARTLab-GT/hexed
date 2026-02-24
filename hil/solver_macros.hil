@@ -160,6 +160,7 @@ Assumes that the mesh has already been generated and the flow state initialized.
 If you want those steps to be done automatically as well, use \ref simulate instead.
 "}
 solve = {
+    solution_start_time = steady_time
     compute_residuals
     case0 = {}
     case1 = {
@@ -178,6 +179,7 @@ solve = {
     while = {!hexed_done}
     do = {$iterate}
     $loop
+    solution_time = steady_time - solution_start_time
     $print_final
     $write_final
     $vis_final
@@ -254,7 +256,8 @@ print_final = {
     case0 = {println{simulation complete}}
     case1 = {print_type = {error}; println{simulation failed}}
     print_emph = true; $$({case} + hexed_failed)
-    println({wall clock time = } + wall_time + {s = } + wall_time/minute + {min = } + wall_time/hour + {hr})
+    println({total wall clock time = } + wall_time + {s = } + format_time(wall_time))
+    println({solution wall clock time = } + solution_time + {s = } + format_time(solution_time))
 }
 
 {"
