@@ -13,5 +13,4 @@ reynolds = 5e6
 
 monitor_vars = {drag_coef = drag_coef; lift_coef = lift_coef;}
 
-$plot_history
 $simulate

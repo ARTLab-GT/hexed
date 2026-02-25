@@ -20,5 +20,4 @@ capture_shocks = true
 print_freq = 10
 vis_freq = write_freq = 1000
 
-$plot_history
 $simulate

@@ -17,5 +17,4 @@ update_roughness_freq = 10^3
 print_freq = 10
 monitor_vars = {lift_coef = lift_coef; drag_coef = drag_coef;}
 
-$plot_history
 $simulate

@@ -186,17 +186,8 @@ solve = {
 }
 
 {"
-Shows a real-time plot of the convergence history in a separate window with [Matplotlib](https://matplotlib.org/).
-Obviously, you should not do this if you are in a remote session with ssh.
-"}
-plot_history = {
-    shell({python3 -c "from hexedpy.utils import History_plot;History_plot('} + working_dir + {')" &})
-}
-
-{"
 Runs the simulation.
 If you call this after defining your input parameters, you don't need to call any other macros.
-You may wish to call \ref plot_history before calling `simulate`, but this is optional.
 "}
 simulate = {
     $start
