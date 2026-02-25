@@ -15,9 +15,6 @@ monitor_vars = {drag_coef = drag_coef;}
 
 amr = false
 fix_nonphysical = false
-vis_freq = 10
-print_freq = 10
-done = {iteration > 10}
 
 $simulate
 vis_csv = true
