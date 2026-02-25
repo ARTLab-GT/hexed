@@ -1,6 +1,5 @@
 #include <hexed/config.hpp>
 #include <hexed/Case.hpp>
-#include <hexed/Supporting_process.hpp>
 #include <hexed/assert.hpp>
 #if HEXED_USE_MPI
 #include <mpi.h>

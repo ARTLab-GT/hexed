@@ -19,7 +19,6 @@ vis_freq = 10
 print_freq = 10
 done = {iteration > 10}
 
-$plot_history
 $simulate
 vis_csv = true
 vis_xdmf = false
