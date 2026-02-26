@@ -26,7 +26,9 @@ class Stab_art_visc : public Kernel<Kernel_element&> {
   {}
 
   void operator()(Sequence<Kernel_element&>& elements) {
+    #if !HEXED_USE_MPI
     #pragma omp parallel for
+    #endif
     for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
       double* state = elements[i_elem].state();
       bool turb = false;

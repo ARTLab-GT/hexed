@@ -39,6 +39,10 @@ class Storage_params {
   static constexpr int residual_cache_offset(int n_var, int row_size) {
     return advection_offset(n_var) + n_offset*n_advection(row_size);
   }
+
+  static constexpr int face_normal_offset(int n_dim, int n_var, int row_size) {
+    return std::max(2*n_var, n_dim + n_advection(row_size));
+  }
 };
 
 //! \relates Storage_params

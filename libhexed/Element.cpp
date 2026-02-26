@@ -10,10 +10,10 @@ Element::Element(Storage_params params_arg, Tree& t, bool is_def)
 , n_dim(params.n_dim)
 , n_dof(params.n_dof())
 , n_vert(params.n_vertices())
-, data_size{params.n_dof_numeric() + (config::debug_variables + is_def*(n_dim*n_dim + 1))*params.n_qpoint() + n_dim}
+, _data_size{params.n_dof_numeric() + (config::debug_variables + is_def*(n_dim*n_dim + 1))*params.n_qpoint() + n_dim}
 , face_size{(is_def*params.n_dim +
              std::max(2*params.n_var, params.n_dim + params.n_advection(params.row_size)))*params.n_face_qpoint()}
-, data{Eigen::VectorXd::Zero(data_size + 2*n_dim*face_size)}
+, data{Eigen::VectorXd::Zero(_data_size + 2*n_dim*face_size)}
 , _vertex_data({3, params.n_vertices()})
 , _mask{0}
 , _is_def{is_def}
@@ -22,12 +22,11 @@ Element::Element(Storage_params params_arg, Tree& t, bool is_def)
 , residual{0.}
 , flux_uncert{0.}
 , has_shock{false}
-, spread_shock{false}
 {
   tree.pair(t.elem);
   for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
     for (int sign = 0; sign < 2; ++sign) {
-      _faces.emplace_back(params, i_dim, sign, is_def, data.data() + data_size + (2*i_dim + sign)*face_size);
+      _faces.emplace_back(params, i_dim, sign, is_def, data.data() + _data_size + (2*i_dim + sign)*face_size);
       _faces.back().associate(*this);
     }
   }
@@ -283,6 +282,10 @@ double* Element::art_visc_forcing() {
 
 double* Element::advection_state() {
   return art_visc_forcing() + params.n_forcing*params.n_qpoint();
+}
+
+void Element::set_mask(int m) {
+  _mask = m;
 }
 
 double Element::jacobian(int i_dim, int j_dim, int i_qpoint) const {

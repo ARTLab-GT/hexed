@@ -10,6 +10,7 @@ namespace hexed {
 template <typename T>
 class Pointer {
   public:
+  virtual ~Pointer() = default;
   //! \brief obtains the raw address of the variable `this` points to
   virtual T* get() = 0;
   virtual const T* get() const = 0; //!< \overload

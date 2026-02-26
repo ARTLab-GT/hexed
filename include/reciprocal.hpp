@@ -65,7 +65,7 @@ class Reciprocal_ptr : public mutual::Single<T, U> {
   const T* _mine() const override {return mine.get();}
 };
 
-/*! \brief Like `Reciprocal_ptr`, put it can be connected with multiple partners
+/*! \brief Like `Reciprocal_ptr`, but it can be connected with multiple partners
  * \details `Reciprocal_list`s can be connected with other `Reciprocal_list`s or with `Reciprocal_ptr`s.
  * Of course, in both cases connections are reciprocated.
  */

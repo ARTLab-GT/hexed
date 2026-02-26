@@ -11,6 +11,7 @@ namespace hexed {
 class Element;
 class Face_refinement;
 class Boundary_connection;
+class Remote_face;
 
 class Face : public Mortal {
   public:
@@ -23,21 +24,26 @@ class Face : public Mortal {
   void associate(Element&);
   void associate(Face_refinement&);
   void associate(Boundary_connection&);
+  void associate(Remote_face&);
   // note there is no `dissociate` function
   inline Element* element() {return _element.get();}
   inline Face_refinement* face_ref_coarse() {return _face_ref_coarse.get();}
   inline Boundary_connection* boundary_connection() {return _boundary_connection.get();}
-  inline bool associated() const {return _element || _face_ref_coarse || _boundary_connection;}
+  inline Remote_face* remote_face_associated() {return _remote_face_assoc.get();}
+  inline bool associated() const {return _element || _face_ref_coarse || _boundary_connection || _remote_face_assoc;}
   void connect(Reciprocal_ptr<Neighbor_connection, Face>&);
   void connect(Reciprocal_ptr<Face_refinement, Face>&);
+  void connect(Reciprocal_ptr<Remote_face, Face>&);
   void disconnect();
   inline Neighbor_connection* neighbor_connection() {return _neighbor_connection.get();}
   inline Face_refinement* face_ref_fine() {return _face_ref_fine.get();}
-  inline bool connected() const {return _neighbor_connection || _face_ref_fine;}
+  inline Remote_face* remote_face_connected() {return _remote_face_con.get();}
+  inline bool connected() const {return _neighbor_connection || _face_ref_fine || _remote_face_con;}
   Array<double> flow_state();
   Array<double> advection_state();
   Array<double> full_state();
   Array<double> normal();
+  Array<double> fqpoint_data();
   Array<double> discontinuity(); //!< \details layout: [state, flux][n_var]
   int mask() const;
   double nominal_area() const;
@@ -51,8 +57,10 @@ class Face : public Mortal {
   Mortal_ptr<Element> _element;
   Mortal_ptr<Face_refinement> _face_ref_coarse;
   Mortal_ptr<Boundary_connection> _boundary_connection;
+  Mortal_ptr<Remote_face> _remote_face_assoc;
   Reciprocal_ptr<Face, Neighbor_connection> _neighbor_connection;
   Reciprocal_ptr<Face, Face_refinement> _face_ref_fine;
+  Reciprocal_ptr<Face, Remote_face> _remote_face_con;
   int _n_face_qpoint;
   int _n_state;
   int _n_normal;
@@ -69,4 +77,5 @@ class Face : public Mortal {
 #include "Element.hpp"
 #include "Face_refinement.hpp"
 #include "Boundary_connection.hpp"
+#include "Remote_face.hpp"
 #endif

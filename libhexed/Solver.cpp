@@ -26,7 +26,9 @@ Kernel_mesh& Solver::_kernel_mesh() {
 
 void Solver::_put_cache() {
   auto& elems = acc_mesh->elements();
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     double* state = elems[i_elem].state();
     double* cache = elems[i_elem].residual_cache();
@@ -36,7 +38,9 @@ void Solver::_put_cache() {
 
 void Solver::_get_cache() {
   auto& elems = acc_mesh->elements();
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     double* state = elems[i_elem].state();
     double* cache = elems[i_elem].residual_cache();
@@ -62,11 +66,15 @@ void Solver::share_vertex_data(std::function<double(Element&, int i_vertex)> get
   int nv = params.n_vertices();
   auto verts = acc_mesh->shape_vertices();
   auto& elements = acc_mesh->elements();
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (Int i_vert = 0; i_vert < (Int)verts.size(); ++i_vert) {
     next::Vertex::Shared_value(verts[i_vert]).set(minmax ? -huge : huge);
   }
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (Int i_elem = 0; i_elem < elements.size(); ++i_elem) {
     auto& elem = elements[i_elem];
     auto& shape = elem.shape();
@@ -75,7 +83,9 @@ void Solver::share_vertex_data(std::function<double(Element&, int i_vertex)> get
       shared.set(get(elem, i_vert), minmax);
     }
   }
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (Int i_elem = 0; i_elem < elements.size(); ++i_elem) {
     auto& elem = elements[i_elem];
     auto& shape = elem.shape();
@@ -89,7 +99,9 @@ void Solver::share_vertex_data(std::function<double(Element&, int i_vertex)> get
 void Solver::apply_state_bcs() {
   stopwatch["boundary conditions"].stopwatch.start();
   auto bc_cons {_preti_masks[_preti_level]->bound_cons};
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
     int bc_sn = bc_cons[i_con]->boundary_condition();
     acc_mesh->boundary_condition(bc_sn).apply_state(*bc_cons[i_con]);
@@ -108,7 +120,9 @@ void Solver::apply_state_bcs() {
 void Solver::apply_flux_bcs() {
   stopwatch["boundary conditions"].stopwatch.start();
   auto bc_cons {_preti_masks[_preti_level]->bound_cons};
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
     Boundary_connection* con = bc_cons[i_con];
     con->flux_cache() = con->inside().flow_state()(1);
@@ -128,7 +142,9 @@ void Solver::apply_flux_bcs() {
 void Solver::apply_avc_diff_bcs() {
   stopwatch["boundary conditions"].stopwatch.start();
   auto bc_cons {acc_mesh->boundary_connections()};
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
     int bc_sn = bc_cons[i_con].boundary_condition();
     acc_mesh->boundary_condition(bc_sn).apply_diffusion(bc_cons[i_con]);
@@ -140,7 +156,9 @@ void Solver::apply_avc_diff_bcs() {
 void Solver::apply_avc_diff_flux_bcs() {
   stopwatch["boundary conditions"].stopwatch.start();
   auto bc_cons {acc_mesh->boundary_connections()};
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_con = 0; i_con < bc_cons.size(); ++i_con) {
     int bc_sn = bc_cons[i_con].boundary_condition();
     acc_mesh->boundary_condition(bc_sn).flux_diffusion(bc_cons[i_con]);
@@ -151,7 +169,9 @@ void Solver::apply_avc_diff_flux_bcs() {
 
 void Solver::apply_fta_flux_bcs() {
   auto bc_cons {acc_mesh->boundary_connections()};
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
     bc_cons[i_con].ghost().flow_state()(1) = -bc_cons[i_con].inside().flow_state()(1);
   }
@@ -163,10 +183,12 @@ bool Solver::use_ldg() {
 
 double Solver::max_dt(double msc, double msd) {
   Kernel_options opts {
-    stopwatch["cartesian"],
-    stopwatch["deformed"],
-    stopwatch["prolong/restrict"],
-    0, 0, bool(_namespace->get<int>("use_filter")),
+    .sw_car = stopwatch["cartesian"],
+    .sw_def = stopwatch["deformed"],
+    .sw_pr = stopwatch["prolong/restrict"],
+    .sw_transfer = stopwatch["transfer"],
+    .dt = 0,
+    .i_stage = 0,
   };
   bool local_time = _time_scheme != explicit_unsteady;
   double stke_amb = _namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
@@ -180,9 +202,12 @@ double Solver::max_dt(double msc, double msd) {
 
 void Solver::_init_face_state() {
   compute_write_face(_kernel_mesh());
+  acc_mesh->transfer_face_data(0, 0, end);
   compute_prolong(_kernel_mesh());
   auto bc_cons {acc_mesh->boundary_connections()};
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
     int bc_sn = bc_cons[i_con].boundary_condition();
     acc_mesh->boundary_condition(bc_sn).init_cache(bc_cons[i_con]);
@@ -196,12 +221,12 @@ Interpreter Solver::_interpreter() {
   return inter;
 }
 
-Solver::Solver(int n_dim, int row_size, double root_mesh_size, Time_scheme time_scheme,
+Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
                Transport_model viscosity_model, Transport_model thermal_conductivity_model,
                Turbulence_model turbulence_model,
                std::shared_ptr<Namespace> space)
 : params{2 + n_extra_stage(time_scheme), n_dim + 2 + 2*(turbulence_model == k_omega), n_dim, row_size}
-, acc_mesh{new Accessible_mesh(params, root_mesh_size, turbulence_model)}
+, acc_mesh{new Accessible_mesh(params, turbulence_model)}
 , basis{row_size}
 , stopwatch{"(element*update)"}
 , use_art_visc{false}
@@ -216,15 +241,12 @@ Solver::Solver(int n_dim, int row_size, double root_mesh_size, Time_scheme time_
 , _time_scheme{time_scheme}
 , _iter{0}
 {
-  _namespace->assign_default("max_time_step", huge); // maximum allowed time step
   _namespace->assign_default("fix_nonphys_max_safety", .2); // staility ratio for fixing nonphysical state
   _namespace->assign_default("av_diff_ratio", .3); // ratio of diffusion time to advection width
   // final scaling parameter applied to artificial viscosity coefficient
   _namespace->assign_default("av_visc_mult", 1e2);
   // maximum artificial viscosity coefficient before scaling (i.e. nondimensional)
   _namespace->assign_default("av_unscaled_max", 5.);
-  _namespace->assign_default("av_advect_max_safety", .7); // stability ratio for advection
-  _namespace->assign_default("av_diff_max_safety", .7); // stability ratio for diffusion
   _namespace->assign_default("vis_art_visc_vars", 0);
   _namespace->assign_default("n_cheby_bl", 1);
   _namespace->assign_default("n_cheby_flow", 1);
@@ -246,6 +268,7 @@ Solver::Solver(int n_dim, int row_size, double root_mesh_size, Time_scheme time_
   // setup categories for performance reporting
   std::string unit = "(element*(time integration stage))";
   stopwatch.emplace("prolong/restrict", unit);
+  stopwatch.emplace("transfer", "face transfer");
   stopwatch.emplace("fix nonphysical", "(element*(fix nonphysical iter))");
   stopwatch["fix nonphysical"].emplace("check nonphysical", "(element*update)");
   stopwatch.emplace("set art visc", stopwatch.work_unit_name);
@@ -293,7 +316,9 @@ Solver::Solver(int n_dim, int row_size, double root_mesh_size, Time_scheme time_
   auto& elements = acc_mesh->elements();
   const int nq = params.n_qpoint();
   const int rs = params.row_size;
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
     double* adv = elements[i_elem].advection_state();
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
@@ -368,7 +393,9 @@ void Solver::calc_jacobian() {
   _preti_masks = acc_mesh->preti_masks(basis, _namespace->get<int>("preti"));
   // compute element jacobians
   auto& elements = acc_mesh->elements();
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
     elements[i_elem].set_jacobian(basis);
     for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) {
@@ -389,16 +416,23 @@ void Solver::calc_jacobian() {
       }
     }
   }
+  int offset = params.face_normal_offset(params.n_dim, params.n_var, params.row_size);
+  // note that for Cartesian faces, the indices are out of bounds so the transfer does nothing
+  acc_mesh->transfer_face_data(false, offset, offset + params.n_dim);
   // do some extra work to make sure each face knows its normal vectors
   auto face_refs = acc_mesh->face_refinements();
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (auto& vec : face_refs) {
     for (auto& ref : vec) if (ref.is_deformed()) {
       ref.coarse().flow_state()(1)(0, params.n_dim) = ref.coarse().normal();
     }
   }
   compute_prolong(_preti_masks[0]->kernel_mesh, 0, 1);
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (auto& vec : face_refs) {
     for (auto& ref : vec) if (ref.is_deformed()) {
       for (int i_fine = 0; i_fine < 2; ++i_fine) {
@@ -408,7 +442,9 @@ void Solver::calc_jacobian() {
   }
   // set position at boundary faces
   auto bc_cons = acc_mesh->boundary_connections();
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
     auto& con = bc_cons[i_con];
     HEXED_ASSERT(con.inside().element(), "connection has no element")
@@ -416,7 +452,7 @@ void Solver::calc_jacobian() {
     con.position() = elem.face_position(basis)(con.inside().i_dim())(con.inside().sign());
     if (con.inside().is_deformed()) con.ghost().normal() = con.inside().normal();
   }
-  share_vertex_data(&Element::vertex_time_step_scale, false);
+  //share_vertex_data(&Element::vertex_time_step_scale, false);
   // check that all the normals agree on both faces of every connection
   for (Neighbor_connection& con : acc_mesh->neighbor_connections(1)) {
     auto dir = con.get_direction();
@@ -427,7 +463,7 @@ void Solver::calc_jacobian() {
     Array<double> nrml0 = con.face(0).normal()*(con.face(0).nominal_area()*math::sign(!dir.flip_normal(0)));
     Array<double> nrml1 = temp_storage(0, params.n_dim)*(con.face(1).nominal_area()*math::sign(!dir.flip_normal(1)));
     HEXED_ASSERT((nrml0 - nrml1).norm() < 1e-3*con.face(0).nominal_area(),
-                 str_cat("normal mismatch: ", dir, "\n", nrml0, nrml1))
+                 str_cat("normal mismatch: ", dir, "\n", nrml0, nrml1, "nominal area = ", con.face(0).nominal_area()))
   }
   _preti_masks[0]->desired_iters = 1;
   _preti_masks[0]->repeat = true;
@@ -436,7 +472,9 @@ void Solver::calc_jacobian() {
 
 void Solver::init_wall_dist() {
   auto& elems = acc_mesh->elements();
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     Array<double>({params.n_qpoint()}, elems[i_elem].laplacian_av_coef()) = 0.;
     Array<double>({params.n_var, params.n_qpoint()}, elems[i_elem].residual_cache()) = 0.;
@@ -447,7 +485,9 @@ void Solver::update_wall_dist(Int n_iter) {
   printers::info("  Updating wall distance estimate...\n");
   auto state_bc = [&]() {
     auto bc_cons {_preti_masks[0]->bound_cons};
+    #if !HEXED_USE_MPI
     #pragma omp parallel for
+    #endif
     for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
       Array<double> ghost = bc_cons[i_con]->ghost().flow_state()(0);
       Array<double> inside = bc_cons[i_con]->inside().flow_state()(0);
@@ -456,7 +496,9 @@ void Solver::update_wall_dist(Int n_iter) {
   };
   auto flux_bc = [&]() {
     auto bc_cons {_preti_masks[0]->bound_cons};
+    #if !HEXED_USE_MPI
     #pragma omp parallel for
+    #endif
     for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
       Array<double> ghost = bc_cons[i_con]->ghost().flow_state()(1);
       Array<double> inside = bc_cons[i_con]->inside().flow_state()(1);
@@ -467,12 +509,15 @@ void Solver::update_wall_dist(Int n_iter) {
     .sw_car = stopwatch["compute wall distance"]["cartesian"],
     .sw_def = stopwatch["compute wall distance"]["deformed"],
     .sw_pr = stopwatch["compute wall distance"]["prolong/restrict"],
+    .sw_transfer = stopwatch["transfer"],
     .dt = 1.,
     .i_stage = 0,
   };
+  auto& elems = acc_mesh->elements();
   Int n_cheby = _namespace->get<int>("n_cheby_wall_dist");
   double cheby_safety = _namespace->get<double>("cheby_safety");
   int n_inner = _namespace->get<int>("n_wall_dist_inner_iters");
+  double safety = _namespace->get<double>("wall_dist_max_safety");
   for (Int i_iter = 0; i_iter < n_iter; ++i_iter) {
     printers::info(str_cat("    Iteration ", i_iter, "\n"));
     compute_gradient(_preti_masks[0]->kernel_mesh, opts, state_bc, flux_bc,
@@ -481,8 +526,15 @@ void Solver::update_wall_dist(Int n_iter) {
     for (int j_iter = 0; j_iter < n_inner; ++j_iter) {
       for (int i_cheby = 0; i_cheby < n_cheby; ++i_cheby) {
         opts.dt = math::chebyshev_step(n_cheby, i_cheby, cheby_safety);
-        compute_eikonal(_preti_masks[0]->kernel_mesh, opts, .7, .7, state_bc, flux_bc, .1, 3., .0);
+        compute_eikonal(_preti_masks[0]->kernel_mesh, opts, safety, safety, state_bc, flux_bc, .1, 3., .0);
       }
+    }
+    #if !HEXED_USE_MPI
+    #pragma omp parallel for
+    #endif
+    for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+      double norm_sq = Array<double>({params.n_qpoint()}, elems[i_elem].laplacian_av_coef()).norm_squared();
+      HEXED_ASSERT(std::isfinite(norm_sq), "Wall distance equations exploded.", assert::Numerical_exception)
     }
   }
   printers::info(" done.\n");
@@ -502,7 +554,9 @@ void Solver::initialize(std::string(expr)) {
   auto& elements = acc_mesh->elements();
   auto inter = _interpreter();
   _namespace->assign("hexed_max_roughness", _max_roughness());
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
     auto& elem = elements[i_elem];
     auto sub = inter.make_sub();
@@ -513,25 +567,43 @@ void Solver::initialize(std::string(expr)) {
     for (int i_var = 0; i_var < params.n_var; ++i_var) {
       sub.variables->assign_array(state(i_var), state_vars[i_var]);
     }
-    for (int i_adv = 0; i_adv < params.n_offset*params.n_advection(params.row_size); ++i_adv) {
-      for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
-        elem.advection_state()[i_adv*nq + i_qpoint] = 1.;
-      }
-    }
     Array<double>({params.n_var, nq}, elem.residual_cache()) = 0;
     if (_time_scheme != explicit_unsteady) {
-      Array<double>({params.n_var, nq}, elem.stage(2 + elem.get_is_deformed())) = state;
+      Array<double>({params.n_var, nq}, elem.stage(2 + elem.deformed())) = state;
     }
   }
+  init_art_visc();
   if (is_implicit(_time_scheme)) _init_stage_storage(0);
   auto& elems = acc_mesh->elements();
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
       elems[i_elem].face(i_face).flow_state()(1) = 0; // initialize face flux to 0
     }
   }
   _init_face_state();
+}
+
+void Solver::init_art_visc() {
+  int nq = params.n_qpoint();
+  auto& elements = acc_mesh->elements();
+  #if !HEXED_USE_MPI
+  #pragma omp parallel for
+  #endif
+  for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
+    auto& elem = elements[i_elem];
+    for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
+      for (int i_adv = 0; i_adv < params.n_offset*params.n_advection(params.row_size); ++i_adv) {
+        elem.advection_state()[i_adv*nq + i_qpoint] = 1.;
+      }
+      for (int i_forcing = 0; i_forcing < params.n_forcing; ++i_forcing) {
+        elem.art_visc_forcing()[i_forcing*nq + i_qpoint] = 0.;
+      }
+      elem.bulk_av_coef()[i_qpoint] = 0.;
+    }
+  }
 }
 
 bool Solver::using_art_visc() {
@@ -545,7 +617,9 @@ void Solver::set_art_visc_off() {
 void Solver::set_art_visc_constant(double value) {
   use_art_visc = true;
   auto& elements = acc_mesh->elements();
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
     double* av = elements[i_elem].bulk_av_coef();
     for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) {
@@ -560,13 +634,12 @@ void Solver::diffuse_art_visc(double diff_time) {
   double n_cheby = _namespace->get<double>("n_cheby_av");
   double cheby_safety = _namespace->get<double>("cheby_safety");
   Kernel_options opts {
-    stopwatch["set art visc"]["diffusion"]["cartesian"],
-    stopwatch["set art visc"]["diffusion"]["deformed"],
-    stopwatch["prolong/restrict"],
-    0.,
-    0,
-    false,
-    false,
+    .sw_car = stopwatch["set art visc"]["diffusion"]["cartesian"],
+    .sw_def = stopwatch["set art visc"]["diffusion"]["deformed"],
+    .sw_pr = stopwatch["prolong/restrict"],
+    .sw_transfer = stopwatch["transfer"],
+    .dt = 0.,
+    .i_stage = 0,
   };
   double wall_shock_width = _namespace->get<double>("wall_shock_width");
   double shock_width_growth = _namespace->get<double>("shock_width_growth");
@@ -596,7 +669,7 @@ void Solver::diffuse_art_visc(double diff_time) {
   }
 }
 
-void Solver::update_art_visc_smoothness() {
+bool Solver::update_art_visc_smoothness() {
   stopwatch.stopwatch.start();
   stopwatch["set art visc"].stopwatch.start();
   use_art_visc = true;
@@ -607,7 +680,9 @@ void Solver::update_art_visc_smoothness() {
 
   stopwatch["set art visc"]["initialize"].stopwatch.start();
   // set advection velocity
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
     double* state = elements[i_elem].state();
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
@@ -626,13 +701,12 @@ void Solver::update_art_visc_smoothness() {
   compute_prolong(_kernel_mesh());
   double adv_safety = _namespace->get<double>("av_advect_max_safety");
   Kernel_options opts {
-    sw_adv["cartesian"],
-    sw_adv["deformed"],
-    stopwatch["prolong/restrict"],
-    1.,
-    0,
-    false,
-    false,
+    .sw_car = sw_adv["cartesian"],
+    .sw_def = sw_adv["deformed"],
+    .sw_pr = stopwatch["prolong/restrict"],
+    .sw_transfer = stopwatch["transfer"],
+    .dt = 1.,
+    .i_stage = 0,
   };
 
   // begin estimation of high-order derivative in the style of the Cauchy-Kovalevskaya theorem
@@ -660,7 +734,9 @@ void Solver::update_art_visc_smoothness() {
           for (int i = 0; i < 2; ++i) {
             sw_adv["BCs"].stopwatch.start();
             auto bc_cons {acc_mesh->boundary_connections()};
+            #if !HEXED_USE_MPI
             #pragma omp parallel for
+            #endif
             for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
               int bc_sn = bc_cons[i_con].boundary_condition();
               acc_mesh->boundary_condition(bc_sn).apply_advection(bc_cons[i_con]);
@@ -681,9 +757,11 @@ void Solver::update_art_visc_smoothness() {
   stopwatch["set art visc"]["advection"].stopwatch.pause();
   stopwatch["set art visc"]["advection"].work_units_completed += elements.size();
   // compute projection onto Legendre polynomial
-  Eigen::VectorXd weights = basis.node_weights();
-  Eigen::VectorXd orth = basis.orthogonal(av_rs - 1);
+  Mat<> weights = basis.node_weights();
+  Mat<> orth = basis.orthogonal(av_rs - 1);
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
     double* forcing = elements[i_elem].art_visc_forcing();
     double* adv = elements[i_elem].advection_state();
@@ -694,52 +772,17 @@ void Solver::update_art_visc_smoothness() {
       for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
         double proj = 0;
         for (int i_proj = 0; i_proj < rs; ++i_proj) {
-          double& a = adv[(i_proj + i_offset*rs)*nq + i_qpoint];
-          // try to recover from any blow-ups in the advection equation
-          if (!std::isfinite(a)) a = 0;
-          a = std::max(-100., std::min(100., a));
-          proj += a*weights(i_proj)*orth(i_proj);
+          proj += adv[(i_proj + i_offset*rs)*nq + i_qpoint]*weights(i_proj)*orth(i_proj);
         }
-        double f = proj*proj;
-        double l = wall_shock_width + wall_dist[i_qpoint]*shock_width_growth;
-        forcing[i_qpoint] += std::isfinite(f) ? std::max(0., std::min(f, 1e10*l*l)) : 0.;
+        forcing[i_qpoint] += proj*proj;
       }
     }
-    double has_shock = false;
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
       double l = wall_shock_width + wall_dist[i_qpoint]*shock_width_growth;
-      has_shock = has_shock || forcing[i_qpoint] > 1e-8;
       double speed_sq = 2*state[(nd + 1)*nq + i_qpoint]/state[nd*nq + i_qpoint];
       forcing[i_qpoint] = l*std::sqrt(forcing[i_qpoint]*std::abs(speed_sq));
     }
-    elements[i_elem].has_shock = has_shock;
-    elements[i_elem].spread_shock = false;
   } // Cauchy-Kovalevskaya-style derivative estimate complete!
-
-  for (int spread_iter = 0; spread_iter < 0; ++spread_iter) {
-    for (bool is_def : {0, 1}) {
-      #pragma omp parallel for
-      for (Neighbor_connection& con : acc_mesh->neighbor_connections(is_def)) {
-        bool shock = false;
-        bool has_elems = true;
-        for (int i_side = 0; i_side < 2; ++i_side) {
-          Element* elem = con.face(i_side).find_element();
-          has_elems = has_elems && elem;
-          if (elem) shock = shock || elem->has_shock;
-        }
-        if (!shock || !has_elems) continue;
-        for (int i_side = 0; i_side < 2; ++i_side) {
-          #pragma omp atomic write
-          con.face(i_side).find_element()->spread_shock = true;
-        }
-      }
-    }
-    #pragma omp parallel for
-    for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
-      auto& elem = elements[i_elem];
-      elem.has_shock = elem.has_shock || elem.spread_shock;
-    }
-  }
 
   // begin root-smear-square operation
   double diff_ratio = _namespace->get<double>("av_diff_ratio");
@@ -755,25 +798,35 @@ void Solver::update_art_visc_smoothness() {
                   /_namespace->get<double>("freestream" + std::to_string(nd)));
   double resid = 0;
   Mat<> qpoint_weights = math::pow_outer(basis.node_weights(), nd);
-  #pragma omp parallel for reduction(+:resid)
+  double thresh = _namespace->get<double>("shock_refinement_threshold");
+  bool is_ok = true;
+  #if !HEXED_USE_MPI
+  #pragma omp parallel for reduction(+:resid) reduction(&:is_ok)
+  #endif
   for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
     double* state = elements[i_elem].state();
     double* av = elements[i_elem].bulk_av_coef();
     double* forcing = elements[i_elem].art_visc_forcing();
     double* wall_dist = elements[i_elem].laplacian_av_coef();
     double volume = math::pow(elements[i_elem].nominal_size(), nd);
+    double avg_av = 0;
+    double max_scale = 0;
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
       double l = wall_shock_width + wall_dist[i_qpoint]*shock_width_growth;
       double f = mult*forcing[nq + i_qpoint];
-      double new_av = l*us_max*f/(l*us_max + f);
+      double new_av = std::abs(l*us_max*f/(l*us_max + f));
       resid += math::pow(av[i_qpoint] - new_av, 2)*qpoint_weights(i_qpoint)*volume;
-      av[i_qpoint] = new_av;
+      av[i_qpoint] = new_av < 1e3*us_max ? new_av : l*us_max;
+      is_ok = is_ok && std::isfinite(new_av);
+      avg_av += av[i_qpoint]*qpoint_weights(i_qpoint);
       // put the flow state back how we found it
       double scale = sqrt(2*state[nd*nq + i_qpoint]*state[(nd + 1)*nq + i_qpoint]);
+      max_scale = std::max(max_scale, l*scale);
       for (int i_dim = 0; i_dim < nd; ++i_dim) {
         state[i_dim*nq + i_qpoint] *= scale;
       }
     }
+    elements[i_elem].has_shock = avg_av > thresh*max_scale;
   }
   _namespace->assign("art_visc_residual", std::sqrt(resid));
   // update the face state
@@ -782,6 +835,7 @@ void Solver::update_art_visc_smoothness() {
   stopwatch["set art visc"].stopwatch.pause();
   stopwatch["set art visc"].work_units_completed += elements.size();
   stopwatch.stopwatch.pause();
+  return is_ok;
 }
 
 void Solver::_init_stage_storage(int stage) {
@@ -789,26 +843,28 @@ void Solver::_init_stage_storage(int stage) {
   int nq = params.n_qpoint();
   double time_step = _namespace->get<double>("time_step");
   auto& elems = acc_mesh->elements();
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
     Array<double> state({n_var, nq}, elem.state());
-    int n_res_cache = 1 + elem.get_is_deformed() + n_extra_stage(_time_scheme);
+    int n_res_cache = 1 + elem.deformed() + n_extra_stage(_time_scheme);
     Array<double> res_cache({n_res_cache, n_var, nq}, elem.residual_cache());
     Array<double> tss({nq}, elem.time_step_scale());
     if (_time_scheme == backward_euler) {
-      res_cache(1 + elem.get_is_deformed()) = state/time_step;
+      res_cache(1 + elem.deformed()) = state/time_step;
     } else if (_time_scheme == crank_nicolson) {
       for (int i_var = 0; i_var < n_var; ++i_var) {
-        res_cache(1 + elem.get_is_deformed())(i_var) = res_cache(0)(i_var)/tss + state(i_var)/(.5*time_step);
+        res_cache(1 + elem.deformed())(i_var) = res_cache(0)(i_var)/tss + state(i_var)/(.5*time_step);
       }
     } else if (_time_scheme == dirk2) {
       if (stage) {
         for (int i_var = 0; i_var < n_var; ++i_var) {
-          res_cache(1 + elem.get_is_deformed())(i_var) += res_cache(0)(i_var)/tss*(1 - dirk2_gamma)/dirk2_gamma;
+          res_cache(1 + elem.deformed())(i_var) += res_cache(0)(i_var)/tss*(1 - dirk2_gamma)/dirk2_gamma;
         }
       } else {
-        res_cache(1 + elem.get_is_deformed()) = state/(dirk2_gamma*time_step);
+        res_cache(1 + elem.deformed()) = state/(dirk2_gamma*time_step);
       }
     }
   }
@@ -828,7 +884,9 @@ void Solver::update_art_visc_elwise(double width, bool pde_based) {
   set_uncertainty(Normalized_nonsmooth(mass));
   auto& elems = acc_mesh->elements();
   double scale = width/(basis.row_size - 1)*(_namespace->get<double>("freestream_speed") + _namespace->get<double>("freestream_sound_speed"));
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     double& u = elems[i_elem].uncertainty;
     u = 2*std::log(u)/std::log(10);
@@ -840,7 +898,9 @@ void Solver::update_art_visc_elwise(double width, bool pde_based) {
     u *= scale;
   }
   if (pde_based) {
+    #if !HEXED_USE_MPI
     #pragma omp parallel for
+    #endif
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       double elem_av = elems[i_elem].uncertainty;
       double* av = elems[i_elem].laplacian_av_coef();
@@ -851,7 +911,9 @@ void Solver::update_art_visc_elwise(double width, bool pde_based) {
       }
     }
     diffuse_art_visc(_namespace->get<double>("elementwise_art_visc_diff_ratio")*width*width);
+    #if !HEXED_USE_MPI
     #pragma omp parallel for
+    #endif
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       double* av = elems[i_elem].laplacian_av_coef();
       double* forcing = elems[i_elem].art_visc_forcing();
@@ -864,7 +926,9 @@ void Solver::update_art_visc_elwise(double width, bool pde_based) {
                       [](Element& elem, int i_vert)->double&{return elem.vertex_elwise_av(i_vert);},
                       true);
     Mat<dyn, dyn> interp = Gauss_lobatto(2).interpolate(basis.nodes());
+    #if !HEXED_USE_MPI
     #pragma omp parallel for
+    #endif
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       Eigen::Map<Mat<>> qpoint_av(elems[i_elem].laplacian_av_coef(), params.n_qpoint());
       Eigen::Map<Mat<>> vert_av(&elems[i_elem].vertex_elwise_av(0), params.n_vertices());
@@ -885,7 +949,9 @@ void Solver::set_fix_nonphysical(bool value) {
 
 void Solver::set_uncertainty(const Element_func& func) {
   auto& elems = acc_mesh->elements();
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     elems[i_elem].uncertainty = func(elems[i_elem], basis, _namespace->get<double>("flow_time"))[0];
   }
@@ -893,7 +959,9 @@ void Solver::set_uncertainty(const Element_func& func) {
 
 void Solver::set_uncertainty(double value) {
   auto& elems = acc_mesh->elements();
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     elems[i_elem].uncertainty = value;
   }
@@ -904,7 +972,9 @@ void Solver::set_uncert_surface_rep(int bc_sn) {
   Mat<> orth = basis.orthogonal(basis.row_size - 2).cwiseProduct(basis.node_weights());
   Mat<> weights = math::pow_outer(basis.node_weights(), nd - 1);
   auto& elems = acc_mesh->elements();
+  #if !HEXED_USE_MPI
   //#pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     Element& elem = elems[i_elem];
     elem.uncertainty = 0;
@@ -934,6 +1004,7 @@ void Solver::_update_recursive(int preti_level, double safety) {
         .sw_car = stopwatch["cartesian"],
         .sw_def = stopwatch["deformed"],
         .sw_pr = stopwatch["prolong/restrict"],
+        .sw_transfer = stopwatch["transfer"],
         .dt = dt,
         .i_stage = i,
         .compute_residual = false,
@@ -1013,10 +1084,12 @@ void Solver::update() {
             }
             for (int i_sub = 0; i_sub < sub_iters; ++i_sub) {
               if (_time_scheme == explicit_steady) {
+                #if !HEXED_USE_MPI
                 #pragma omp parallel for
+                #endif
                 for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
                   Array<double> res_cache({params.n_var, params.n_qpoint()},
-                                          elems[i_elem].stage(2 + elems[i_elem].get_is_deformed()));
+                                          elems[i_elem].stage(2 + elems[i_elem].deformed()));
                   Array<double> state({params.n_var, params.n_qpoint()}, elems[i_elem].state());
                   res_cache = state;
                 }
@@ -1027,6 +1100,7 @@ void Solver::update() {
                   .sw_car = stopwatch["cartesian"],
                   .sw_def = stopwatch["deformed"],
                   .sw_pr = stopwatch["prolong/restrict"],
+                  .sw_transfer = stopwatch["transfer"],
                   .dt = dt/sub_iters,
                   .i_stage = i,
                   .compute_residual = false,
@@ -1044,10 +1118,12 @@ void Solver::update() {
                 ++inner;
               }
               if (_time_scheme == explicit_steady) {
+                #if !HEXED_USE_MPI
                 #pragma omp parallel for
+                #endif
                 for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
                   Array<double> res_cache({params.n_var, params.n_qpoint()},
-                                          elems[i_elem].stage(2 + elems[i_elem].get_is_deformed()));
+                                          elems[i_elem].stage(2 + elems[i_elem].deformed()));
                   Array<double> state({params.n_var, params.n_qpoint()}, elems[i_elem].state());
                   for (int i_var = 0; i_var < params.n_var; ++i_var) {
                     double n = normalization[i_var];
@@ -1082,11 +1158,13 @@ void Solver::update() {
   #if 0
   auto& elems = acc_mesh->elements();
   if (_time_scheme == explicit_steady) {
+    #if !HEXED_USE_MPI
     #pragma omp parallel for
+    #endif
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
       Array<double> curr_state = elem.flow_state();
-      Array<double> lagged_state({params.n_var, params.n_qpoint()}, elem.stage(2 + elem.get_is_deformed()));
+      Array<double> lagged_state({params.n_var, params.n_qpoint()}, elem.stage(2 + elem.deformed()));
       curr_state += 1e-4*(lagged_state - curr_state);
       lagged_state += 1e-4*(curr_state - lagged_state);
     }
@@ -1100,11 +1178,12 @@ void Solver::smooth_init_cond(Int n_iter) {
   printers::info("Smoothing initial state...");
   auto km = _kernel_mesh();
   Kernel_options opts {
-    stopwatch["fix nonphysical"]["cartesian"],
-    stopwatch["fix nonphysical"]["deformed"],
-    stopwatch["prolong/restrict"],
-    1.,
-    0,
+    .sw_car = stopwatch["fix nonphysical"]["cartesian"],
+    .sw_def = stopwatch["fix nonphysical"]["deformed"],
+    .sw_pr = stopwatch["prolong/restrict"],
+    .sw_transfer = stopwatch["transfer"],
+    .dt = 1.,
+    .i_stage = 0,
   };
   max_dt_fix_nonphysical(km, opts, 1., _namespace->get<double>("fix_nonphys_max_safety"), true);
   for (Int iter = 0; iter < n_iter; ++iter) {
@@ -1121,6 +1200,7 @@ void Solver::compute_residual(bool unsteady_implicit) {
     .sw_car = stopwatch["cartesian"],
     .sw_def = stopwatch["deformed"],
     .sw_pr = stopwatch["prolong/restrict"],
+    .sw_transfer = stopwatch["transfer"],
     .dt = 1.,
     .i_stage = 0,
     .compute_residual = true,
@@ -1147,7 +1227,9 @@ void Solver::update_preti_iters() {
   auto& elems = acc_mesh->elements();
   Mat<> weights_1d = basis.node_weights();
   Mat<> weights = math::pow_outer(weights_1d, params.n_dim);
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     double* res = elems[i_elem].residual_cache();
     elems[i_elem].residual = 0;
@@ -1165,7 +1247,9 @@ void Solver::update_preti_iters() {
   for (int level = 0; level < (int)_preti_masks.size(); ++level) {
     double max_res = 0;
     auto km = _preti_masks[level]->kernel_mesh;
+    #if !HEXED_USE_MPI
     #pragma omp parallel for reduction(max:max_res)
+    #endif
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       if (elems[i_elem].mask() == level) max_res = std::max(max_res, elems[i_elem].residual);
     }
@@ -1226,7 +1310,9 @@ void Solver::compute_spectral_uncertainty() {
   Array<double> state_min = Array<double>::make_uniform({nv}, huge);
   Array<double> state_max = Array<double>::make_uniform({nv}, -huge);
   auto& elems = acc_mesh->elements();
+  #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(min:state_min) reduction(max:state_max)
+  #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     Array<double> state = elems[i_elem].numeric_state();
     for (int i_var = 0; i_var < nv; ++i_var) {
@@ -1259,7 +1345,9 @@ void Solver::compute_spectral_uncertainty() {
     auto bc_fun = [this, &total_sq_flux, &total_area, &weights]() {
       apply_flux_bcs();
       Array<double> face_weights(math::pow_outer(basis.node_weights(), params.n_dim - 1));
+      #if !HEXED_USE_MPI
       #pragma omp parallel for reduction(+:total_sq_flux,total_area)
+      #endif
       for (auto& con : acc_mesh->neighbor_connections(true)) {
         auto dir = con.get_direction();
         if (!con.has_elements() || dir.i_dim[0] != dir.i_dim[1] || dir.rotate) continue;
@@ -1293,6 +1381,7 @@ void Solver::compute_spectral_uncertainty() {
       .sw_car = stopwatch["cartesian"],
       .sw_def = stopwatch["deformed"],
       .sw_pr = stopwatch["prolong/restrict"],
+      .sw_transfer = stopwatch["transfer"],
       .dt = 1.,
       .i_stage = 0,
       .compute_residual = true,
@@ -1319,7 +1408,9 @@ void Solver::update_bound_conds() {
   }
   auto inter {_interpreter()};
   auto bc_cons {acc_mesh->boundary_connections()};
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
     auto& con = bc_cons[i_con];
     int bc_sn = con.boundary_condition();
@@ -1339,13 +1430,17 @@ void Solver::compute_lts_constraints() {
   for (int i_term = 0; i_term < 2; ++i_term) {
     double safeties [] {1., huge};
     max_dt(safeties[i_term]/max_cheby, safeties[!i_term]);
+    #if !HEXED_USE_MPI
     #pragma omp parallel for
+    #endif
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       Eigen::Map<Mat<>>(elems[i_elem].residual_cache() + (params.n_dim + i_term)*nq, nq) = Eigen::Map<Mat<>>(elems[i_elem].time_step_scale(), nq);
     }
   }
   double min_ratio = huge;
+  #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(min:min_ratio)
+  #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     double* cache = elems[i_elem].residual_cache();
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
@@ -1391,11 +1486,15 @@ Is_physical_result Solver::is_physical() {
     }
     result.max_dissipation_diff = std::max(result.max_dissipation_diff, extreme_diss[1] - extreme_diss[0]);
   };
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     elems[i_elem].record = 0;
   }
+  #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(&&:result,finite)
+  #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
     check_phys(elem.state(), nq, params.n_var);
@@ -1404,7 +1503,9 @@ Is_physical_result Solver::is_physical() {
     }
   }
   auto& face_refs = _preti_masks[_preti_level]->kernel_mesh.face_refinements;
+  #if !HEXED_USE_MPI
   #pragma omp parallel for reduction (&&:result,finite)
+  #endif
   for (auto& vec : face_refs) {
     for (auto& ref : vec) {
       for (int i_fine = 0; i_fine < 2; ++i_fine) {
@@ -1442,7 +1543,9 @@ bool Solver::fix_nonphysical(double stability_ratio, int sub_iter) {
   }
   int nq = params.n_qpoint();
   auto& elems = _preti_masks[_preti_level]->kernel_mesh.elems;
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     double* state = elems[i_elem].state();
     for (int i_var = 0; i_var < params.n_var; ++i_var) {
@@ -1496,17 +1599,18 @@ bool Solver::fix_nonphysical(double stability_ratio, int sub_iter) {
     for (int inner = 0; inner < 100; ++inner, ++iter) {
       double dt = stability_ratio;
       Kernel_options opts {
-        stopwatch["fix nonphysical"]["cartesian"],
-        stopwatch["fix nonphysical"]["deformed"],
-        stopwatch["prolong/restrict"],
-        0.,
-        0,
-        false,
-        false,
+        .sw_car = stopwatch["fix nonphysical"]["cartesian"],
+        .sw_def = stopwatch["fix nonphysical"]["deformed"],
+        .sw_pr = stopwatch["prolong/restrict"],
+        .sw_transfer = stopwatch["transfer"],
+        .dt = 0.,
+        .i_stage = 0,
       };
       max_dt_fix_nonphysical(_kernel_mesh(), opts, dt, dt, true);
       auto bc_cons {acc_mesh->boundary_connections()};
+      #if !HEXED_USE_MPI
       #pragma omp parallel for
+      #endif
       for (int i_con = 0; i_con < bc_cons.size(); ++i_con) {
         bc_cons[i_con].ghost().flow_state()(0) = bc_cons[i_con].inside().flow_state()(0);
       }
@@ -1525,29 +1629,6 @@ bool Solver::fix_nonphysical(double stability_ratio, int sub_iter) {
 void Solver::reset_counters() {
   status.fix_nonphys_iters = 0;
   _namespace->assign("fix_iters", 0);
-}
-
-std::vector<double> Solver::integral_field(const Qpoint_func& integrand) {
-  Stopwatch_tree::Starter sw_starter(stopwatch["integrals"]["field"]);
-  // compute `n_dim`-dimensional quadrature weights from 1D weights
-  Eigen::VectorXd weights = math::pow_outer(basis.node_weights(), params.n_dim);
-  // now compute the integral with the above quadrature weights
-  Mat<dyn, dyn> integral = Mat<dyn, dyn>::Zero(integrand.n_var(params.n_dim), 1);
-  auto& elements = acc_mesh->elements();
-  #pragma omp parallel for reduction(+:integral)
-  for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
-    Element& element {elements[i_elem]};
-    double volume = element.nominal_volume();
-    for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) {
-      auto qpoint_integrand {integrand(element, basis, i_qpoint, _namespace->get<double>("flow_time"))};
-      for (unsigned i_var = 0; i_var < qpoint_integrand.size(); ++i_var) {
-        integral(i_var) += weights[i_qpoint]*volume*qpoint_integrand[i_var]*element.jacobian_determinant(i_qpoint);
-      }
-    }
-  }
-  stopwatch["integrals"]["field"].work_units_completed += 1;
-  stopwatch["integrals"].work_units_completed += 1;
-  return {integral.data(), integral.data() + integral.size()};
 }
 
 //! \cond
@@ -1591,7 +1672,9 @@ class Vis_evaluator {
                  double time, const Basis& basis, std::function<bool(T&)> mask) {
     auto visualizer = Visualizer::create(format, _n_dim, wireframe ? 1 : _n_dim_topo, name, _var_names,
                                          time, Visualizer::block);
+    #if !HEXED_USE_MPI
     #pragma omp parallel for
+    #endif
     for (Int i = 0; i < seq.size(); ++i) if (mask(seq[i])) {
       Array<double> qpoints {evaluate(seq[i])};
       Vis_data vis_dat(qpoints, basis);
@@ -1649,7 +1732,9 @@ void Solver::bounds_surface(std::string expr, int bc_sn, int n_sample = 20) {
     bounds(0)[i_var] = huge;
     bounds(1)[i_var] = -huge;
   }
+  #if !HEXED_USE_MPI
   //#pragma omp parallel for reduction(+:integral)
+  #endif
   for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
     auto& con {bc_cons[i_con]};
     if (con.boundary_condition() != bc_sn) continue;
@@ -1684,7 +1769,9 @@ void Solver::integrate_field(std::string expr) {
   Mat<> weights = math::pow_outer(basis.node_weights(), params.n_dim);
   // compute the integral
   Mat<dyn, dyn> integral = Mat<dyn, dyn>::Zero(var_names.size(), 1);
+  #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(+:integral)
+  #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
     double volume = math::pow(elem.nominal_size(), params.n_dim);
@@ -1693,8 +1780,16 @@ void Solver::integrate_field(std::string expr) {
       integral(i_var) += volume*weights.dot(qpoints(nd + i_var).vector());
     }
   }
-  for (int i_var = 0; i_var < (int)var_names.size(); ++i_var) {
-    _namespace->assign("integral_field_" + var_names[i_var], integral(i_var));
+  Mat<> reduced(var_names.size());
+  #if HEXED_USE_MPI
+  MPI_Reduce(integral.data(), reduced.data(), var_names.size(), MPI_DOUBLE, MPI_SUM, 0, MPI_COMM_WORLD);
+  #else
+  reduced = integral;
+  #endif
+  if (world_rank() == 0) {
+    for (int i_var = 0; i_var < (int)var_names.size(); ++i_var) {
+      _namespace->assign("integral_field_" + var_names[i_var], reduced(i_var));
+    }
   }
   ++stopwatch["integrals"]["field"].work_units_completed;
   ++stopwatch["integrals"].work_units_completed;
@@ -1707,15 +1802,15 @@ void Solver::integrate_surface(std::string expr, int bc_sn) {
   const int nq = params.n_qpoint();
   const int nfq = nq/basis.row_size;
   auto bc_cons {acc_mesh->boundary_connections()};
-  Boundary_connection* reference_con = nullptr;
-  for (auto& con : bc_cons) {
-    if (con.boundary_condition() == bc_sn) reference_con = &con;
-  }
-  if (!reference_con) return;
+  Tree dummy_tree(nd, 1);
+  Element dummy_elem(params, dummy_tree, true);
+  next::Mesh_blocks dummy_blocks(nd, basis);
+  dummy_elem.create_shape(dummy_blocks);
+  Boundary_connection dummy_con(dummy_elem.face(0), bc_sn, params.n_dim);
   Vis_evaluator<Boundary_connection> evaluator(
     _interpreter(),
     [&](Namespace& space, Boundary_connection& con){vis_variables::surface(space, con);},
-    expr, *reference_con, params.n_dim - 1
+    expr, dummy_con, params.n_dim - 1
   );
   std::vector<std::string> var_names = evaluator.var_names();
   Mat<> weights = math::pow_outer(basis.node_weights(), params.n_dim - 1);
@@ -1723,7 +1818,9 @@ void Solver::integrate_surface(std::string expr, int bc_sn) {
   compute_write_face(_kernel_mesh());
   // compute the integral
   Mat<dyn, dyn> integral = Mat<dyn, dyn>::Zero(var_names.size(), 1);
+  #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(+:integral)
+  #endif
   for (int i_con = 0; i_con < bc_cons.size(); ++i_con) {
     auto& con {bc_cons[i_con]};
     if (con.boundary_condition() != bc_sn) continue;
@@ -1741,8 +1838,16 @@ void Solver::integrate_surface(std::string expr, int bc_sn) {
       }
     }
   }
-  for (int i_var = 0; i_var < (int)var_names.size(); ++i_var) {
-    _namespace->assign("integral_surface_" + var_names[i_var], integral(i_var));
+  Mat<> reduced(var_names.size());
+  #if HEXED_USE_MPI
+  MPI_Reduce(integral.data(), reduced.data(), var_names.size(), MPI_DOUBLE, MPI_SUM, 0, MPI_COMM_WORLD);
+  #else
+  reduced = integral;
+  #endif
+  if (world_rank() == 0) {
+    for (int i_var = 0; i_var < (int)var_names.size(); ++i_var) {
+      _namespace->assign("integral_surface_" + var_names[i_var], reduced(i_var));
+    }
   }
   ++stopwatch["integrals"]["surface"].work_units_completed;
   ++stopwatch["integrals"].work_units_completed;
@@ -1812,7 +1917,9 @@ void Solver::visualize_contour(std::string format, std::string name, std::string
   auto visualizer = Visualizer::create(format, params.n_dim, params.n_dim - 1, name, var_names,
                                        _namespace->get<double>("flow_time"), Visualizer::block);
   Int n_write = 0;
+  #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(+:n_write)
+  #endif
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     Array<double> qpoints {evaluator.evaluate(elems[i_elem])};
     Vis_data data(qpoints, basis);
@@ -1840,7 +1947,9 @@ void Solver::vis_lts_constraints(std::string format, std::string name, int n_sam
   for (int i_term = 0; i_term < 2; ++i_term) {
     double safeties [] {1., huge};
     max_dt(safeties[i_term], safeties[!i_term]);
+    #if !HEXED_USE_MPI
     #pragma omp parallel for
+    #endif
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       Array<double> res_cache({params.n_var, nq}, elems[i_elem].residual_cache());
       res_cache(params.n_dim + i_term) = elems[i_elem].time_step_scale();
@@ -1855,7 +1964,9 @@ Array<double> Solver::skews() {
   auto& elems = acc_mesh->elements();
   Array<double> s({elems.size()});
   Equiangle_skewness equi;
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     s[i_elem] = equi(elems[i_elem], basis, _namespace->get<double>("flow_time"))[0];
   }

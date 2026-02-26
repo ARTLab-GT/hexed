@@ -7,6 +7,7 @@
 #include <hexed/Interpreter.hpp>
 #include <hexed/Path.hpp>
 #include <hexed/Printer.hpp>
+#include <hexed/constants.hpp>
 
 namespace hexed {
 
@@ -337,6 +338,20 @@ Interpreter::Interpreter(std::vector<std::string> preload)
       std::cout << std::flush; // apparently this is necessary sometimes?
       return _Dynamic_value(std::system(val.s->c_str()));
     }},
+    {"format_time", [this](const _Dynamic_value& val) {
+      double seconds;
+      if (val.i) seconds = val.i.value();
+      else if (val.d) seconds = val.d.value();
+      else HEXED_THROW("Can only format scalar numeric values as times.")
+      std::string result;
+      for (double unit : {constants::day, constants::hour, constants::minute, constants::second}) {
+        int n = seconds/unit;
+        result += str_cat(n, ":");
+        seconds -= n*unit;
+      }
+      result.pop_back();
+      return _Dynamic_value(result);
+    }},
   }
 , _bin_ops {
     {"^" , {1, _arithmetic_op<_pow<double>, _pow<int>>}}, // note: 0 is for unary ops
@@ -393,6 +408,7 @@ Interpreter::Interpreter(std::vector<std::string> preload)
   variables->assign<std::string>("except", "");
   // string conversion format
   variables->assign<std::string>("format_double", "%g");
+  variables->assign<int>("mpi_rank", world_rank());
   // load standard library
   for (auto file : preload) {
     exec(format_str(1000, "$read {%s}", file.c_str()));
@@ -425,7 +441,10 @@ void Interpreter::exec(std::string comms) {
 Interpreter Interpreter::make_sub() const {
   Interpreter inter(std::vector<std::string>{});
   #pragma omp critical
-  inter.variables->supers.push_back(variables);
+  {
+    inter.variables->supers.push_back(variables);
+    inter.subspace();
+  }
   return inter;
 }
 

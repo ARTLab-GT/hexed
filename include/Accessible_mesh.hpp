@@ -17,7 +17,7 @@ class Accessible_mesh : public Mesh {
   Storage_params params;
   Storage_params _def_params; // storage params for deformed elements which need 1 extra stage
   int n_vert;
-  double root_sz;
+  std::vector<std::unique_ptr<Tree>> _supporting_trees;
   std::array<std::vector<std::unique_ptr<Element>>, 2> _elements; // {cartesian, deformed}
   std::array<Vector_view<Element&, std::unique_ptr<Element>, ptr_convert<Element&, std::unique_ptr<Element>>>, 2>
     _dereferenced_elems;
@@ -28,7 +28,7 @@ class Accessible_mesh : public Mesh {
   std::array<std::vector<Neighbor_connection>, 2> _neighbor_cons;
   std::vector<std::vector<Face_refinement>> _face_refs;
   std::vector<Boundary_connection> _bound_cons;
-  int surf_bc_sn;
+  std::vector<std::vector<Remote_face>> _remote_faces;
   std::shared_ptr<Surface_geom> surf_geom;
   std::array<std::vector<Mortal_ptr<Neighbor_connection>>, 3> _extrude_cons;
   std::unique_ptr<Tree> tree; // could be null! don't forget to check
@@ -40,6 +40,9 @@ class Accessible_mesh : public Mesh {
   int _n_verts;
   Stopwatch_tree _stopwatch;
   Turbulence_model _turb;
+  // the following 2 are populated by `balance_load()`
+  Int _n_elems;
+  Int _n_per_proc;
 
   // masked sequences
   template <typename view_t, typename storage_t>
@@ -60,13 +63,12 @@ class Accessible_mesh : public Mesh {
     }
   };
 
-  // visualizes the mesh and returns the same string (used to manipulate `HEXED_ASSERT`)
-  std::string _vis_return(std::string);
   Element& _add_element(Tree&, bool is_deformed, int surface_face = next::Mesh_blocks::no_face);
+  Element& _find_element(Int index);
   bool intersects_surface(Tree*);
   bool is_surface(Tree*);
   // connects new elements in `mbt<element_t>()`. helper function for `refine`
-  void connect_new(int start_at, bool is_deformed);
+  void connect_new();
   // refines a tree and sets the flood fill status for any children that intersect the surface
   void refine_set_status(Tree*);
   void refine_by_record(bool is_deformed, int start, int end);
@@ -74,6 +76,7 @@ class Accessible_mesh : public Mesh {
   void purge();
   void delete_bad_extrusions();
   void deform();
+  bool _connect_faces(std::vector<Mortal_ptr<Face>>&, Connection_direction dir, std::string context);
   void _connect(std::array<std::vector<Element*>, 2> elems, Connection_direction dir, std::string context);
   void _connect(std::array<Element*, 2>, Connection_direction, std::string context = "");
   void _connect(Element*, std::vector<Element*>, Connection_direction,
@@ -88,7 +91,7 @@ class Accessible_mesh : public Mesh {
                  std::function<void(next::Vertex&)> snap);
   void _fit_surface();
   void _optimize(int min_pow, int max_pow, bool check_snapping);
-  void _add_tree_bcs(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs);
+  void _update_indices();
 
   public:
   //! \brief how far must the center of an element be from the geometry relative to the nominal size
@@ -96,11 +99,10 @@ class Accessible_mesh : public Mesh {
   double buffer_dist;
   /*!
    * \param params parameters specifying what data is stored in each Element (row size, number of dimensions, etc.)
-   * \param root_size defines the \ref root_size of the mesh.
    * \param turb defines the turbulence model that will be used by the solver,
    *     which is relevant because it determines the amound of memory that must be allocated for each element.
    */
-  Accessible_mesh(Storage_params params, double root_size, Turbulence_model turb);
+  Accessible_mesh(Storage_params params, Turbulence_model turb);
   /*! \brief Reads mesh from a file created by `Mesh::write`.
    * \details Acquires ownership of boundary condition pointers.
    * This variant is only for tree meshing.
@@ -109,7 +111,7 @@ class Accessible_mesh : public Mesh {
    */
   Accessible_mesh(std::string file_name, std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, Turbulence_model,
                   std::shared_ptr<Surface_geom> = {}, std::shared_ptr<Flow_bc> surface_bc = {});
-  inline double root_size() override {return root_sz;}
+  double root_size() const override;
   inline Storage_params storage_params() {return params;}
   inline Sequence<Element&>& categorized_elements(bool is_deformed) {return _dereferenced_elems[is_deformed];}
   //! \brief access all elements, both Cartesian and deformed
@@ -117,13 +119,14 @@ class Accessible_mesh : public Mesh {
   inline Sequence<Kernel_element&>& kernel_elements() {return kernel_elems;}
   next::Sequence<Neighbor_connection&> neighbor_connections(bool is_deformed);
   next::Sequence<std::vector<Face_refinement>&> face_refinements();
-  int add_boundary_condition(std::shared_ptr<Flow_bc>);
   inline next::Sequence<next::Vertex&> shape_vertices() {return _blocks.verts();}
   inline next::Sequence<next::Vertex&> shape_boundary_vertices() {return _blocks.boundary_verts();}
 
-  void add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, Mat<> origin = Mat<>::Zero(3)) override;
+  void add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, double root_size,
+                Mat<> origin = Mat<>::Zero(3)) override;
   void set_surface(std::shared_ptr<Surface_geom> geometry, std::shared_ptr<Flow_bc> surface_bc,
                    Eigen::VectorXd flood_fill_start = Eigen::VectorXd::Zero(3)) override;
+  void set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>> bcs) override;
   bool update(std::function<bool(Element&)> refine_criterion = criteria::always,
               std::function<bool(Element&)> unrefine_criterion = criteria::never) override;
   Adaptation_result plan_adaptation(std::function<bool(Element&, int)> refine_criterion,
@@ -179,6 +182,7 @@ class Accessible_mesh : public Mesh {
   Flow_bc& boundary_condition(int bc_sn) {return *bound_conds[bc_sn];}
   //! \returns a view of all connections between an element and a boundary condition
   next::Sequence<Boundary_connection&> boundary_connections();
+  void transfer_face_data(bool direction, Int start, Int stop);
   inline int n_elements() override {return elements().size();}
   //! convenience typedef for the Vector_view used to access Vertex objects
   //! \note test for this is in `test_Solver.cpp` so that the result can be visualized
@@ -189,6 +193,8 @@ class Accessible_mesh : public Mesh {
   void visualize_deformed(std::string format, std::string file_name, double time = 0);
   void visualize(std::string format, std::string file_name, double time = 0) override;
   inline const Stopwatch_tree& stopwatch_tree() const override {return _stopwatch;}
+  void balance_load() override;
+  void gather_load() override;
 };
 
 }

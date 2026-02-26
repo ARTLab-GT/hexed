@@ -87,6 +87,8 @@ void throw_critical(const char* message) {
   }
 }
 
+std::string process_info();
+
 } // namespace assert
 } // namespace hexed
 
@@ -103,8 +105,10 @@ void throw_critical(const char* message) {
   hexed::assert::throw_critical<__VA_ARGS__>(hexed::format_str( \
     "%s\n" \
     "  At: line %d of `%s`\n" \
-    "  In: %s", \
-    std::string(message).c_str(), __LINE__, __FILE__, __PRETTY_FUNCTION__).c_str()); \
+    "  In: %s%s", \
+    std::string(message).c_str(), __LINE__, __FILE__, __PRETTY_FUNCTION__, \
+    hexed::assert::process_info().c_str() \
+  ).c_str()); \
 }
 
 /*! \brief Assert something with an informative error message.

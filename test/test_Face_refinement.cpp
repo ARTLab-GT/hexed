@@ -43,7 +43,10 @@ TEST_CASE("Face_refinement") {
     std::vector<hexed::Face_refinement> face_refs;
     std::vector<hexed::Neighbor_connection> neighb_cons;
     SECTION("2 on 2") {
-      for (int i = 0; i < 4; ++i) elems.push_back(std::make_unique<hexed::Element>(params, tree, false));
+      for (int i = 0; i < 4; ++i) {
+        elems.push_back(std::make_unique<hexed::Element>(params, tree, false));
+        elems.back()->set_mask(i);
+      }
       face_refs.emplace_back(elems[0]->face(1), 0);
       face_refs.emplace_back(elems[1]->face(1), 0);
       face_refs.emplace_back(elems[2]->face(0), 1);
@@ -66,6 +69,7 @@ TEST_CASE("Face_refinement") {
           elems[2].get(), elems[2].get(), elems[3].get(), elems[3].get(),
         }));
         REQUIRE(face_refs[i_ref].get_direction() == hexed::Connection_direction{{0, 0}, {1, 0}, 2});
+        REQUIRE(face_refs[i_ref].mask() == 3);
       }
     }
     SECTION("1 on 4") {

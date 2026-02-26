@@ -50,8 +50,14 @@ class Tree : public Mortal {
    * \param origin sets the origin of the physical coordinate system.
    *   That is, the root element will have `nominal_position() == origin()`.
    *   `origin` must have at least `n_dim` elements, and only the first `n_dim` will be read.
+   * \param root_ref_level The `anisotropic_refinement_level()` of the root element.
+   *   Only used for transferring elements between processes.
+   * \param root_coords The `coordinates()` of the root element.
+   *   Only used for transferring elements between processes.
    */
-  Tree(int n_dim, double root_size, Mat<> origin = Mat<>::Zero(3));
+  Tree(int n_dim, double root_size, Mat<> origin = Mat<>::Zero(3),
+       Array<int> root_ref_level = Array<int>::make_uniform({3}, 0),
+       Array<Int> root_coords = Array<Int>::make_uniform({3}, 0));
   //! \brief Reads a tree from a file previously written with `write()`.
   //! \details New trees will automatically `update_indices()`
   //! (resulting in the same `leaf_index()` and `n_leaves()` as the original)
@@ -62,6 +68,9 @@ class Tree : public Mortal {
   const int n_dim;
   //! \brief `Element` generated from this tree (to be managed by the user of this class)
   Reciprocal_ptr<Tree, Element> elem;
+  //! \brief The index of the `Element` this tree is associated with, even if that element is on another process.
+  //! \details Initialized to -1 and populated by `Accessible_mesh`.
+  Int element_index;
   //! \brief As the name implies, used to store whatever random information you want
   std::vector<int> misc_data;
 

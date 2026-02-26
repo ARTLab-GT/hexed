@@ -89,6 +89,26 @@ av_advect_iters = 1
 av_diff_iters = 1
 {"Number of times to update the real flow equations for each nominal solver iteration."}
 flow_iters = 1
+{"Like \ref max_safety, but for artificial viscosity advection equation."}
+av_advect_max_safety = .7
+{"Like \ref max_safety, but for artificial viscosity diffusion equation."}
+av_diff_max_safety = .5
+{"Like \ref max_safety, but for the Eikonal equation for computing wall distance."}
+wall_dist_max_safety = .7
+{"Number of iterations of the wall distance equation to run after the initial mesh is generated.
+Each "iteration" consists of updating the wall distance gradient and then running
+\ref n_wall_dist_inner_iters iterations of a \ref n_cheby_wall_dist -stage Chebyshev scheme."}
+wall_dist_iters_initial = 100
+{"Number of iterations of the wall distance equation to run each time the mesh is updated.
+Each "iteration" consists of updating the wall distance gradient and then running
+\ref n_wall_dist_inner_iters iterations of a \ref n_cheby_wall_dist -stage Chebyshev scheme."}
+wall_dist_iters_update = 10
+{"Number of Chebyshev stages to use for the wall distance equation."}
+n_cheby_wall_dist = 10
+{"Number of iterations of the wall distance equation to run in between updates to the gradient.
+Updating the gradient too frequently can cause instability,
+whereas not updating it frequently enough will cause slow convergence."}
+n_wall_dist_inner_iters = 100
 
 {"
 Maximum allowable time step.
@@ -377,6 +397,12 @@ Results in a major robustness improvement and comes at a modest performance cost
 fix_nonphysical = true
 
 {"
+If the artificial viscosity equations explode, the solver will reinitialize the artificial viscosity variables,
+then run this many multiples of `av_advect_iters` and `av_diff_iters` to attempt to recover.
+"}
+fix_art_visc_iters = 1000
+
+{"
 Directory in which to write output files.
 Path can be relative or absolute.
 If the directory does not exist, it will be created.
@@ -558,6 +584,9 @@ final_unrefine_if = {false}
 
 {"The minimum ratio of the element size to the shock capturing width in \ref shock_refine_if "shock refinement"."}
 shock_refinement_floor = 1.5
+{"For the purpose of shock refinement, elements will be considered to have shocks if their artificial viscosity forcing
+exceeds `shock_refinement_threshold` times the local shock capturing width times the local flow speed."}
+shock_refinement_threshold = 1e-2
 
 {"
 Mesh refinement criterion for shock refinement.
@@ -813,10 +842,6 @@ tangency_tol_angle = 1*degree
 tangency_tol_subdiv = 10.
 initial_smoothing_iters = 10^4
 time_step_limit_threshold = 10.
-wall_dist_iters_initial = 100
-wall_dist_iters_update = 10
-n_cheby_wall_dist = 10
-n_wall_dist_inner_iters = 100
 freeze_pressure = false
 freestream_turbulence_intensity = 8.2e-4
 freestream_turbulence_length = -1.
@@ -880,10 +905,10 @@ $loop
 
 {"Number of sub-iterations to run in each nominal iteration
 to get an efficient balance between time spent on the flow and artificial viscosity equations."}
-shock_sub_iters = 12
+shock_sub_iters = 10
 {"Number of Chebyshev-acceleration stages to use for the artificial viscosity diffusion equation.
 For computational efficiency, this should usually be comparable to \ref shock_sub_iters ."}
-n_cheby_av = 12
+n_cheby_av = 10
 {"If \ref true, shock-capturing with smoothness-based artificial viscosity will be enabled.
 This is a novel artificial viscosity scheme specific to Hexed.
 See \cite smith-pierce_solver2024 for details."}

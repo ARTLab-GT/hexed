@@ -104,7 +104,6 @@ class Solver {
   /*!
    * \param n_dim number of dimensions
    * \param row_size row size of the basis (see \ref Terminology)
-   * \param root_mesh_size sets the value of `Mesh::root_mesh_size()`
    * \param time_scheme what numerical scheme to use for time integration
    * \param viscosity_model determines whether the flow has viscosity (natural, not artificial) and if so,
    * how it depends on temperature
@@ -121,7 +120,7 @@ class Solver {
    * potentially with some of the diffusion coefficients
    * (artificial viscosity, natural viscosity, thermal conductivity) set to zero.
    */
-  Solver(int n_dim, int row_size, double root_mesh_size, Time_scheme time_scheme,
+  Solver(int n_dim, int row_size, Time_scheme time_scheme,
          Transport_model viscosity_model = inviscid, Transport_model thermal_conductivity_model = inviscid,
          Turbulence_model turbulence_model = laminar,
          std::shared_ptr<Namespace> space = std::make_shared<Namespace>());
@@ -165,6 +164,8 @@ class Solver {
   //! \brief set the flow state from an HIL expression
   //! \details `espression` must set the variables `momentum0`, ..., `momentum[n_dim - 1]`, `density`, `energy`
   void initialize(std::string expression);
+  //! \brief Initializes the smoothness-based artificial viscosity variables.
+  void init_art_visc();
   bool using_art_visc(); //!< \brief returns `true` if artificial viscosity is currently turned on
   void set_art_visc_off(); //!< \brief turns off artificial viscosity
   //! \brief turns on artificial viscosity and initializes coefficient to a uniform value
@@ -220,7 +221,8 @@ class Solver {
   //! \brief check whether flowfield is physically admissible (e.g. density and energy are positive)
   Is_physical_result is_physical();
   //! \brief updates the aritificial viscosity coefficient based on smoothness of the flow variables
-  void update_art_visc_smoothness();
+  //! \returns `true` iff the computed artificial viscosity is finite everywhere.
+  bool update_art_visc_smoothness();
   /*! \brief (experimental) sets artificial viscosity based on elementwise smoothness
    * \details Based on the work of Persson et al. on artificial viscosity with elementwise smoothness indicators.
    * Implemented primarily for evaluating the difference
@@ -250,7 +252,6 @@ class Solver {
   //! \brief obtain performance data
   const Stopwatch_tree& stopwatch_tree();
   //! \brief compute an integral over the entire flow field at the current time
-  std::vector<double> integral_field(const Qpoint_func& integrand);
   void integrate_field(std::string expression);
   //! \brief compute an integral over all surfaces where a particular boundary condition has been enforced
   void integrate_surface(std::string expression, int bc_sn);

@@ -32,7 +32,6 @@ contour1 = {pos1 - pos2}
 contour2 = {wall_distance - 1e-4}
 vis_field = false
 
-$plot_history
 $simulate
 vis_field = true
 visualize

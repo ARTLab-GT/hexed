@@ -77,3 +77,5 @@ residual_energy = 0.
 
 {"Will be set to \ref true if some surface geometry is loaded."}
 has_geometry = false
+
+allow_refinement = false

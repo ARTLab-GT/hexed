@@ -4,8 +4,6 @@
 
 namespace hexed::vis_variables {
 
-std::string index(std::string name, int i) {return name + std::to_string(i);}
-
 void element(Namespace& space, Element& elem) {
   space.assign("is_extruded", int(elem.is_extruded()));
   space.assign("ref_level", elem.refinement_level());
@@ -34,13 +32,13 @@ void element(Namespace& space, Element& elem) {
   Gauss_legendre basis(params.row_size);
   Array<double> mean_shape = elem.mean_shape(basis);
   for (int i_dim = 0; i_dim < 3; ++i_dim) {
-    space.assign(index("center", i_dim), center(i_dim));
-    space.assign(index("aniso_ref_level", i_dim),
+    space.assign(str_cat("center", i_dim), center(i_dim));
+    space.assign(str_cat("aniso_ref_level", i_dim),
                  i_dim < params.n_dim ? elem.tree.value().anisotropic_refinement_level()[i_dim] : 0);
-    space.assign(index("nominal_shape", i_dim), i_dim < params.n_dim ? elem.nominal_shape(i_dim) : 0.);
-    space.assign(index("spectral_uncertainty", i_dim), i_dim < params.n_dim ? elem.spectral_uncert()[i_dim] : 0);
+    space.assign(str_cat("nominal_shape", i_dim), i_dim < params.n_dim ? elem.nominal_shape(i_dim) : 0.);
+    space.assign(str_cat("spectral_uncertainty", i_dim), i_dim < params.n_dim ? elem.spectral_uncert()[i_dim] : 0);
     space.assign("flux_uncertainty", elem.flux_uncert);
-    space.assign<int>(index("sharp", i_dim), elem.is_sharp(i_dim));
+    space.assign<int>(str_cat("sharp", i_dim), elem.is_sharp(i_dim));
     space.assign(str_cat("mean_shape", i_dim), i_dim < params.n_dim ? mean_shape[i_dim] : 0.);
   }
   space.assign("max_bulk_art_visc", Array<double>({params.n_qpoint()}, elem.bulk_av_coef()).extreme(1));
@@ -94,10 +92,10 @@ void element(Namespace& space, Element& elem) {
 void position(Namespace& space, Element& elem, const Basis& basis) {
   Array<double> pos {elem.position(basis)};
   for (int i_dim = 0; i_dim < pos.shape()[0]; ++i_dim) {
-    space.assign(index("pos", i_dim), pos(i_dim).copy());
+    space.assign(str_cat("pos", i_dim), pos(i_dim).copy());
   }
   for (int i_dim = pos.shape()[0]; i_dim < 3; ++i_dim) {
-    space.assign(index("pos", i_dim), 0.);
+    space.assign(str_cat("pos", i_dim), 0.);
   }
   double* jac = elem.jacobian_determinant();
   int nq = elem.storage_params().n_qpoint();
@@ -176,16 +174,16 @@ void surface(Namespace& space, Boundary_connection& con) {
   }
   // assign variables
   for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-    space.assign(index("pos", i_dim), pos(i_dim).copy());
-    space.assign(index("normal", i_dim), nrml(i_dim).copy());
-    space.assign(index("visc_stress", i_dim), flux(i_dim).copy());
-    space.assign(index("momentum", i_dim), state(i_dim).copy());
+    space.assign(str_cat("pos", i_dim), pos(i_dim).copy());
+    space.assign(str_cat("normal", i_dim), nrml(i_dim).copy());
+    space.assign(str_cat("visc_stress", i_dim), flux(i_dim).copy());
+    space.assign(str_cat("momentum", i_dim), state(i_dim).copy());
   }
   for (int i_dim = params.n_dim; i_dim < 3; ++i_dim) {
-    space.assign(index("pos", i_dim), 0.);
-    space.assign(index("normal", i_dim), 0.);
-    space.assign(index("visc_stress", i_dim), 0.);
-    space.assign(index("momentum", i_dim), 0.);
+    space.assign(str_cat("pos", i_dim), 0.);
+    space.assign(str_cat("normal", i_dim), 0.);
+    space.assign(str_cat("visc_stress", i_dim), 0.);
+    space.assign(str_cat("momentum", i_dim), 0.);
   }
   space.assign("density", state(params.n_dim).copy());
   space.assign("energy", state(params.n_dim + 1).copy());

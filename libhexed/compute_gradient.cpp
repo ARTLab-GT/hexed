@@ -7,7 +7,9 @@ namespace hexed {
 void compute_gradient(Kernel_mesh mesh, Kernel_options opts, std::function<void()> state_bc,
                       std::function<void()> flux_bc, int read_offset, int write_offset) {
   const int nq = math::pow(mesh.row_size, mesh.n_dim);
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < mesh.elems.size(); ++i_elem) {
     double* tss = mesh.elems[i_elem].time_step_scale();
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) tss[i_qpoint] = 1.;

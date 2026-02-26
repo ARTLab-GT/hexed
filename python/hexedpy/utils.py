@@ -7,6 +7,7 @@ import time
 import re
 import pandas as pd
 import warnings
+import sys
 
 ## \namespace hexedpy.utils
 # \brief A Python module with random tools that are useful for Hexed simulations.
@@ -145,6 +146,16 @@ def read_history(output_directory):
         col_data.append(row)
     return pd.DataFrame(data = col_data, columns = col_names)
 
+def plot_history():
+    r"""! \brief Creates a `History_plot` from the directory specified by `sys.argv[1]`.
+    \details If no arguments are specified, defaults to `hexed_out`.
+    """
+    if (len(sys.argv) > 1):
+        wd = sys.argv[1]
+    else:
+        wd = "hexed_out"
+    History_plot(wd)
+
 class History_plot:
     r"""! \brief creates a real-time, interactive plot of the convergence history
     \details Convergence history is obtained from the `output.txt` file which contains the console output of \ref hexecute.
@@ -152,20 +163,30 @@ class History_plot:
     Columns with names ending in `residual` or `error` will be plotted on a log scale.
     A `History_plot` instance should be created in a separate process from the solver
     but may be created before, after, or during the simulation---the plot will not appear until an `output.txt` file exists.
-    A `History_plot` can be created directly from the \ref hil "HIL" solver script with $\ref plot_history.
+    A `History_plot` can be created directly from the \ref hil "HIL" solver script with \ref plot_history.
     """
     ## \brief names of output columns __not__ to plot
     ## \details You may modify this variable for the class or for instances
     column_blacklist = ["flow_time", "time_step", "time_stage"]
 
     def _infinite_generator(self):
-        while not self._stop:
+        while True:
             yield None
 
     def _read_new_lines(self):
-        if not os.path.exists(self._directory + "output.txt"): return
-        with open(self._directory + "output.txt", "rb") as output_file:
-            output_file.seek(self._file_position, 0)
+        file_names = [self._directory + "output.txt", self._directory + "output0.txt"]
+        exists = [os.path.exists(f) for f in file_names]
+        assert sum(exists) < 2, "Both serial and parallel outputs present."
+        if sum(exists) < 1: return
+        with open(file_names[exists[1]], "rb") as output_file:
+            time = int(output_file.readline().decode("utf-8").split("(")[-1].split(" ")[0])
+            if time > self._time:
+                if self._time > 0:
+                    self._data = self._data.loc[[], :]
+                    self._set_lims()
+                self._time = time
+                self._file_position = 0
+            output_file.seek(self._file_position)
             self._lines += [line.decode("utf-8") for line in output_file.readlines()]
             self._file_position = output_file.tell()
 
@@ -181,6 +202,7 @@ class History_plot:
         self._data = None
         self._lines = []
         self._monitor_window = None
+        self._time = -1
         while self._data is None:
             self._read_new_lines()
             while self._lines:
@@ -207,6 +229,16 @@ class History_plot:
                             blit = False, repeat = False, interval = int(self._interval*1e3), cache_frame_data = False)
         plt.show()
 
+    def _set_lims(self):
+        for i_col in range(len(self._plot_columns)):
+            col = self._plot_columns[i_col]
+            label = col.replace("_", " ")
+            self._axs[i_col].set_xlim(0., 1.)
+            self._axs[i_col].set_ylabel(label)
+            if label.endswith("residual") or label.endswith("error"):
+                self._axs[i_col].set_ylim(0.1, 1.)
+                self._axs[i_col].set_yscale("log")
+
     def _init(self):
         self._curves = []
         self._stats = {}
@@ -218,22 +250,18 @@ class History_plot:
                 label = label + "s"
             ax = self._axs[i_col]
             self._curves.append(ax.plot([], [])[0])
-            ax.set_xlim(0., 1.)
             ax.grid(True)
             if label == "unsteady residual":
                 ax.set_xlabel("total iteration")
                 self._i_unsteady_res = i_col
             else:
                 ax.set_xlabel("iteration")
-            ax.set_ylabel(label)
-            if label.endswith("residual") or label.endswith("error"):
-                self._axs[i_col].set_ylim(0.1, 1.)
-                self._axs[i_col].set_yscale("log")
             self._stats[col] = [
                 ax.plot([], [], color="black")[0],
                 ax.plot([], [], color="grey", linestyle="dashed")[0],
                 ax.plot([], [], color="grey", linestyle="dashed")[0],
             ]
+        self._set_lims()
         if self._i_unsteady_res >= 0:
             self._iter_scatter = self._axs[self._i_unsteady_res].plot([], [], color="black", linestyle="", marker="o")[0]
         return self._curves
@@ -242,8 +270,6 @@ class History_plot:
         self._read_new_lines()
         while self._lines:
             line = self._lines.pop(0)
-            if line.startswith("simulation complete"):
-                self._stop = True
             try:
                 status_data = pd.read_csv(self._directory + "status_data.txt", delimiter=":", names=["parameter", "value"], index_col=0, na_values=["+nan"])
                 assert status_data["value"].dtype == np.float64
@@ -307,9 +333,13 @@ class History_plot:
                 x = self._data["iteration"]
             x = np.array(x, dtype=np.int64)
             mask = np.concatenate([x[:-1] != x[1:], [True]])
+            if len(self._data["iteration"]) == 0:
+                mask = []
             self._curves[i_col].set_data(x[mask], self._data[self._plot_columns[i_col]][mask])
         if self._i_unsteady_res >= 0:
             x = np.array(self._data["iteration"], dtype=np.int64)
             mask = np.concatenate([[True], x[1:] != x[:-1]])
+            if len(self._data["iteration"]) == 0:
+                mask = []
             self._iter_scatter.set_data(self._data["total_iteration"][mask], self._data["unsteady_residual"][mask])
         return self._curves

@@ -10,6 +10,7 @@ struct Kernel_options {
   Stopwatch_tree& sw_car;
   Stopwatch_tree& sw_def;
   Stopwatch_tree& sw_pr;
+  Stopwatch_tree& sw_transfer;
   double dt;
   int i_stage;
   bool compute_residual = false;

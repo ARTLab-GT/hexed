@@ -17,7 +17,6 @@
 namespace hexed {
 
 class Tree;
-class Accessible_mesh;
 
 /*! \brief Stores data associated with one mesh element.
  * \details Container only---does not have implementations of or information about the basis and algorithms.
@@ -32,7 +31,7 @@ class Element : public Kernel_element, public Mortal {
   private:
   int n_dof;
   int n_vert;
-  int data_size;
+  int _data_size;
   int face_size;
   Eigen::VectorXd data;
   Array<double> _vertex_data;
@@ -44,7 +43,6 @@ class Element : public Kernel_element, public Mortal {
   std::vector<Face> _faces;
   Array<int> _refinement_data;
   int _get_i_bf();
-  friend Accessible_mesh; // necessary for `Accessible_mesh::set_mask`... need a better way to do this
 
   public:
   std::array<Int, 6> face_record; //!< \brief for algorithms to book-keep information related to faces
@@ -60,7 +58,6 @@ class Element : public Kernel_element, public Mortal {
   double flux_uncert;
   Lock lock; //!< \brief for any tasks where multiple threads might access an element simultaneously
   bool has_shock;
-  bool spread_shock;
 
   Element(Storage_params, Tree& tree, bool is_deformed);
   //! \details Can't copy an Element. Doing so would have to either duplicate or break vertex connections,
@@ -69,7 +66,7 @@ class Element : public Kernel_element, public Mortal {
   Element& operator=(const Element&) = delete;
   ~Element() = default;
 
-  inline bool get_is_deformed() {return _is_def;}
+  inline int data_size() const {return data.size();}
   bool is_extruded();
   Storage_params storage_params() const;
   Array<double> position(const Basis&) const;
@@ -98,6 +95,7 @@ class Element : public Kernel_element, public Mortal {
   double* bulk_av_coef(); //!< layout: [i_qpoint]
   double* laplacian_av_coef(); //!< layout: [i_qpoint]
   double* art_visc_forcing(); //!< layout: [i_forcing][i_qpoint]
+  void set_mask(int);
   //! \brief returns whether the element is included in the masked mesh.
   //! \details value can be set with `Accessible_mesh::set_mask`
   int mask() const override {return _mask;}
@@ -152,4 +150,5 @@ class Element : public Kernel_element, public Mortal {
 };
 
 }
+#include "Tree.hpp"
 #endif

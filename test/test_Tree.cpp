@@ -22,6 +22,13 @@ TEST_CASE("Tree") {
   REQUIRE_THAT(tree3.nominal_position(), Catch::Matchers::RangeEquals(hexed::Mat<3>::Zero(),
                                                                       hexed::math::Approx_equal(0., 1e-16)));
 
+  SECTION("root refinement level") {
+    hexed::Tree t(2, .3, hexed::Mat<>::Zero(2), hexed::Array<int>::make(3, 4));
+    REQUIRE_THAT(t.anisotropic_refinement_level(), Catch::Matchers::RangeEquals(std::vector<int>{3, 4}));
+    REQUIRE_THAT(t.nominal_shape(), Catch::Matchers::RangeEquals(std::vector<double>{.3/8., .3/16.},
+                                                                 hexed::math::Approx_equal()));
+  }
+
   // (un)refinement
   REQUIRE(tree2.parent() == nullptr);
   REQUIRE(tree2.children().empty());

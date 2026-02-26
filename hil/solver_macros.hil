@@ -34,6 +34,7 @@ start = {
     case1 = {$set_shock; $set_ramping}
     $$({case} + capture_shocks)
     compute_freestream
+    synch_variables
     create_solver
     init_residual_momentum = 0.
     init_residual_density = 0.
@@ -59,6 +60,7 @@ start = {
     case1 = {iteration_expr = iteration_expr + {flow_time = flow_time; time_step = time_step;}}
     $$({case} + !steady)
     println({    Monitor window: } + monitor_window)
+    synch_variables
 }
 
 {"
@@ -149,6 +151,7 @@ iterate = {
         $$({case} + (!steady & implicit))
     }
     $$({case} + (hexed_time_step_done & !hexed_done))
+    synch_variables
 }
 
 {"
@@ -157,6 +160,7 @@ Assumes that the mesh has already been generated and the flow state initialized.
 If you want those steps to be done automatically as well, use \ref simulate instead.
 "}
 solve = {
+    solution_start_time = steady_time
     compute_residuals
     case0 = {}
     case1 = {
@@ -175,28 +179,22 @@ solve = {
     while = {!hexed_done}
     do = {$iterate}
     $loop
+    solution_time = steady_time - solution_start_time
     $print_final
     $write_final
     $vis_final
 }
 
 {"
-Shows a real-time plot of the convergence history in a separate window with [Matplotlib](https://matplotlib.org/).
-Obviously, you should not do this if you are in a remote session with ssh.
-"}
-plot_history = {
-    shell({python3 -c "from hexedpy.utils import History_plot;History_plot('} + working_dir + {')" &})
-}
-
-{"
 Runs the simulation.
 If you call this after defining your input parameters, you don't need to call any other macros.
-You may wish to call \ref plot_history before calling `simulate`, but this is optional.
 "}
 simulate = {
     $start
     mesh
     init_state
+    synch_variables
+    balance_load
     $solve
 }
 
@@ -212,6 +210,7 @@ read_restart = {
     println {reading restart data...}
     $read(input_data + {.status.hil})
     $setup_io
+    synch_variables
     create_solver
     read_mesh
     hexed_mesh_init = true
@@ -248,10 +247,8 @@ print_final = {
     case0 = {println{simulation complete}}
     case1 = {print_type = {error}; println{simulation failed}}
     print_emph = true; $$({case} + hexed_failed)
-    println({wall clock time = } + wall_time + {s = } + wall_time/minute + {min = } + wall_time/hour + {hr})
-    println {}
-    println {performance summary:}
-    println performance_report
+    println({total wall clock time = } + wall_time + {s = } + format_time(wall_time))
+    println({solution wall clock time = } + solution_time + {s = } + format_time(solution_time))
 }
 
 {"

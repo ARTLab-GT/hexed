@@ -22,7 +22,7 @@ class Mesh {
   public:
   virtual ~Mesh() = default;
   //! \returns Nominal size (\f$\Delta h\f$) of elements with refinement level 0.
-  virtual double root_size() = 0;
+  virtual double root_size() const = 0;
 
   /*! \brief Initializes meshing with bin/quad/[octree](https://en.wikipedia.org/wiki/Octree) topology.
    * \details Creates a tree initialized with one element with ref level 0.
@@ -34,9 +34,11 @@ class Mesh {
    *   E.g. `extremal_bcs[0]` is the boundary condition to apply to the minimum \f$x_0\f$ face,
    *   `extremal_bcs[1]` is the BC for the maximum \f$x_0\f$ face,
    *   `extremal_bcs[2]` is for minimum \f$x_1\f$.
+   * \param root_size The side length of the tree root.
    * \param origin The minimal corner of the tree root will be located at `origin`.
    */
-  virtual void add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, Mat<> origin = Mat<>::Zero(3)) = 0;
+  virtual void add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, double root_size,
+                        Mat<> origin = Mat<>::Zero(3)) = 0;
   /*! \brief Defines the surface geometry to be meshed as a boundary.
    * \details
    * The geometric surface represented by `geometry` is now a boundary of the domain
@@ -68,6 +70,9 @@ class Mesh {
    */
   virtual bool update(std::function<bool(Element&)> refine_criterion = criteria::always,
                       std::function<bool(Element&)> unrefine_criterion = criteria::never) = 0;
+  //! \brief Sets the extremal and surface boundary conditions for a supporting process.
+  //! \details Boundary condition vector must have size `2*n_dim + 1`.
+  virtual void set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>>) = 0;
   struct Adaptation_result {
     Int n_refine;
     Int n_coarsen;
@@ -95,6 +100,12 @@ class Mesh {
   //! \brief visualize the mesh
   //! \details For debugging. For actual simulations, use `Solver::visualize_field`.
   virtual void visualize(std::string format, std::string file_name, double time = 0) = 0;
+  //!\}
+
+  //! \name MPI
+  //!\{
+  virtual void balance_load() = 0;
+  virtual void gather_load() = 0;
   //!\}
 };
 

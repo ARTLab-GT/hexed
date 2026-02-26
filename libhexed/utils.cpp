@@ -1,4 +1,7 @@
 #include <hexed/utils.hpp>
+#if HEXED_USE_MPI
+#include <mpi.h>
+#endif
 
 namespace hexed {
 
@@ -45,6 +48,22 @@ std::string to_string(Mat<dyn, dyn> mat) {
     s += "\n";
   }
   s += "}";
+  return s;
+}
+
+int world_rank() {
+  int r = 0;
+  #if HEXED_USE_MPI
+  MPI_Comm_rank(MPI_COMM_WORLD, &r);
+  #endif
+  return r;
+}
+
+int world_size() {
+  int s = 1;
+  #if HEXED_USE_MPI
+  MPI_Comm_size(MPI_COMM_WORLD, &s);
+  #endif
   return s;
 }
 

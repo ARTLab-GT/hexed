@@ -66,7 +66,7 @@ class Namespace {
   template<typename T> void assign(std::string name, T value);
   template<typename T> void assign_default(std::string name, T value);
   template<typename T> std::optional<T> lookup(std::string name);
-  template<typename T, typename Error_type = std::runtime_error> T get(std::string name, std::string message = "");
+  template<typename T, typename Error_type = assert::Internal_error> T get(std::string name, std::string message = "");
   std::vector<std::string> names() const;
   void assign_array(Array<double>, std::string name);
 };
