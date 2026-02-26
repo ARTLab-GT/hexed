@@ -513,9 +513,11 @@ void Solver::update_wall_dist(Int n_iter) {
     .dt = 1.,
     .i_stage = 0,
   };
+  auto& elems = acc_mesh->elements();
   Int n_cheby = _namespace->get<int>("n_cheby_wall_dist");
   double cheby_safety = _namespace->get<double>("cheby_safety");
   int n_inner = _namespace->get<int>("n_wall_dist_inner_iters");
+  double safety = _namespace->get<double>("wall_dist_max_safety");
   for (Int i_iter = 0; i_iter < n_iter; ++i_iter) {
     printers::info(str_cat("    Iteration ", i_iter, "\n"));
     compute_gradient(_preti_masks[0]->kernel_mesh, opts, state_bc, flux_bc,
@@ -524,8 +526,15 @@ void Solver::update_wall_dist(Int n_iter) {
     for (int j_iter = 0; j_iter < n_inner; ++j_iter) {
       for (int i_cheby = 0; i_cheby < n_cheby; ++i_cheby) {
         opts.dt = math::chebyshev_step(n_cheby, i_cheby, cheby_safety);
-        compute_eikonal(_preti_masks[0]->kernel_mesh, opts, .7, .7, state_bc, flux_bc, .1, 3., .0);
+        compute_eikonal(_preti_masks[0]->kernel_mesh, opts, safety, safety, state_bc, flux_bc, .1, 3., .0);
       }
+    }
+    #if !HEXED_USE_MPI
+    #pragma omp parallel for
+    #endif
+    for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+      double norm_sq = Array<double>({params.n_qpoint()}, elems[i_elem].laplacian_av_coef()).norm_squared();
+      HEXED_ASSERT(std::isfinite(norm_sq), "Wall distance equations exploded.", assert::Numerical_exception)
     }
   }
   printers::info(" done.\n");
