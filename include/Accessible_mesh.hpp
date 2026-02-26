@@ -99,7 +99,6 @@ class Accessible_mesh : public Mesh {
   double buffer_dist;
   /*!
    * \param params parameters specifying what data is stored in each Element (row size, number of dimensions, etc.)
-   * \param root_size defines the \ref root_size of the mesh.
    * \param turb defines the turbulence model that will be used by the solver,
    *     which is relevant because it determines the amound of memory that must be allocated for each element.
    */

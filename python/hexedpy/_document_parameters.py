@@ -33,7 +33,7 @@ There are also some, such as \ref air_viscosity,
 which are simply predefined constants that may be useful in your input files.
 """, "solver_macros": r"""
 These are builtin \ref Macros which you can execute with the `$` operator.
-Some of these, like \ref plot_history and \ref simulate , are intended for you to use directly.
+Some of these, like \ref simulate , are intended for you to use directly.
 Others, like \ref iterate , are internal macros that are typically called by other builtin macros,
 but you can still call them yourself or edit them to change the builtin behavior if you desire.
 """}
@@ -78,13 +78,13 @@ for fname in ["input_parameters", "output_parameters", "solver_macros"]:
         output_file.write(output_text)
     all_names += processed.keys()
 
-with open(f"{source_dir}/libhexed/Case.cpp", "r") as input_file:
+with open(f"{source_dir}/libhexed/Case_create_heisenbergs.cpp", "r") as input_file:
     input_text = input_file.read();
     processed = {}
     for command in input_text.split('/*"')[1:]:
         doc, rest = command.split('"*/')
         try:
-            name = rest.split('create("')[1].split('"')[0]
+            name = rest.split("_create_heisenberg")[1].split('>("')[1].split('"')[0]
         except Exception as e:
             print(rest)
             raise e
