@@ -1950,7 +1950,14 @@ void Accessible_mesh::connect_new() {
       for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
         Tree* n = t.find_neighbor(i_face);
         if (n) {
-          auto neighbs = t.find_connection_neighbors(i_face);
+          Tree::Connection_neighbors neighbs;
+          try {
+            neighbs = t.find_connection_neighbors(i_face);
+          } catch (const assert::Internal_error& except) {
+            tree->visualize("default", "whole_tree");
+            t.visualize("default", "bad_tree");
+            HEXED_THROW(str_cat(except.message(), "\ni_face = ", i_face, "\nIn `Accessible_mesh::connect_new"))
+          }
           bool valid = true;
           std::multiset<Int> ranks;
           Int min_index = std::numeric_limits<Int>::max();
@@ -2101,7 +2108,7 @@ bool Accessible_mesh::needs_refine(Tree* t) {
     auto dir = compute_direction(params.n_dim, i_face);
     auto neighbors = t->find_neighbors(dir);
     int rl = t->refinement_level();
-    auto too_fine = [rl](Tree* ptr){return exists(ptr) && ptr->refinement_level() > rl + 1;};
+    auto too_fine = [rl](Tree* ptr){return ptr->refinement_level() > rl + 1;};
     if (std::any_of(neighbors.begin(), neighbors.end(), too_fine)) return true;
     if (t->elem) {
       // also check the diagonal neighbors since they could be extrusion neighbors
@@ -2906,16 +2913,25 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
     // ref level smoothing: refine elements to satisfy solver requirements on neighbors
     do {
       changed = false;
-      #pragma omp parallel for
-      for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-        auto& elem = elems[i_elem];
-        if (elem.record != 2 && elem.tree) {
-          if (needs_refine(elem.tree.get())) {
+      auto task = [this, &elems, &changed](Tree& t) {
+        if (!t.is_leaf()) return;
+        if (exists(&t)) {
+          auto& elem = *t.elem;
+          if (elem.record != 2) {
+            if (needs_refine(elem.tree.get())) {
+              changed = true;
+              elem.record = 1;
+            }
+          }
+        } else {
+          if (needs_refine(&t)) {
             changed = true;
-            elem.record = 1;
+            t.refine();
+            for (Tree* child : t.children()) child->set_status(t.get_status());
           }
         }
-      }
+      };
+      tree->traverse(task);
       for (bool is_deformed : {0, 1}) refine_by_record(is_deformed, 0, _dereferenced_elems[is_deformed].size());
     } while (changed);
     purge();
