@@ -13,9 +13,6 @@ target_thickness = .01
 reynolds = (5/target_thickness)^2
 monitor_vars = {drag_coef = drag_coef;}
 
-amr = false
-fix_nonphysical = false
-
 $simulate
 vis_csv = true
 vis_xdmf = false

@@ -12,10 +12,5 @@ vis_freq = 10000
 adapt_freq = 10000
 write_freq = 10000
 
-fix_nonphysical = false
-amr = false
-vis_field_vars = vis_field_vars + {jacobian_determinant = jacobian_det; tss = tss;}
-working_dir = {hexed_out_opt}
-
 $simulate
 $print_force
