@@ -4,19 +4,19 @@
 namespace hexed {
 
 Stopwatch_tree::Starter::Starter(Stopwatch_tree& t) : _tree{t} {
-  _tree.stopwatch.start();
-  if (_tree._parent) if (!_tree._parent->stopwatch.running()) {
+  if (_tree._parent) if (!_tree._parent->_stopwatch.running()) {
     _parent = std::make_unique<Starter>(*_tree._parent);
   }
+  _tree.start();
 }
 
 std::string Stopwatch_tree::_indented_report(std::string indent) const {
   std::string rpt;
   if (work_unit_name.empty()) rpt = "Total:\n";
   else {
-    rpt = format_str(500, "%i %ss completed in %g s", work_units_completed, work_unit_name.c_str(), stopwatch.time());
+    rpt = format_str(500, "%i %ss completed in %g s", work_units_completed, work_unit_name.c_str(), _stopwatch.time());
     if (work_units_completed) {
-      rpt += format_str(500, " at %g s / %s", stopwatch.time()/work_units_completed, work_unit_name.c_str());
+      rpt += format_str(500, " at %g s / %s", _stopwatch.time()/work_units_completed, work_unit_name.c_str());
     }
     rpt += ".\n";
   }
@@ -47,6 +47,34 @@ Stopwatch_tree& Stopwatch_tree::emplace(std::string name, std::string work_unit)
   _children.emplace(name, work_unit);
   _children.at(name)._parent = this;
   return (*this)[name];
+}
+
+void Stopwatch_tree::start() {
+  if (_parent) {
+    HEXED_ASSERT(_parent->_stopwatch.running(), str_cat("Stopwatch ", _path(), " started before its parent."))
+  }
+  _stopwatch.start();
+}
+
+void Stopwatch_tree::pause() {
+  if (_parent) {
+    HEXED_ASSERT(_parent->_stopwatch.running(), str_cat("Stopwatch ", _path(), " paused after its parent."))
+  }
+  _stopwatch.pause();
+}
+
+Stopwatch::Operator Stopwatch_tree::oper() {
+  return Stopwatch::Operator(_stopwatch);
+}
+
+std::string Stopwatch_tree::_path() {
+  if (_parent) {
+    for (auto& pair : _parent->_children) {
+      if (&pair.second == this) return _parent->_path() + "[" + pair.first + "]";
+    }
+    HEXED_THROW("Parent/child relationship violated.")
+  }
+  return "";
 }
 
 }

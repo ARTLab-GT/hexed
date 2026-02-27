@@ -19,13 +19,12 @@ class Stopwatch_tree {
     Starter(Stopwatch_tree&);
     Starter(const Starter&) = delete;
     Starter(Starter&&) = default;
-    inline ~Starter() {_tree.stopwatch.pause();}
+    inline ~Starter() {_tree.pause();}
     private:
     Stopwatch_tree& _tree;
     std::unique_ptr<Starter> _parent;
   };
 
-  Stopwatch stopwatch;
   int work_units_completed = 0;
   std::string work_unit_name;
   Stopwatch_tree(std::string work_unit_name_arg, std::map<std::string, Stopwatch_tree> init_children = {});
@@ -38,8 +37,13 @@ class Stopwatch_tree {
    * Returns a reference to the constructed child.
    */
   Stopwatch_tree& emplace(std::string name, std::string work_unit);
+  void start(); //!< \brief Starts the `Stopwatch`.
+  void pause(); //!< \brief Pauses the `Stopwatch`.
+  Stopwatch::Operator oper(); //!< \brief Returns a `Stopwatch::Operator` for the underlying `Stopwatch`.
 
   private:
+  std::string _path();
+  Stopwatch _stopwatch;
   std::map<std::string, Stopwatch_tree> _children;
   Stopwatch_tree* _parent;
   std::string _indented_report(std::string indent) const;
