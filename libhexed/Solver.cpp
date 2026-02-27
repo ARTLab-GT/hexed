@@ -1399,145 +1399,62 @@ Iteration_status Solver::iteration_status() {
 }
 
 Is_physical_result Solver::is_physical() {
-  auto& sw = stopwatch["fix nonphysical"]["check"];
-  sw.start();
-  auto& elems = _preti_masks[_preti_level]->kernel_mesh.elems;
+  Stopwatch_tree::Starter starter(stopwatch["fix nonphysical"]["check"]);
+  auto& km = _preti_masks[_preti_level]->kernel_mesh;
+  auto& elems = km.elems;
   const int nd = params.n_dim;
   const int nq = params.n_qpoint();
-  const int rs = params.row_size;
+  const int nfq = params.n_face_qpoint();
   Is_physical_result result;
-  bool finite = true;
-  std::string message;
-  auto check_phys = [&](double* data, int n_qpoint, int n_var) {
-    double extreme_diss [2] {huge, -huge};
-    for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
-      result.min_density = std::min(result.min_density, data[nd*n_qpoint + i_qpoint]);
-      result.min_energy = std::min(result.min_energy, data[(nd + 1)*n_qpoint + i_qpoint]);
-      for (int i_var = 0; i_var < n_var; ++i_var) {
-        if (!std::isfinite(data[i_var*n_qpoint + i_qpoint])) {
-          finite = false;
-          #pragma omp critical
-          message = format_str("variable %i = %e has non-finite value.", i_var, data[i_var*n_qpoint + i_qpoint]);
-        }
-      }
-      if (turb == k_omega) {
-        for (int i = 0; i < 2; ++i) {
-          double log_diss = data[(nd + 2)*n_qpoint + i_qpoint]/data[nd*n_qpoint + i_qpoint];
-          extreme_diss[i] = math::extreme(i, extreme_diss[i], log_diss);
-        }
-      }
-    }
-    result.max_dissipation_diff = std::max(result.max_dissipation_diff, extreme_diss[1] - extreme_diss[0]);
-  };
+  double& min_density = result.min_density;
+  double& min_energy = result.min_energy;
   #if !HEXED_USE_MPI
-  #pragma omp parallel for
+  #pragma omp parallel for reduction(min:min_density,min_energy)
   #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    elems[i_elem].record = 0;
-  }
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for reduction(&&:result,finite)
-  #endif
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    auto& elem = elems[i_elem];
-    check_phys(elem.state(), nq, params.n_var);
-    for (int i_face = 0; i_face < params.n_dim*2; ++i_face) {
-      check_phys(elem.face(i_face, false), nq/rs, nd + 2);
+    double* data = elems[i_elem].state();
+    for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
+      min_density = std::min(min_density, data[nd*nq + i_qpoint]);
+      min_energy = std::min(min_energy, data[(nd + 1)*nq + i_qpoint]);
     }
   }
-  auto& face_refs = _preti_masks[_preti_level]->kernel_mesh.face_refinements;
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for reduction (&&:result,finite)
-  #endif
-  for (auto& vec : face_refs) {
-    for (auto& ref : vec) {
-      for (int i_fine = 0; i_fine < 2; ++i_fine) {
-        check_phys(ref.fine[i_fine][0], nq/rs, nd + 2);
+  for (auto& cons : {km.car_connections, km.def_connections}) {
+    #if !HEXED_USE_MPI
+    #pragma omp parallel for reduction(min:min_density,min_energy)
+    #endif
+    for (Int i_con = 0; i_con < (Int)cons.size(); ++i_con) {
+      for (int i_side = 0; i_side < 2; ++i_side) {
+        double* data = cons[i_con].state[i_side][0];
+        for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
+          min_density = std::min(min_density, data[nd*nfq + i_qpoint]);
+          min_energy = std::min(min_energy, data[(nd + 1)*nfq + i_qpoint]);
+        }
       }
     }
   }
-  HEXED_ASSERT(finite, message, assert::Numerical_exception)
-  sw.work_units_completed += acc_mesh->elements().size();
-  sw.pause();
   return result;
 }
 
 bool Solver::fix_nonphysical(double stability_ratio, int sub_iter) {
   if (!fix_nonphys) return false;
-  auto& sw_fix = stopwatch["fix nonphysical"];
-  sw_fix.start();
-  std::string wd = _namespace->get<std::string>("working_dir");
-  std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
-  std::vector<double> freestream(params.n_var);
-  for (int i_var = 0; i_var < params.n_var; ++i_var) {
-    freestream[i_var] = _namespace->get<double>(str_cat("freestream", i_var));
-  }
-  std::vector<double> sanity_interval(params.n_var, huge);
-  for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-    double stag_enthalpy = freestream[params.n_dim + 1] + _namespace->get<double>("freestream_pressure");
-    sanity_interval[i_dim] = 1e3*std::sqrt(freestream[params.n_dim]*stag_enthalpy);
-  }
-  for (int i_var : {params.n_dim, params.n_dim + 1}) sanity_interval[i_var] = 1e3*freestream[i_var];
-  if (turb == k_omega) {
-    // TKE should be less than total energy
-    sanity_interval[params.n_dim + 2] = freestream[params.n_dim + 1];
-    // the specific turbulent dissipation varying by a factor of more than exp(1e3) would be implausible
-    sanity_interval[params.n_dim + 3] = freestream[params.n_dim]*1e3;
-  }
-  int nq = params.n_qpoint();
-  auto& elems = _preti_masks[_preti_level]->kernel_mesh.elems;
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for
-  #endif
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    double* state = elems[i_elem].state();
-    for (int i_var = 0; i_var < params.n_var; ++i_var) {
-      for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
-        double& s = state[i_var*nq + i_qpoint];
-        if (!std::isfinite(s)) {
-          s = freestream[i_var];
-        } else if (s > freestream[i_var] + sanity_interval[i_var]) {
-          s = freestream[i_var] + sanity_interval[i_var];
-        } else if (s < freestream[i_var] - sanity_interval[i_var]) {
-          s = freestream[i_var] - sanity_interval[i_var];
-        }
-      }
-    }
+  Stopwatch_tree::Starter starter(stopwatch["fix nonphysical"]);
+  if (is_physical()) return false;
+  printers::warn("Warning: ", true);
+  printers::warn(str_cat("Nonphysical flow state detected (solver iteration ", status.iteration,
+                         " sub-iteration ", sub_iter, "). Attempting to fix...\n"));
+  if (_namespace->get<int>("vis_field")) {
+    std::string wd = _namespace->get<std::string>("working_dir");
+    std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
+    visualize_field("default", wd + "nonphysical", vis_expr);
   }
   compute_write_face(_kernel_mesh());
+  acc_mesh->transfer_face_data(0, 0, params.n_var);
   compute_prolong(_kernel_mesh());
-  int iter = 0;
-  int n_iters = std::numeric_limits<int>::max();
-  for (; iter < n_iters;) {
+  for (Int iter = 0, n_iters = std::numeric_limits<Int>::max(); iter < n_iters;) {
     HEXED_ASSERT(iter < 100'000, format_str("failed to fix nonphysical state in %i iterations", iter),
                  assert::Numerical_exception)
-    auto is_phys = is_physical();
-    if (is_phys) {
-      if (iter) {
-        n_iters = std::min(n_iters, 2*iter);
-      } else {
-        break;
-      }
-    } else {
-      n_iters = std::numeric_limits<int>::max();
-    }
-    for (int i_vis = 0; i_vis < 2; ++i_vis) {
-      if (iter == (i_vis + 1)*1000) {
-        double ft = _namespace->get<double>("flow_time");
-        _namespace->assign<double>("flow_time", i_vis);
-        visualize_field("default", str_cat(wd, "severe_nonphysical", status.iteration, "_", sub_iter, "_", i_vis),
-                        vis_expr);
-        _namespace->assign("flow_time", ft);
-      }
-    }
-    if (iter == 0) {
-      printers::warn("Warning: ", true);
-      printers::warn(str_cat("Nonphysical flow state detected (solver iteration ", status.iteration,
-                             " sub-iteration ", sub_iter, ").\n", is_phys, "\n", "Attempting to fix...\n"));
-      if (_namespace->get<int>("vis_field")) {
-        visualize_field("default", str_cat(wd, "nonphysical", status.iteration, "_", sub_iter), vis_expr);
-      }
-    }
+    if (is_physical()) n_iters = std::min(n_iters, 2*iter);
+    else n_iters = std::numeric_limits<int>::max(); // need this again in case the flow was physical before
     printers::warn(format_str("    nonphysical iteration %i\n", iter));
     for (int inner = 0; inner < 100; ++inner, ++iter) {
       double dt = stability_ratio;
@@ -1547,6 +1464,7 @@ bool Solver::fix_nonphysical(double stability_ratio, int sub_iter) {
         .i_stage = 0,
       };
       max_dt_fix_nonphysical(_kernel_mesh(), opts, dt, dt, true);
+      stopwatch["fix nonphysical"]["boundary conditions"].start();
       auto bc_cons {acc_mesh->boundary_connections()};
       #if !HEXED_USE_MPI
       #pragma omp parallel for
@@ -1555,15 +1473,14 @@ bool Solver::fix_nonphysical(double stability_ratio, int sub_iter) {
         bc_cons[i_con].ghost().flow_state()(0) = bc_cons[i_con].inside().flow_state()(0);
       }
       opts.dt = 1.;
+      stopwatch["fix nonphysical"]["boundary conditions"].pause();
+      stopwatch["fix nonphysical"]["boundary conditions"].work_units_completed += bc_cons.size();
       compute_fix_nonphysical(_kernel_mesh(), opts, [this](){apply_fta_flux_bcs();});
+      stopwatch["fix nonphysical"].work_units_completed += acc_mesh->elements().size();
     }
   }
-  if (iter) printers::warn("done\n");
-  status.fix_nonphys_iters += iter;
-  _namespace->assign("fix_iters", _namespace->get<int>("fix_iters") + iter);
-  sw_fix.work_units_completed += acc_mesh->elements().size()*iter;
-  sw_fix.pause();
-  return iter;
+  printers::warn("done\n");
+  return true;
 }
 
 void Solver::reset_counters() {
