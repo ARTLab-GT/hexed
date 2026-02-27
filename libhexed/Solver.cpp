@@ -249,32 +249,7 @@ Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
 , _implicit{false}
 , _preti_level{0}
 , _time_scheme{time_scheme}
-, _iter{0}
 {
-  _namespace->assign_default("fix_nonphys_max_safety", .2); // staility ratio for fixing nonphysical state
-  _namespace->assign_default("av_diff_ratio", .3); // ratio of diffusion time to advection width
-  // final scaling parameter applied to artificial viscosity coefficient
-  _namespace->assign_default("av_visc_mult", 1e2);
-  // maximum artificial viscosity coefficient before scaling (i.e. nondimensional)
-  _namespace->assign_default("av_unscaled_max", 5.);
-  _namespace->assign_default("vis_art_visc_vars", 0);
-  _namespace->assign_default("n_cheby_bl", 1);
-  _namespace->assign_default("n_cheby_flow", 1);
-  _namespace->assign_default("max_conv_sub_iters", 1);
-  _namespace->assign_default("n_cheby_av", 1);
-  _namespace->assign_default("cheby_safety", .9); // safety factor to apply to Chebyshev-acceleration
-  _namespace->assign_default("bl_multirate", 0);
-  _namespace->assign_default("bl_iters", 1);
-  _namespace->assign_default("fix_iters", 0);
-  _namespace->assign_default("use_filter", 0); // whether to use modal filter acceleration
-  _namespace->assign_default<std::string>("working_dir", ".");
-  _namespace->assign_default("iteration", 0);
-  _namespace->assign_default("pseudotime_iteration", 0);
-  _namespace->assign_default("flow_time", 0.);
-  _namespace->assign("time_stage", 0);
-  _namespace->assign("n_time_stages", n_total_stage(_time_scheme));
-  _namespace->assign_default("art_visc_residual", 0.);
-  status.set_time();
   add_equation(stopwatch, "flow equations", use_ldg());
   stopwatch.emplace("artificial viscosity equations", "(element*(nominal iteration))");
   stopwatch["artificial viscosity equations"].emplace("initialize", "(element*initialization)");
@@ -284,6 +259,8 @@ Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
   add_equation(stopwatch, "compute wall distance", true);
   add_equation(stopwatch, "residual computation", use_ldg());
   stopwatch["fix nonphysical"].emplace("check", "(element check)");
+  stopwatch["flow equations"].emplace("difference limiting", "(element*(time integration stage))");
+  stopwatch["flow equations"].emplace("setup", "(element*(time integration stage))");
   stopwatch.emplace("visualization", "file");
   stopwatch["visualization"].emplace("field", "element");
   stopwatch["visualization"].emplace("field wireframe", "element");
@@ -973,7 +950,6 @@ void Solver::_update_recursive(int preti_level, double safety) {
         .dt = dt,
         .i_stage = i,
         .compute_residual = false,
-        .use_filter = bool(_namespace->get<int>("use_filter")),
         .mask = preti_level,
         .conv_substep = false,
       };
@@ -984,24 +960,21 @@ void Solver::_update_recursive(int preti_level, double safety) {
         compute_euler(km, opts);
       }
       // note that function call must come first to ensure it is evaluated despite short-circuiting
-      fixed = fix_nonphysical(_namespace->get<double>("fix_nonphys_max_safety"), 0) || fixed;
+      fixed = fix_nonphysical() || fixed;
       stopwatch.work_units_completed += km.elems.size();
       stopwatch["flow equations"]["cartesian"].work_units_completed += km.car_elems.size();
       stopwatch["flow equations"]["deformed" ].work_units_completed += km.def_elems.size();
     }
-    // update status for reporting
     _namespace->assign<double>("time_step", dt);
     _namespace->assign<double>("flow_time", _namespace->get<double>("flow_time") + dt);
-    status.time_step = dt;
-    status.flow_time += dt;
   }
 }
 
 void Solver::update() {
   Stopwatch_tree::Starter starter(stopwatch["flow equations"]);
+  stopwatch["flow equations"]["setup"].start();
   double safety = _namespace->get<double>("max_safety");
   double cheby_safety = _namespace->get<double>("cheby_safety");
-  int inner = 0;
   double stke_amb = _namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
   double std_amb = _namespace->get<double>("freestream_specific_turbulent_dissipation");
   std::vector<double> normalization(params.n_var);
@@ -1013,129 +986,93 @@ void Solver::update() {
     normalization[params.n_dim + 2] = 1e-2*normalization[params.n_dim + 1];
     normalization[params.n_dim + 3] = 0.1*_namespace->get<double>("freestream_density");
   }
+  int flow_iters = _namespace->get<int>("flow_iters");
+  bool preti = _namespace->get<int>("preti");
+  int n_cheby_flow = _namespace->get<int>("n_cheby_flow");
+  double max_time_step = _namespace->get<double>("max_time_step");
+  Implicit_options implicit_opts;
+  if (is_implicit(_time_scheme)) {
+    double unsteady_time_step = _namespace->get<double>("time_step");
+    implicit_opts.is_implicit = true;
+    implicit_opts.time_step = unsteady_time_step;
+    if (_time_scheme == crank_nicolson) implicit_opts.time_step *= .5;
+    if (_time_scheme == dirk2) implicit_opts.time_step *= dirk2_gamma;
+  }
+  double total_dt = 0;
+  stopwatch["flow equations"]["setup"].pause();
   auto& elems = acc_mesh->elements();
-  for (int i_flow = 0; i_flow < _namespace->get<int>("flow_iters"); ++i_flow) {
-    if (_namespace->get<int>("preti")) {
+  for (int i_flow = 0; i_flow < flow_iters; ++i_flow) {
+    if (preti) {
       _update_recursive(0, safety);
     } else {
+      Kernel_mesh& km = _preti_masks[0]->kernel_mesh;
+      if (_time_scheme == explicit_steady) {
+        Stopwatch_tree::Starter starter(stopwatch["flow equations"]["difference limiting"]);
+        #if !HEXED_USE_MPI
+        #pragma omp parallel for
+        #endif
+        for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+          Array<double> res_cache({params.n_var, params.n_qpoint()},
+                                  elems[i_elem].stage(2 + elems[i_elem].deformed()));
+          Array<double> state({params.n_var, params.n_qpoint()}, elems[i_elem].state());
+          res_cache = state;
+        }
+      }
       // compute time step
-      double dt = 0;
-      HEXED_ASSERT(_preti_masks.size(), "meshing mask list is empty");
-      int n_preti = (_namespace->get<int>("bl_multirate") && !i_flow) ? _preti_masks.size() : 1;
-      for (int i_preti = 0; i_preti < n_preti; ++i_preti) {
-        int n_bl = i_preti ? _namespace->get<int>("bl_iters") : 1;
-        for (int i_bl = 0; i_bl < n_bl; ++i_bl) {
-          int n_cheby = i_preti ? _namespace->get<int>("n_cheby_bl") :
-                          (i_flow ? 1 : _namespace->get<int>("n_cheby_flow"));
-          int max_sub_iters = i_preti ? _namespace->get<int>("max_conv_sub_iters") : 1;
-          double max_cheby = math::chebyshev_step(n_cheby, n_cheby - 1, cheby_safety);
-          // run chebyshev iterations
-          for (int i_cheby = 0; i_cheby < n_cheby; ++i_cheby) {
-            _preti_level = i_preti;
-            Kernel_mesh& km = _preti_masks[_preti_level]->kernel_mesh;
-            double cheby_step = math::chebyshev_step(n_cheby, i_cheby, cheby_safety);
-            int sub_iters = std::ceil(max_sub_iters*cheby_step/max_cheby - 1e-6);
-            double nominal_dt = std::min(max_dt(safety/max_cheby*sub_iters, safety),
-                                         _namespace->get<double>("max_time_step"));
-            dt = nominal_dt*cheby_step;
-            HEXED_ASSERT(!std::isnan(dt), "time step is NaN", assert::Numerical_exception);
-            bool fixed = false;
-            Implicit_options implicit_opts;
-            if (is_implicit(_time_scheme)) {
-              implicit_opts.is_implicit = true;
-              implicit_opts.time_step = _namespace->get<double>("time_step");
-              if (_time_scheme == crank_nicolson) implicit_opts.time_step *= .5;
-              if (_time_scheme == dirk2) implicit_opts.time_step *= dirk2_gamma;
-            }
-            for (int i_sub = 0; i_sub < sub_iters; ++i_sub) {
-              if (_time_scheme == explicit_steady) {
-                #if !HEXED_USE_MPI
-                #pragma omp parallel for
-                #endif
-                for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-                  Array<double> res_cache({params.n_var, params.n_qpoint()},
-                                          elems[i_elem].stage(2 + elems[i_elem].deformed()));
-                  Array<double> state({params.n_var, params.n_qpoint()}, elems[i_elem].state());
-                  res_cache = state;
-                }
-              }
-              // compute inviscid update
-              for (int i = 0; i < 2; ++i) {
-                Kernel_options opts {
-                  .stopwatch = stopwatch["flow equations"],
-                  .dt = dt/sub_iters,
-                  .i_stage = i,
-                  .compute_residual = false,
-                  .use_filter = bool(_namespace->get<int>("use_filter")),
-                  .mask = i_preti,
-                  .conv_substep = (sub_iters > 1) && use_ldg(),
-                  .implicit_opts = implicit_opts,
-                };
-                apply_state_bcs();
-                if (use_ldg() && !i && !i_sub) {
-                  compute_navier_stokes(km, opts, [this](){apply_flux_bcs();}, visc, therm_cond, stke_amb, std_amb);
-                } else {
-                  compute_euler(km, opts);
-                }
-                ++inner;
-              }
-              if (_time_scheme == explicit_steady) {
-                #if !HEXED_USE_MPI
-                #pragma omp parallel for
-                #endif
-                for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-                  Array<double> res_cache({params.n_var, params.n_qpoint()},
-                                          elems[i_elem].stage(2 + elems[i_elem].deformed()));
-                  Array<double> state({params.n_var, params.n_qpoint()}, elems[i_elem].state());
-                  for (int i_var = 0; i_var < params.n_var; ++i_var) {
-                    double n = normalization[i_var];
-                    for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) {
-                      double diff = math::smooth_limit_abs(state(i_var)[i_qpoint] - res_cache(i_var)[i_qpoint], n);
-                      state(i_var)[i_qpoint] = res_cache(i_var)[i_qpoint] + diff;
-                    }
-                  }
-                }
-              }
-              // note that function call must come first to ensure it is evaluated despite short-circuiting
-              stopwatch["flow equations"].pause();
-              bool f = fix_nonphysical(_namespace->get<double>("fix_nonphys_max_safety"), inner);
-              stopwatch["flow equations"].start();
-              fixed = f || fixed;
-              stopwatch.work_units_completed += km.elems.size();
-              stopwatch["flow equations"].work_units_completed += km.elems.size();
-              stopwatch["flow equations"]["cartesian"].work_units_completed += km.car_elems.size();
-              stopwatch["flow equations"]["deformed" ].work_units_completed += km.def_elems.size();
-              if (f) break;
-            }
-            // update status for reporting
-            if (!is_implicit(_time_scheme)) {
-              _namespace->assign<double>("time_step", dt);
-              _namespace->assign<double>("flow_time", _namespace->get<double>("flow_time") + dt);
-              status.time_step = dt;
-              status.flow_time += dt;
-            }
+      int n_cheby = i_flow ? 1 : n_cheby_flow;
+      double max_cheby = math::chebyshev_step(n_cheby, n_cheby - 1, cheby_safety);
+      // run chebyshev iterations
+      for (int i_cheby = 0; i_cheby < n_cheby; ++i_cheby) {
+        double cheby_step = math::chebyshev_step(n_cheby, i_cheby, cheby_safety);
+        double dt = std::min(max_dt(safety/max_cheby, safety), max_time_step)*cheby_step;
+        // compute inviscid update
+        for (int i = 0; i < 2; ++i) {
+          Kernel_options opts {
+            .stopwatch = stopwatch["flow equations"],
+            .dt = dt,
+            .i_stage = i,
+            .implicit_opts = implicit_opts,
+          };
+          apply_state_bcs();
+          if (use_ldg() && !i) {
+            compute_navier_stokes(km, opts, [this](){apply_flux_bcs();}, visc, therm_cond, stke_amb, std_amb);
+          } else {
+            compute_euler(km, opts);
           }
         }
       }
+      if (_time_scheme == explicit_steady) {
+        Stopwatch_tree::Starter starter(stopwatch["flow equations"]["difference limiting"]);
+        #if !HEXED_USE_MPI
+        #pragma omp parallel for
+        #endif
+        for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+          Array<double> res_cache({params.n_var, params.n_qpoint()},
+                                  elems[i_elem].stage(2 + elems[i_elem].deformed()));
+          Array<double> state({params.n_var, params.n_qpoint()}, elems[i_elem].state());
+          for (int i_var = 0; i_var < params.n_var; ++i_var) {
+            double n = normalization[i_var];
+            for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) {
+              double diff = math::smooth_limit_abs(state(i_var)[i_qpoint] - res_cache(i_var)[i_qpoint], n);
+              state(i_var)[i_qpoint] = res_cache(i_var)[i_qpoint] + diff;
+            }
+          }
+        }
+        stopwatch["flow equations"]["difference limiting"].work_units_completed += elems.size();
+      }
+      stopwatch["flow equations"].pause();
+      fix_nonphysical();
+      stopwatch["flow equations"].start();
+      stopwatch.work_units_completed += km.elems.size();
+      stopwatch["flow equations"].work_units_completed += km.elems.size();
+      stopwatch["flow equations"]["cartesian"].work_units_completed += km.car_elems.size();
+      stopwatch["flow equations"]["deformed" ].work_units_completed += km.def_elems.size();
     }
-    ++_iter;
   }
-  #if 0
-  auto& elems = acc_mesh->elements();
-  if (_time_scheme == explicit_steady) {
-    #if !HEXED_USE_MPI
-    #pragma omp parallel for
-    #endif
-    for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-      auto& elem = elems[i_elem];
-      Array<double> curr_state = elem.flow_state();
-      Array<double> lagged_state({params.n_var, params.n_qpoint()}, elem.stage(2 + elem.deformed()));
-      curr_state += 1e-4*(lagged_state - curr_state);
-      lagged_state += 1e-4*(curr_state - lagged_state);
-    }
+  if (!is_implicit(_time_scheme)) {
+    _namespace->assign("flow_time", _namespace->get<double>("flow_time") + total_dt);
+    _namespace->assign("time_step", total_dt);
   }
-  #endif
-  ++status.iteration;
 }
 
 void Solver::compute_residual(bool unsteady_implicit) {
@@ -1147,7 +1084,6 @@ void Solver::compute_residual(bool unsteady_implicit) {
     .dt = 1.,
     .i_stage = 0,
     .compute_residual = true,
-    .use_filter = false,
   };
   if (unsteady_implicit) {
     HEXED_ASSERT(is_implicit(_time_scheme), "Time scheme is incompatible with `unsteady_implicit = true`.")
@@ -1327,7 +1263,6 @@ void Solver::compute_spectral_uncertainty() {
       .dt = 1.,
       .i_stage = 0,
       .compute_residual = true,
-      .use_filter = bool(_namespace->get<int>("use_filter")),
     };
     compute_navier_stokes(_kernel_mesh(), opts, bc_fun, visc, therm_cond, stke_amb, std_amb);
   }
@@ -1393,11 +1328,6 @@ void Solver::compute_lts_constraints() {
   _namespace->assign("min_lts_dc_ratio", min_ratio);
 }
 
-Iteration_status Solver::iteration_status() {
-  Iteration_status stat = status;
-  return stat;
-}
-
 Is_physical_result Solver::is_physical() {
   Stopwatch_tree::Starter starter(stopwatch["fix nonphysical"]["check"]);
   auto& km = _preti_masks[_preti_level]->kernel_mesh;
@@ -1435,13 +1365,12 @@ Is_physical_result Solver::is_physical() {
   return result;
 }
 
-bool Solver::fix_nonphysical(double stability_ratio, int sub_iter) {
+bool Solver::fix_nonphysical() {
   if (!fix_nonphys) return false;
   Stopwatch_tree::Starter starter(stopwatch["fix nonphysical"]);
   if (is_physical()) return false;
   printers::warn("Warning: ", true);
-  printers::warn(str_cat("Nonphysical flow state detected (solver iteration ", status.iteration,
-                         " sub-iteration ", sub_iter, "). Attempting to fix...\n"));
+  printers::warn(str_cat("Nonphysical flow state detected. Attempting to fix...\n"));
   if (_namespace->get<int>("vis_field")) {
     std::string wd = _namespace->get<std::string>("working_dir");
     std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
@@ -1450,6 +1379,7 @@ bool Solver::fix_nonphysical(double stability_ratio, int sub_iter) {
   compute_write_face(_kernel_mesh());
   acc_mesh->transfer_face_data(0, 0, params.n_var);
   compute_prolong(_kernel_mesh());
+  double max_safety = _namespace->get<double>("fix_nonphysical_max_safety");
   for (Int iter = 0, n_iters = std::numeric_limits<Int>::max(); iter < n_iters;) {
     HEXED_ASSERT(iter < 100'000, format_str("failed to fix nonphysical state in %i iterations", iter),
                  assert::Numerical_exception)
@@ -1457,13 +1387,12 @@ bool Solver::fix_nonphysical(double stability_ratio, int sub_iter) {
     else n_iters = std::numeric_limits<int>::max(); // need this again in case the flow was physical before
     printers::warn(format_str("    nonphysical iteration %i\n", iter));
     for (int inner = 0; inner < 100; ++inner, ++iter) {
-      double dt = stability_ratio;
       Kernel_options opts {
         .stopwatch = stopwatch["fix nonphysical"],
         .dt = 0.,
         .i_stage = 0,
       };
-      max_dt_fix_nonphysical(_kernel_mesh(), opts, dt, dt, true);
+      max_dt_fix_nonphysical(_kernel_mesh(), opts, max_safety, max_safety, true);
       stopwatch["fix nonphysical"]["boundary conditions"].start();
       auto bc_cons {acc_mesh->boundary_connections()};
       #if !HEXED_USE_MPI
@@ -1481,11 +1410,6 @@ bool Solver::fix_nonphysical(double stability_ratio, int sub_iter) {
   }
   printers::warn("done\n");
   return true;
-}
-
-void Solver::reset_counters() {
-  status.fix_nonphys_iters = 0;
-  _namespace->assign("fix_iters", 0);
 }
 
 //! \cond

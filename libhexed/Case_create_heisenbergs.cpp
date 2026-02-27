@@ -622,7 +622,6 @@ void hexed::Case::_create_heisenbergs() {
       }
     }
     report.erase(report.end() - 2, report.end());
-    _solver().reset_counters();
     return report;
   });
 

@@ -11,7 +11,6 @@ struct Kernel_options {
   double dt;
   int i_stage;
   bool compute_residual = false;
-  bool use_filter = false;
   int mask = 0;
   bool conv_substep = false;
   Implicit_options implicit_opts;

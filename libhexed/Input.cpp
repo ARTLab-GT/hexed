@@ -55,6 +55,7 @@ void Input::create_solver() {
   else if (ts_str == "crank-nicolson") ts = crank_nicolson;
   else if (ts_str == "dirk2") ts = dirk2;
   else HEXED_THROW("`" + ts_str + "` is not a supported time integration scheme.", assert::User_error)
+  inter.variables->assign("n_time_stages", n_total_stage(ts));
   _solver = std::make_unique<Solver>(inter.variables->get<int>("n_dim"), inter.variables->get<int>("row_size"), ts,
                                      transport_models[0], transport_models[1], turb_model, inter.variables);
   _solver->set_fix_nonphysical(inter.variables->get<int>("fix_nonphysical"));

@@ -95,6 +95,11 @@ av_advect_max_safety = .7
 av_diff_max_safety = .5
 {"Like \ref max_safety, but for the Eikonal equation for computing wall distance."}
 wall_dist_max_safety = .7
+{"Safety factor on the computation of the Chebyshev acceleration time steps which is independent of the PDE being solved or its respective time step safety factor.
+Either this or the individual PDE safety factor being too large can cause instability."}
+cheby_safety = .9
+{"Number of stages to use for the Chebyshev acceleration of the flow equations."}
+n_cheby_flow = 1
 {"Number of iterations of the wall distance equation to run after the initial mesh is generated.
 Each "iteration" consists of updating the wall distance gradient and then running
 \ref n_wall_dist_inner_iters iterations of a \ref n_cheby_wall_dist -stage Chebyshev scheme."}

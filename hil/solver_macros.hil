@@ -176,6 +176,7 @@ solve = {
     adapt_changed = true
     hexed_time_step_done = true
     hexed_done = false
+    time_stage = 0
     while = {!hexed_done}
     do = {$iterate}
     $loop
