@@ -15,7 +15,7 @@ double max_dt_eikonal(Kernel_mesh mesh, Kernel_options opts, double msc, double 
     (mesh.face_refinements);
   (*kernel_factory<Spatial<Eikonal,  true>::Prolong_refined>(mesh.n_dim, mesh.row_size,
                                                              mesh.basis, mesh.mask_level, mesh.n_var))
-    (face_refs, opts.sw_pr);
+    (face_refs, opts.stopwatch["prolong/restrict"]);
 }
 
 }

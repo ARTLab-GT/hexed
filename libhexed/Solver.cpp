@@ -97,7 +97,7 @@ void Solver::share_vertex_data(std::function<double(Element&, int i_vertex)> get
 }
 
 void Solver::apply_state_bcs() {
-  stopwatch["boundary conditions"].stopwatch.start();
+  stopwatch["flow equations"]["boundary conditions"].stopwatch.start();
   auto bc_cons {_preti_masks[_preti_level]->bound_cons};
   #if !HEXED_USE_MPI
   #pragma omp parallel for
@@ -113,12 +113,12 @@ void Solver::apply_state_bcs() {
       }
     }
   }
-  stopwatch["boundary conditions"].stopwatch.pause();
-  stopwatch["boundary conditions"].work_units_completed += bc_cons.size();
+  stopwatch["flow equations"]["boundary conditions"].stopwatch.pause();
+  stopwatch["flow equations"]["boundary conditions"].work_units_completed += bc_cons.size();
 }
 
 void Solver::apply_flux_bcs() {
-  stopwatch["boundary conditions"].stopwatch.start();
+  stopwatch["flow equations"]["boundary conditions"].stopwatch.start();
   auto bc_cons {_preti_masks[_preti_level]->bound_cons};
   #if !HEXED_USE_MPI
   #pragma omp parallel for
@@ -135,8 +135,8 @@ void Solver::apply_flux_bcs() {
       }
     }
   }
-  stopwatch["boundary conditions"].stopwatch.pause();
-  stopwatch["boundary conditions"].work_units_completed += bc_cons.size();
+  stopwatch["flow equations"]["boundary conditions"].stopwatch.pause();
+  stopwatch["flow equations"]["boundary conditions"].work_units_completed += bc_cons.size();
 }
 
 void Solver::apply_avc_diff_bcs() {
@@ -149,12 +149,13 @@ void Solver::apply_avc_diff_bcs() {
     int bc_sn = bc_cons[i_con].boundary_condition();
     acc_mesh->boundary_condition(bc_sn).apply_diffusion(bc_cons[i_con]);
   }
-  stopwatch["boundary conditions"].stopwatch.pause();
-  stopwatch["boundary conditions"].work_units_completed += bc_cons.size();
+  stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"].stopwatch.pause();
+  stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"].work_units_completed
+    += bc_cons.size();
 }
 
 void Solver::apply_avc_diff_flux_bcs() {
-  stopwatch["boundary conditions"].stopwatch.start();
+  stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"].stopwatch.start();
   auto bc_cons {acc_mesh->boundary_connections()};
   #if !HEXED_USE_MPI
   #pragma omp parallel for
@@ -163,8 +164,9 @@ void Solver::apply_avc_diff_flux_bcs() {
     int bc_sn = bc_cons[i_con].boundary_condition();
     acc_mesh->boundary_condition(bc_sn).flux_diffusion(bc_cons[i_con]);
   }
-  stopwatch["boundary conditions"].stopwatch.pause();
-  stopwatch["boundary conditions"].work_units_completed += bc_cons.size();
+  stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"].stopwatch.pause();
+  stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"].work_units_completed
+    += bc_cons.size();
 }
 
 void Solver::apply_fta_flux_bcs() {
@@ -183,10 +185,7 @@ bool Solver::use_ldg() {
 
 double Solver::max_dt(double msc, double msd) {
   Kernel_options opts {
-    .sw_car = stopwatch["cartesian"],
-    .sw_def = stopwatch["deformed"],
-    .sw_pr = stopwatch["prolong/restrict"],
-    .sw_transfer = stopwatch["transfer"],
+    .stopwatch = stopwatch["flow equations"],
     .dt = 0,
     .i_stage = 0,
   };
@@ -219,6 +218,21 @@ Interpreter Solver::_interpreter() {
   Interpreter inter(std::vector<std::string>{});
   inter.variables = _namespace;
   return inter;
+}
+
+void add_equation(Stopwatch_tree& sw_tree, std::string name, bool has_diffusion) {
+  std::string unit = "(element*(time integration stage))";
+  sw_tree.emplace(name, unit);
+  sw_tree[name].emplace("prolong/restrict", unit);
+  sw_tree[name].emplace("transfer", "(unspecified unit)");
+  sw_tree[name].emplace("boundary conditions", "((boundary face)*(time integration stage))");
+  for (std::string type : {"cartesian", "deformed"}) {
+    sw_tree[name].emplace(type, unit);
+    sw_tree[name][type].emplace("compute time step", unit);
+    sw_tree[name][type].emplace("neighbor", "(connection*(time integration stage))");
+    sw_tree[name][type].emplace("local", unit);
+    if (has_diffusion) sw_tree[name][type].emplace("reconcile LDG flux", unit);
+  }
 }
 
 Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
@@ -265,44 +279,15 @@ Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
   _namespace->assign("n_time_stages", n_total_stage(_time_scheme));
   _namespace->assign_default("art_visc_residual", 0.);
   status.set_time();
-  // setup categories for performance reporting
-  std::string unit = "(element*(time integration stage))";
-  stopwatch.emplace("prolong/restrict", unit);
-  stopwatch.emplace("transfer", "face transfer");
-  stopwatch.emplace("fix nonphysical", "(element*(fix nonphysical iter))");
-  stopwatch["fix nonphysical"].emplace("check nonphysical", "(element*update)");
-  stopwatch.emplace("set art visc", stopwatch.work_unit_name);
-  stopwatch["set art visc"].emplace("initialize", stopwatch.work_unit_name);
-  stopwatch["set art visc"].emplace("advection", stopwatch.work_unit_name);
-  stopwatch["set art visc"]["advection"].emplace("update", unit);
-  stopwatch["set art visc"]["advection"].emplace("setup", stopwatch.work_unit_name);
-  stopwatch["set art visc"]["advection"].emplace("BCs", unit);
-  stopwatch["set art visc"].emplace("diffusion", stopwatch.work_unit_name);
-  stopwatch.emplace("compute wall distance", "solution");
-  stopwatch["compute wall distance"].emplace("prolong/restrict", "(element*update)");
-  for (std::string type : {"cartesian", "deformed"}) {
-    for (auto* sw : {
-      &stopwatch,
-      &stopwatch["set art visc"]["advection"],
-      &stopwatch["set art visc"]["diffusion"],
-      &stopwatch["fix nonphysical"],
-      &stopwatch["compute wall distance"],
-    }) {
-      sw->emplace(type, stopwatch.work_unit_name);
-      (*sw)[type].emplace("compute time step", stopwatch.work_unit_name);
-      (*sw)[type].emplace("neighbor", "(connection*(time integration stage))");
-      (*sw)[type].emplace("local", unit);
-    }
-    for (auto* sw : {
-      &stopwatch,
-      &stopwatch["fix nonphysical"],
-      &stopwatch["set art visc"]["diffusion"],
-      &stopwatch["compute wall distance"],
-    }) {
-      (*sw)[type].emplace("reconcile LDG flux", unit);
-    }
-  }
-  stopwatch.emplace("boundary conditions", "(boundary connection)*(time integration stage)");
+  add_equation(stopwatch, "flow equations", use_ldg());
+  stopwatch.emplace("artificial viscosity equations", "(element*(nominal iteration))");
+  stopwatch["artificial viscosity equations"].emplace("initialize", "(element*initialization)");
+  add_equation(stopwatch["artificial viscosity equations"], "advection", false);
+  add_equation(stopwatch["artificial viscosity equations"], "diffusion", true);
+  add_equation(stopwatch, "fix nonphysical", true);
+  add_equation(stopwatch, "compute wall distance", true);
+  add_equation(stopwatch, "residual computation", use_ldg());
+  stopwatch["fix nonphysical"].emplace("check", "(element check)");
   stopwatch.emplace("visualization", "file");
   stopwatch["visualization"].emplace("field", "element");
   stopwatch["visualization"].emplace("field wireframe", "element");
@@ -506,10 +491,7 @@ void Solver::update_wall_dist(Int n_iter) {
     }
   };
   Kernel_options opts {
-    .sw_car = stopwatch["compute wall distance"]["cartesian"],
-    .sw_def = stopwatch["compute wall distance"]["deformed"],
-    .sw_pr = stopwatch["compute wall distance"]["prolong/restrict"],
-    .sw_transfer = stopwatch["transfer"],
+    .stopwatch = stopwatch["compute wall distance"],
     .dt = 1.,
     .i_stage = 0,
   };
@@ -634,10 +616,7 @@ void Solver::diffuse_art_visc(double diff_time) {
   double n_cheby = _namespace->get<double>("n_cheby_av");
   double cheby_safety = _namespace->get<double>("cheby_safety");
   Kernel_options opts {
-    .sw_car = stopwatch["set art visc"]["diffusion"]["cartesian"],
-    .sw_def = stopwatch["set art visc"]["diffusion"]["deformed"],
-    .sw_pr = stopwatch["prolong/restrict"],
-    .sw_transfer = stopwatch["transfer"],
+    .stopwatch = stopwatch["artificial viscosity equations"]["diffusion"],
     .dt = 0.,
     .i_stage = 0,
   };
@@ -671,14 +650,14 @@ void Solver::diffuse_art_visc(double diff_time) {
 
 bool Solver::update_art_visc_smoothness() {
   stopwatch.stopwatch.start();
-  stopwatch["set art visc"].stopwatch.start();
+  stopwatch["artificial viscosity equations"].stopwatch.start();
   use_art_visc = true;
   const int nq = params.n_qpoint();
   const int nd = params.n_dim;
   const int rs = params.row_size;
   auto& elements = acc_mesh->elements();
 
-  stopwatch["set art visc"]["initialize"].stopwatch.start();
+  stopwatch["artificial viscosity equations"]["initialize"].stopwatch.start();
   // set advection velocity
   #if !HEXED_USE_MPI
   #pragma omp parallel for
@@ -692,19 +671,16 @@ bool Solver::update_art_visc_smoothness() {
       }
     }
   }
-  stopwatch["set art visc"]["initialize"].stopwatch.pause();
-  stopwatch["set art visc"]["initialize"].work_units_completed += elements.size();
+  stopwatch["artificial viscosity equations"]["initialize"].stopwatch.pause();
+  stopwatch["artificial viscosity equations"]["initialize"].work_units_completed += elements.size();
   // enforce CFL condition
-  auto& sw_adv = stopwatch["set art visc"]["advection"];
+  auto& sw_adv = stopwatch["artificial viscosity equations"]["advection"];
   sw_adv.stopwatch.start();
   compute_write_face(_kernel_mesh());
   compute_prolong(_kernel_mesh());
   double adv_safety = _namespace->get<double>("av_advect_max_safety");
   Kernel_options opts {
-    .sw_car = sw_adv["cartesian"],
-    .sw_def = sw_adv["deformed"],
-    .sw_pr = stopwatch["prolong/restrict"],
-    .sw_transfer = stopwatch["transfer"],
+    .stopwatch = stopwatch["artificial viscosity equations"]["advection"],
     .dt = 1.,
     .i_stage = 0,
   };
@@ -728,11 +704,9 @@ bool Solver::update_art_visc_smoothness() {
         Kernel_mesh& km = _preti_masks[_preti_level]->kernel_mesh;
         opts.mask = i_preti;
         for (int i_bl = 0; i_bl < n_bl; ++i_bl) {
-          sw_adv["setup"].stopwatch.start();
           // evaluate advection operator
-          sw_adv["setup"].stopwatch.pause();
           for (int i = 0; i < 2; ++i) {
-            sw_adv["BCs"].stopwatch.start();
+            sw_adv["boundary conditions"].stopwatch.start();
             auto bc_cons {acc_mesh->boundary_connections()};
             #if !HEXED_USE_MPI
             #pragma omp parallel for
@@ -741,8 +715,8 @@ bool Solver::update_art_visc_smoothness() {
               int bc_sn = bc_cons[i_con].boundary_condition();
               acc_mesh->boundary_condition(bc_sn).apply_advection(bc_cons[i_con]);
             }
-            sw_adv["BCs"].stopwatch.pause();
-            sw_adv["BCs"].work_units_completed += acc_mesh->elements().size();
+            sw_adv["boundary conditions"].stopwatch.pause();
+            sw_adv["boundary conditions"].work_units_completed += acc_mesh->elements().size();
             opts.i_stage = i;
             compute_advection(km, opts, wall_shock_width, shock_width_growth, i_offset);
           }
@@ -752,10 +726,8 @@ bool Solver::update_art_visc_smoothness() {
       sw_adv["deformed" ].work_units_completed += acc_mesh->categorized_elements(1).size();
     }
   }
-  sw_adv["setup"].work_units_completed += elements.size();
-  sw_adv["update"].work_units_completed += elements.size();
-  stopwatch["set art visc"]["advection"].stopwatch.pause();
-  stopwatch["set art visc"]["advection"].work_units_completed += elements.size();
+  stopwatch["artificial viscosity equations"]["advection"].stopwatch.pause();
+  stopwatch["artificial viscosity equations"]["advection"].work_units_completed += elements.size();
   // compute projection onto Legendre polynomial
   Mat<> weights = basis.node_weights();
   Mat<> orth = basis.orthogonal(av_rs - 1);
@@ -786,10 +758,10 @@ bool Solver::update_art_visc_smoothness() {
 
   // begin root-smear-square operation
   double diff_ratio = _namespace->get<double>("av_diff_ratio");
-  stopwatch["set art visc"]["diffusion"].stopwatch.start();
+  stopwatch["artificial viscosity equations"]["diffusion"].stopwatch.start();
   diffuse_art_visc(diff_ratio);
-  stopwatch["set art visc"]["diffusion"].stopwatch.pause();
-  stopwatch["set art visc"]["diffusion"].work_units_completed += elements.size();
+  stopwatch["artificial viscosity equations"]["diffusion"].stopwatch.pause();
+  stopwatch["artificial viscosity equations"]["diffusion"].work_units_completed += elements.size();
 
   // clean up
   double mult = _namespace->get<double>("av_visc_mult");
@@ -832,8 +804,8 @@ bool Solver::update_art_visc_smoothness() {
   // update the face state
   compute_write_face(_kernel_mesh());
   compute_prolong(_kernel_mesh());
-  stopwatch["set art visc"].stopwatch.pause();
-  stopwatch["set art visc"].work_units_completed += elements.size();
+  stopwatch["artificial viscosity equations"].stopwatch.pause();
+  stopwatch["artificial viscosity equations"].work_units_completed += elements.size();
   stopwatch.stopwatch.pause();
   return is_ok;
 }
@@ -1001,10 +973,7 @@ void Solver::_update_recursive(int preti_level, double safety) {
     // compute inviscid update
     for (int i = 0; i < 2; ++i) {
       Kernel_options opts {
-        .sw_car = stopwatch["cartesian"],
-        .sw_def = stopwatch["deformed"],
-        .sw_pr = stopwatch["prolong/restrict"],
-        .sw_transfer = stopwatch["transfer"],
+        .stopwatch = stopwatch["flow equations"],
         .dt = dt,
         .i_stage = i,
         .compute_residual = false,
@@ -1021,8 +990,8 @@ void Solver::_update_recursive(int preti_level, double safety) {
       // note that function call must come first to ensure it is evaluated despite short-circuiting
       fixed = fix_nonphysical(_namespace->get<double>("fix_nonphys_max_safety"), 0) || fixed;
       stopwatch.work_units_completed += km.elems.size();
-      stopwatch["cartesian"].work_units_completed += km.car_elems.size();
-      stopwatch["deformed" ].work_units_completed += km.def_elems.size();
+      stopwatch["flow equations"]["cartesian"].work_units_completed += km.car_elems.size();
+      stopwatch["flow equations"]["deformed" ].work_units_completed += km.def_elems.size();
     }
     // update status for reporting
     _namespace->assign<double>("time_step", dt);
@@ -1097,10 +1066,7 @@ void Solver::update() {
               // compute inviscid update
               for (int i = 0; i < 2; ++i) {
                 Kernel_options opts {
-                  .sw_car = stopwatch["cartesian"],
-                  .sw_def = stopwatch["deformed"],
-                  .sw_pr = stopwatch["prolong/restrict"],
-                  .sw_transfer = stopwatch["transfer"],
+                  .stopwatch = stopwatch["flow equations"],
                   .dt = dt/sub_iters,
                   .i_stage = i,
                   .compute_residual = false,
@@ -1138,8 +1104,8 @@ void Solver::update() {
               bool f = fix_nonphysical(_namespace->get<double>("fix_nonphys_max_safety"), inner);
               fixed = f || fixed;
               stopwatch.work_units_completed += km.elems.size();
-              stopwatch["cartesian"].work_units_completed += km.car_elems.size();
-              stopwatch["deformed" ].work_units_completed += km.def_elems.size();
+              stopwatch["flow equations"]["cartesian"].work_units_completed += km.car_elems.size();
+              stopwatch["flow equations"]["deformed" ].work_units_completed += km.def_elems.size();
               if (f) break;
             }
             // update status for reporting
@@ -1174,33 +1140,11 @@ void Solver::update() {
   stopwatch.stopwatch.pause();
 }
 
-void Solver::smooth_init_cond(Int n_iter) {
-  printers::info("Smoothing initial state...");
-  auto km = _kernel_mesh();
-  Kernel_options opts {
-    .sw_car = stopwatch["fix nonphysical"]["cartesian"],
-    .sw_def = stopwatch["fix nonphysical"]["deformed"],
-    .sw_pr = stopwatch["prolong/restrict"],
-    .sw_transfer = stopwatch["transfer"],
-    .dt = 1.,
-    .i_stage = 0,
-  };
-  max_dt_fix_nonphysical(km, opts, 1., _namespace->get<double>("fix_nonphys_max_safety"), true);
-  for (Int iter = 0; iter < n_iter; ++iter) {
-    apply_state_bcs();
-    compute_fix_nonphysical(km, opts, [this](){apply_flux_bcs();});
-  }
-  printers::info(" done.\n");
-}
-
 void Solver::compute_residual(bool unsteady_implicit) {
   double stke_amb = _namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
   double std_amb = _namespace->get<double>("freestream_specific_turbulent_dissipation");
   Kernel_options opts {
-    .sw_car = stopwatch["cartesian"],
-    .sw_def = stopwatch["deformed"],
-    .sw_pr = stopwatch["prolong/restrict"],
-    .sw_transfer = stopwatch["transfer"],
+    .stopwatch = stopwatch["residual computation"],
     .dt = 1.,
     .i_stage = 0,
     .compute_residual = true,
@@ -1302,6 +1246,7 @@ void Solver::print_preti_iters() {
 
 
 void Solver::compute_spectral_uncertainty() {
+  stopwatch.stopwatch.start();
   double stke_amb = _namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
   double std_amb = _namespace->get<double>("freestream_specific_turbulent_dissipation");
   std::vector<int> vars;
@@ -1378,10 +1323,7 @@ void Solver::compute_spectral_uncertainty() {
       }
     };
     Kernel_options opts {
-      .sw_car = stopwatch["cartesian"],
-      .sw_def = stopwatch["deformed"],
-      .sw_pr = stopwatch["prolong/restrict"],
-      .sw_transfer = stopwatch["transfer"],
+      .stopwatch = stopwatch["residual computation"],
       .dt = 1.,
       .i_stage = 0,
       .compute_residual = true,
@@ -1390,6 +1332,7 @@ void Solver::compute_spectral_uncertainty() {
     compute_navier_stokes(_kernel_mesh(), opts, bc_fun, visc, therm_cond, stke_amb, std_amb);
   }
   _namespace->assign("rms_flux", std::sqrt(total_sq_flux/total_area));
+  stopwatch.stopwatch.pause();
 }
 
 void Solver::update_bound_conds() {
@@ -1456,7 +1399,7 @@ Iteration_status Solver::iteration_status() {
 }
 
 Is_physical_result Solver::is_physical() {
-  auto& sw = stopwatch["fix nonphysical"]["check nonphysical"];
+  auto& sw = stopwatch["fix nonphysical"]["check"];
   sw.stopwatch.start();
   auto& elems = _preti_masks[_preti_level]->kernel_mesh.elems;
   const int nd = params.n_dim;
@@ -1599,10 +1542,7 @@ bool Solver::fix_nonphysical(double stability_ratio, int sub_iter) {
     for (int inner = 0; inner < 100; ++inner, ++iter) {
       double dt = stability_ratio;
       Kernel_options opts {
-        .sw_car = stopwatch["fix nonphysical"]["cartesian"],
-        .sw_def = stopwatch["fix nonphysical"]["deformed"],
-        .sw_pr = stopwatch["prolong/restrict"],
-        .sw_transfer = stopwatch["transfer"],
+        .stopwatch = stopwatch["fix nonphysical"],
         .dt = 0.,
         .i_stage = 0,
       };
