@@ -64,6 +64,9 @@ void Stopwatch_tree::pause() {
 }
 
 Stopwatch::Operator Stopwatch_tree::oper() {
+  if (_parent) {
+    HEXED_ASSERT(_parent->_stopwatch.running(), str_cat("Stopwatch ", _path(), " started before its parent."))
+  }
   return Stopwatch::Operator(_stopwatch);
 }
 

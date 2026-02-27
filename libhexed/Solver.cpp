@@ -97,7 +97,7 @@ void Solver::share_vertex_data(std::function<double(Element&, int i_vertex)> get
 }
 
 void Solver::apply_state_bcs() {
-  stopwatch["flow equations"]["boundary conditions"].start();
+  Stopwatch_tree::Starter starter(stopwatch["flow equations"]["boundary conditions"]);
   auto bc_cons {_preti_masks[_preti_level]->bound_cons};
   #if !HEXED_USE_MPI
   #pragma omp parallel for
@@ -113,12 +113,11 @@ void Solver::apply_state_bcs() {
       }
     }
   }
-  stopwatch["flow equations"]["boundary conditions"].pause();
   stopwatch["flow equations"]["boundary conditions"].work_units_completed += bc_cons.size();
 }
 
 void Solver::apply_flux_bcs() {
-  stopwatch["flow equations"]["boundary conditions"].start();
+  Stopwatch_tree::Starter starter(stopwatch["flow equations"]["boundary conditions"]);
   auto bc_cons {_preti_masks[_preti_level]->bound_cons};
   #if !HEXED_USE_MPI
   #pragma omp parallel for
@@ -135,12 +134,11 @@ void Solver::apply_flux_bcs() {
       }
     }
   }
-  stopwatch["flow equations"]["boundary conditions"].pause();
   stopwatch["flow equations"]["boundary conditions"].work_units_completed += bc_cons.size();
 }
 
 void Solver::apply_avc_diff_bcs() {
-  stopwatch["boundary conditions"].start();
+  Stopwatch_tree::Starter starter(stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"]);
   auto bc_cons {acc_mesh->boundary_connections()};
   #if !HEXED_USE_MPI
   #pragma omp parallel for
@@ -149,13 +147,12 @@ void Solver::apply_avc_diff_bcs() {
     int bc_sn = bc_cons[i_con].boundary_condition();
     acc_mesh->boundary_condition(bc_sn).apply_diffusion(bc_cons[i_con]);
   }
-  stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"].pause();
   stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"].work_units_completed
     += bc_cons.size();
 }
 
 void Solver::apply_avc_diff_flux_bcs() {
-  stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"].start();
+  Stopwatch_tree::Starter starter(stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"]);
   auto bc_cons {acc_mesh->boundary_connections()};
   #if !HEXED_USE_MPI
   #pragma omp parallel for
@@ -164,7 +161,6 @@ void Solver::apply_avc_diff_flux_bcs() {
     int bc_sn = bc_cons[i_con].boundary_condition();
     acc_mesh->boundary_condition(bc_sn).flux_diffusion(bc_cons[i_con]);
   }
-  stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"].pause();
   stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"].work_units_completed
     += bc_cons.size();
 }
@@ -1002,7 +998,7 @@ void Solver::_update_recursive(int preti_level, double safety) {
 }
 
 void Solver::update() {
-  stopwatch.start();
+  Stopwatch_tree::Starter starter(stopwatch["flow equations"]);
   double safety = _namespace->get<double>("max_safety");
   double cheby_safety = _namespace->get<double>("cheby_safety");
   int inner = 0;
@@ -1101,9 +1097,12 @@ void Solver::update() {
                 }
               }
               // note that function call must come first to ensure it is evaluated despite short-circuiting
+              stopwatch["flow equations"].pause();
               bool f = fix_nonphysical(_namespace->get<double>("fix_nonphys_max_safety"), inner);
+              stopwatch["flow equations"].start();
               fixed = f || fixed;
               stopwatch.work_units_completed += km.elems.size();
+              stopwatch["flow equations"].work_units_completed += km.elems.size();
               stopwatch["flow equations"]["cartesian"].work_units_completed += km.car_elems.size();
               stopwatch["flow equations"]["deformed" ].work_units_completed += km.def_elems.size();
               if (f) break;
@@ -1137,10 +1136,10 @@ void Solver::update() {
   }
   #endif
   ++status.iteration;
-  stopwatch.pause();
 }
 
 void Solver::compute_residual(bool unsteady_implicit) {
+  Stopwatch_tree::Starter starter(stopwatch["residual computation"]);
   double stke_amb = _namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
   double std_amb = _namespace->get<double>("freestream_specific_turbulent_dissipation");
   Kernel_options opts {
@@ -1162,6 +1161,7 @@ void Solver::compute_residual(bool unsteady_implicit) {
   } else {
     compute_euler(_kernel_mesh(), opts);
   }
+  stopwatch["residual computation"].work_units_completed += _kernel_mesh().elems.size();
 }
 
 void Solver::update_preti_iters() {
