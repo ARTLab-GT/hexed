@@ -97,8 +97,11 @@ void Solver::share_vertex_data(std::function<double(Element&, int i_vertex)> get
 }
 
 void Solver::apply_state_bcs() {
+  auto& bc_cons {_preti_masks[_preti_level]->bound_cons};
+  #if HEXED_OBSESSIVE_TIMING
   Stopwatch_tree::Starter starter(stopwatch["flow equations"]["boundary conditions"]);
-  auto bc_cons {_preti_masks[_preti_level]->bound_cons};
+  stopwatch["flow equations"]["boundary conditions"].work_units_completed += bc_cons.size();
+  #endif
   #if !HEXED_USE_MPI
   #pragma omp parallel for
   #endif
@@ -113,12 +116,14 @@ void Solver::apply_state_bcs() {
       }
     }
   }
-  stopwatch["flow equations"]["boundary conditions"].work_units_completed += bc_cons.size();
 }
 
 void Solver::apply_flux_bcs() {
+  auto& bc_cons {_preti_masks[_preti_level]->bound_cons};
+  #if HEXED_OBSESSIVE_TIMING
   Stopwatch_tree::Starter starter(stopwatch["flow equations"]["boundary conditions"]);
-  auto bc_cons {_preti_masks[_preti_level]->bound_cons};
+  stopwatch["flow equations"]["boundary conditions"].work_units_completed += bc_cons.size();
+  #endif
   #if !HEXED_USE_MPI
   #pragma omp parallel for
   #endif
@@ -134,12 +139,15 @@ void Solver::apply_flux_bcs() {
       }
     }
   }
-  stopwatch["flow equations"]["boundary conditions"].work_units_completed += bc_cons.size();
 }
 
 void Solver::apply_avc_diff_bcs() {
-  Stopwatch_tree::Starter starter(stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"]);
   auto bc_cons {acc_mesh->boundary_connections()};
+  #if HEXED_OBSESSIVE_TIMING
+  Stopwatch_tree::Starter starter(stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"]);
+  stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"].work_units_completed
+    += bc_cons.size();
+  #endif
   #if !HEXED_USE_MPI
   #pragma omp parallel for
   #endif
@@ -147,13 +155,15 @@ void Solver::apply_avc_diff_bcs() {
     int bc_sn = bc_cons[i_con].boundary_condition();
     acc_mesh->boundary_condition(bc_sn).apply_diffusion(bc_cons[i_con]);
   }
-  stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"].work_units_completed
-    += bc_cons.size();
 }
 
 void Solver::apply_avc_diff_flux_bcs() {
-  Stopwatch_tree::Starter starter(stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"]);
   auto bc_cons {acc_mesh->boundary_connections()};
+  #if HEXED_OBSESSIVE_TIMING
+  Stopwatch_tree::Starter starter(stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"]);
+  stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"].work_units_completed
+    += bc_cons.size();
+  #endif
   #if !HEXED_USE_MPI
   #pragma omp parallel for
   #endif
@@ -161,12 +171,14 @@ void Solver::apply_avc_diff_flux_bcs() {
     int bc_sn = bc_cons[i_con].boundary_condition();
     acc_mesh->boundary_condition(bc_sn).flux_diffusion(bc_cons[i_con]);
   }
-  stopwatch["artificial viscosity equations"]["diffusion"]["boundary conditions"].work_units_completed
-    += bc_cons.size();
 }
 
 void Solver::apply_fta_flux_bcs() {
   auto bc_cons {acc_mesh->boundary_connections()};
+  #if HEXED_OBSESSIVE_TIMING
+  Stopwatch_tree::Starter starter(stopwatch["fix nonphysical"]["boundary conditions"]);
+  stopwatch["fix nonphysical"]["boundary conditions"].work_units_completed += bc_cons.size();
+  #endif
   #if !HEXED_USE_MPI
   #pragma omp parallel for
   #endif
@@ -217,6 +229,7 @@ Interpreter Solver::_interpreter() {
 void add_equation(Stopwatch_tree& sw_tree, std::string name, bool has_diffusion) {
   std::string unit = "(element*(time integration stage))";
   sw_tree.emplace(name, unit);
+  #if HEXED_OBSESSIVE_TIMING
   sw_tree[name].emplace("prolong/restrict", unit);
   sw_tree[name].emplace("transfer", "(unspecified unit)");
   sw_tree[name].emplace("boundary conditions", "((boundary face)*(time integration stage))");
@@ -227,6 +240,7 @@ void add_equation(Stopwatch_tree& sw_tree, std::string name, bool has_diffusion)
     sw_tree[name][type].emplace("local", unit);
     if (has_diffusion) sw_tree[name][type].emplace("reconcile LDG flux", unit);
   }
+  #endif
 }
 
 Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
@@ -678,7 +692,9 @@ bool Solver::update_art_visc_smoothness() {
         for (int i_bl = 0; i_bl < n_bl; ++i_bl) {
           // evaluate advection operator
           for (int i = 0; i < 2; ++i) {
+            #if HEXED_OBSESSIVE_TIMING
             sw_adv["boundary conditions"].start();
+            #endif
             auto bc_cons {acc_mesh->boundary_connections()};
             #if !HEXED_USE_MPI
             #pragma omp parallel for
@@ -687,15 +703,19 @@ bool Solver::update_art_visc_smoothness() {
               int bc_sn = bc_cons[i_con].boundary_condition();
               acc_mesh->boundary_condition(bc_sn).apply_advection(bc_cons[i_con]);
             }
+            #if HEXED_OBSESSIVE_TIMING
             sw_adv["boundary conditions"].pause();
             sw_adv["boundary conditions"].work_units_completed += acc_mesh->elements().size();
+            #endif
             opts.i_stage = i;
             compute_advection(km, opts, wall_shock_width, shock_width_growth, i_offset);
           }
         }
       }
+      #if HEXED_OBSESSIVE_TIMING
       sw_adv["cartesian"].work_units_completed += acc_mesh->categorized_elements(0).size();
       sw_adv["deformed" ].work_units_completed += acc_mesh->categorized_elements(1).size();
+      #endif
     }
   }
   stopwatch["artificial viscosity equations"]["advection"].pause();
@@ -961,8 +981,10 @@ void Solver::_update_recursive(int preti_level, double safety) {
       // note that function call must come first to ensure it is evaluated despite short-circuiting
       fixed = fix_nonphysical() || fixed;
       stopwatch.work_units_completed += km.elems.size();
+      #if HEXED_OBSESSIVE_TIMING
       stopwatch["flow equations"]["cartesian"].work_units_completed += km.car_elems.size();
       stopwatch["flow equations"]["deformed" ].work_units_completed += km.def_elems.size();
+      #endif
     }
     _namespace->assign<double>("time_step", dt);
     _namespace->assign<double>("flow_time", _namespace->get<double>("flow_time") + dt);
@@ -1010,7 +1032,10 @@ void Solver::update() {
     } else {
       Kernel_mesh& km = _preti_masks[0]->kernel_mesh;
       if (_time_scheme == explicit_steady) {
+        #if HEXED_OBSESSIVE_TIMING
         Stopwatch_tree::Starter starter(stopwatch["flow equations"]["difference limiting initial"]);
+        stopwatch["flow equations"]["difference limiting initial"].work_units_completed += elems.size();
+        #endif
         #if !HEXED_USE_MPI
         #pragma omp parallel for
         #endif
@@ -1018,10 +1043,8 @@ void Solver::update() {
           double* data = elems[i_elem].state();
           int offset = Storage_params::residual_cache_offset(n_var, row_size)*n_qpoint
                        + (2 + elems[i_elem].deformed())*n_dof;
-          constexpr int sz = 4*36*sizeof(double);
-          std::memcpy(data + offset, data, sz);
+          std::memcpy(data + offset, data, n_dof*sizeof(double));
         }
-        stopwatch["flow equations"]["difference limiting initial"].work_units_completed += elems.size();
       }
       // compute time step
       int n_cheby = i_flow ? 1 : n_cheby_flow;
@@ -1047,7 +1070,10 @@ void Solver::update() {
         }
       }
       if (_time_scheme == explicit_steady) {
+        #if HEXED_OBSESSIVE_TIMING
         Stopwatch_tree::Starter starter(stopwatch["flow equations"]["difference limiting final"]);
+        stopwatch["flow equations"]["difference limiting final"].work_units_completed += elems.size();
+        #endif
         #if !HEXED_USE_MPI
         #pragma omp parallel for
         #endif
@@ -1065,15 +1091,16 @@ void Solver::update() {
             }
           }
         }
-        stopwatch["flow equations"]["difference limiting final"].work_units_completed += elems.size();
       }
       stopwatch["flow equations"].pause();
       fix_nonphysical();
       stopwatch["flow equations"].start();
       stopwatch.work_units_completed += km.elems.size();
       stopwatch["flow equations"].work_units_completed += km.elems.size();
+      #if HEXED_OBSESSIVE_TIMING
       stopwatch["flow equations"]["cartesian"].work_units_completed += km.car_elems.size();
       stopwatch["flow equations"]["deformed" ].work_units_completed += km.def_elems.size();
+      #endif
     }
   }
   if (!is_implicit(_time_scheme)) {
@@ -1402,7 +1429,9 @@ bool Solver::fix_nonphysical() {
         .i_stage = 0,
       };
       max_dt_fix_nonphysical(_kernel_mesh(), opts, max_safety, max_safety, true);
+      #if HEXED_OBSESSIVE_TIMING
       stopwatch["fix nonphysical"]["boundary conditions"].start();
+      #endif
       auto bc_cons {acc_mesh->boundary_connections()};
       #if !HEXED_USE_MPI
       #pragma omp parallel for
@@ -1411,8 +1440,10 @@ bool Solver::fix_nonphysical() {
         bc_cons[i_con].ghost().flow_state()(0) = bc_cons[i_con].inside().flow_state()(0);
       }
       opts.dt = 1.;
+      #if HEXED_OBSESSIVE_TIMING
       stopwatch["fix nonphysical"]["boundary conditions"].pause();
       stopwatch["fix nonphysical"]["boundary conditions"].work_units_completed += bc_cons.size();
+      #endif
       compute_fix_nonphysical(_kernel_mesh(), opts, [this](){apply_fta_flux_bcs();});
       stopwatch["fix nonphysical"].work_units_completed += acc_mesh->elements().size();
     }

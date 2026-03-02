@@ -2,7 +2,6 @@
 #define HEXED_SIMPLEX_GEOM_HPP_
 
 #include "Surface_geom.hpp"
-#include "Stopwatch_tree.hpp"
 #include "Tree.hpp"
 
 namespace hexed {
@@ -19,20 +18,9 @@ class Simplex_geom_nd : public Surface_geom {
   //! \brief Writes geometry to a visualization file with the specified name + file extension.
   //! \details Only for 3D. For 2D, does nothing.
   virtual void visualize(std::string format, std::string file_name) = 0;
-  //! \brief if compiled with `HEXED_OBSESSIVE_TIMING ON`, return a performance report. Otherwise, empty string.
-  static std::string performance_report() {
-    #if HEXED_OBSESSIVE_TIMING
-    return stopwatch.report();
-    #else
-    return "";
-    #endif
-  }
   virtual Intersections simplex_intersections(Mat<> point0, Mat<> point1) = 0;
 
   protected:
-  #if HEXED_OBSESSIVE_TIMING
-  static Stopwatch_tree stopwatch; // for benchmarking projection and intersection calculation
-  #endif
 };
 
 /*! \brief Represents discrete geometry composed of [simplices](https://en.wikipedia.org/wiki/Simplex).
@@ -81,40 +69,18 @@ class Simplex_geom : public Simplex_geom_nd {
    */
   Nearest_point<dyn> nearest_point(Mat<> point, double max_distance = huge, double distance_guess = huge) override {
     HEXED_ASSERT(distance_guess > 0, "`distance_guess` must be positive");
-    #if HEXED_OBSESSIVE_TIMING
-    Stopwatch sw;
-    sw.start();
-    #endif
     // try to find a point within `distance_guess`
     double limit = std::min(max_distance, distance_guess);
     Nearest_point<n_dim> nearest(point, limit);
     recursive_nearest(nearest, _tree, point, limit);
-    #if HEXED_OBSESSIVE_TIMING
-    sw.pause();
-    stopwatch.stopwatch += sw;
-    stopwatch.children.at("nearest_point").stopwatch += sw;
-    #pragma omp atomic update
-    ++stopwatch.children.at("nearest_point").work_units_completed;
-    #endif
     // if the we failed, recursively double `distance_guess` until we hit `max_distance`
     return (nearest.empty() && distance_guess < max_distance)
            ? nearest_point(point, max_distance, 2*distance_guess) : Nearest_point<dyn>(nearest);
   }
 
   Intersections simplex_intersections(Mat<> point0, Mat<> point1) override {
-    #if HEXED_OBSESSIVE_TIMING
-    Stopwatch sw;
-    sw.start();
-    #endif
     Intersections inters;
     recursive_intersections(inters, _tree, point0, point1);
-    #if HEXED_OBSESSIVE_TIMING
-    sw.pause();
-    stopwatch.stopwatch += sw;
-    stopwatch.children.at("intersections").stopwatch += sw;
-    #pragma omp atomic update
-    ++stopwatch.children.at("intersections").work_units_completed;
-    #endif
     return inters;
   }
 

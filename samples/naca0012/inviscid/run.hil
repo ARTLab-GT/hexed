@@ -12,5 +12,7 @@ vis_freq = 10000
 adapt_freq = 10000
 write_freq = 10000
 
+working_dir = {hexed_out_timing}
+
 $simulate
 $print_force
