@@ -1383,6 +1383,8 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 , buffer_dist{std::sqrt(params.n_dim)/2} // if you're getting snapping problems, try multiplying this by 2
 {
   _stopwatch.emplace("adapt", "adaptation");
+  _stopwatch["adapt"].emplace("plan", "adaptation");
+  _stopwatch["adapt"].emplace("execute", "adaptation");
   _stopwatch.emplace("update", "update");
   _stopwatch["update"].emplace("refinement", "refinement");
   _stopwatch["update"].emplace("extrusion", "extrusion");
@@ -2431,6 +2433,9 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
                                                          std::function<bool(Element&, int)> unrefine_criterion,
                                                          bool set_floor) {
   printers::info("  (planning adaptation...");
+  Stopwatch_tree::Starter starter(_stopwatch["adapt"]["plan"]);
+  ++_stopwatch["adapt"].work_units_completed;
+  ++_stopwatch["adapt"]["plan"].work_units_completed;
   // decide which elements to (un)refine
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
@@ -2568,7 +2573,9 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
 }
 
 void Accessible_mesh::execute_adaptation() {
-  Stopwatch_tree::Starter sw_update(_stopwatch["adapt"]);
+  Stopwatch_tree::Starter starter(_stopwatch["adapt"]["execute"]);
+  ++_stopwatch["adapt"].work_units_completed;
+  ++_stopwatch["adapt"]["execute"].work_units_completed;
   Gauss_legendre solver_basis(params.row_size);
   auto populate_elements = [this, &solver_basis](bool is_def, bool ref_unref, std::vector<bool> is_modified,
                                                  std::vector<Element*> orig_elems, std::vector<Tree*> new_leaves) {

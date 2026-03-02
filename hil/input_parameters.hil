@@ -84,11 +84,12 @@ To control the real-time step, use \ref time_step.
 max_safety = 0.7
 
 {"Number of times to update the artificial viscosity advection equation for each nominal solver iteration."}
-av_advect_iters = 1
-{"Number of times to update the artificial viscosity diffusion equation for each nominal solver iteration."}
+av_advect_iters = 2
+{"Number of times to update the artificial viscosity diffusion equation for each nominal solver iteration.
+Note that `n_cheby_av` Chebyshev stages will be executed for each of these iterations."}
 av_diff_iters = 1
 {"Number of times to update the real flow equations for each nominal solver iteration."}
-flow_iters = 1
+flow_iters = 10
 {"Like \ref max_safety, but for artificial viscosity advection equation."}
 av_advect_max_safety = .7
 {"Like \ref max_safety, but for artificial viscosity diffusion equation."}
@@ -430,10 +431,10 @@ vis_freq = 10^4
 {"Mesh and state files will be written every `vis_freq` iterations."}
 write_freq = 10^4
 {"Solver status will be printed to `stdout` every `print_freq` iterations."}
-print_freq = 100
+print_freq = 10^3
 {"AMR will be performed every `adapt_freq` iterations.
 Sometimes, only coarsening will be allowed; see \ref allow_refinement ."}
-adapt_freq = 10^3
+adapt_freq = 10^4
 {"
 Every `shock_adapt_freq` iterations AMR will be performed only on elements that contain shocks.
 This helps maintain stability without allowing runaway refinement. \see \ref shock_refine_if
@@ -908,9 +909,6 @@ do = {
 }
 $loop
 
-{"Number of sub-iterations to run in each nominal iteration
-to get an efficient balance between time spent on the flow and artificial viscosity equations."}
-shock_sub_iters = 10
 {"Number of Chebyshev-acceleration stages to use for the artificial viscosity diffusion equation.
 For computational efficiency, this should usually be comparable to \ref shock_sub_iters ."}
 n_cheby_av = 10

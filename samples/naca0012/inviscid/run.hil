@@ -7,12 +7,5 @@ altitude = 0.
 freestream_mach = 0.3
 attack = 4*degree
 
-print_freq = 1000
-vis_freq = 10000
-adapt_freq = 10000
-write_freq = 10000
-
-working_dir = {hexed_out_timing}
-
 $simulate
 $print_force

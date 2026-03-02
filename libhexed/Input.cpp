@@ -293,10 +293,9 @@ void Input::update() {
   bool avc = inter.variables->get<double>("art_visc_constant") > 0;
   bool be = !inter.variables->get<int>("steady") && inter.variables->get<int>("implicit");
   int iter = inter.variables->get<int>(be ? "pseudotime_iteration" : "iteration");
-  int print_freq = inter.variables->get<int>("print_freq");
-  int n = iter ? print_freq - iter%print_freq : 1;
+  int flow_iters = inter.variables->get<int>("flow_iters");
+  int n = std::max(1, inter.variables->get<int>("print_freq")/flow_iters);
   for (int i = 0; i < n; ++i) {
-    ++iter;
     if (inter.variables->get<int>("elementwise_art_visc")) {
       HEXED_THROW("Elementwise artificial viscosity is no longer supported.", assert::Not_implemented_error)
     } else if (avw) {
@@ -322,8 +321,8 @@ void Input::update() {
     }
     _solver->update();
   }
-  inter.variables->assign(be ? "pseudotime_iteration" : "iteration", iter);
-  inter.variables->assign("total_iteration", inter.variables->get<int>("total_iteration") + n);
+  inter.variables->assign(be ? "pseudotime_iteration" : "iteration", iter + n*flow_iters);
+  inter.variables->assign("total_iteration", inter.variables->get<int>("total_iteration") + n*flow_iters);
 }
 
 void Input::write_performance() {

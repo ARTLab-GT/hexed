@@ -271,9 +271,11 @@ Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
   add_equation(stopwatch, "compute wall distance", true);
   add_equation(stopwatch, "residual computation", use_ldg());
   stopwatch["fix nonphysical"].emplace("check", "(element check)");
+  #if HEXED_OBSESSIVE_TIMING
   stopwatch["flow equations"].emplace("difference limiting initial", "(element*(time integration stage))");
   stopwatch["flow equations"].emplace("difference limiting final", "(element*(time integration stage))");
   stopwatch["flow equations"].emplace("setup", "(element*(time integration stage))");
+  #endif
   stopwatch.emplace("visualization", "file");
   stopwatch["visualization"].emplace("field", "element");
   stopwatch["visualization"].emplace("field wireframe", "element");
@@ -993,7 +995,9 @@ void Solver::_update_recursive(int preti_level, double safety) {
 
 void Solver::update() {
   Stopwatch_tree::Starter starter(stopwatch["flow equations"]);
+  #if HEXED_OBSESSIVE_TIMING
   stopwatch["flow equations"]["setup"].start();
+  #endif
   double safety = _namespace->get<double>("max_safety");
   double cheby_safety = _namespace->get<double>("cheby_safety");
   double stke_amb = _namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
@@ -1024,7 +1028,10 @@ void Solver::update() {
   const int n_var = params.n_var;
   const int n_dof = n_var*n_qpoint;
   const int row_size = params.row_size;
+  #if HEXED_OBSESSIVE_TIMING
   stopwatch["flow equations"]["setup"].pause();
+  stopwatch["flow equations"].work_units_completed += acc_mesh->elements().size();
+  #endif
   auto& elems = acc_mesh->elements();
   for (int i_flow = 0; i_flow < flow_iters; ++i_flow) {
     if (preti) {
@@ -1126,6 +1133,9 @@ void Solver::compute_residual(bool unsteady_implicit) {
     if (_time_scheme == crank_nicolson) opts.implicit_opts.time_step *= .5;
     if (_time_scheme == dirk2) opts.implicit_opts.time_step *= dirk2_gamma;
   }
+  double safety = _namespace->get<double>("max_safety");
+  max_dt(safety, safety, stke_amb, std_amb);
+  apply_state_bcs();
   if (use_ldg()) {
     compute_navier_stokes(_kernel_mesh(), opts, [this](){apply_flux_bcs();}, visc, therm_cond, stke_amb, std_amb);
   } else {
