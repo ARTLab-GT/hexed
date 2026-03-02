@@ -5,7 +5,7 @@
 
 namespace hexed {
 
-void compute_write_face(Kernel_mesh);
+void compute_write_face(Kernel_mesh&);
 
 }
 #endif

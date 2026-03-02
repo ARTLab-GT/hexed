@@ -4,7 +4,7 @@
 
 namespace hexed {
 
-void compute_gradient(Kernel_mesh mesh, Kernel_options opts, std::function<void()> state_bc,
+void compute_gradient(Kernel_mesh& mesh, Kernel_options opts, std::function<void()> state_bc,
                       std::function<void()> flux_bc, int read_offset, int write_offset) {
   const int nq = math::pow(mesh.row_size, mesh.n_dim);
   #if !HEXED_USE_MPI

@@ -6,7 +6,7 @@
 
 namespace hexed {
 
-double max_dt_eikonal(Kernel_mesh, Kernel_options, double convective_safety, double diffusive_safety,
+double max_dt_eikonal(Kernel_mesh&, Kernel_options, double convective_safety, double diffusive_safety,
                       double smoothing, double gradient_smoothing, double base_diffusion);
 
 }

@@ -5,7 +5,7 @@
 
 namespace hexed {
 
-void compute_restrict(Kernel_mesh, bool scale = true, bool offset = false);
+void compute_restrict(Kernel_mesh&, bool scale = true, bool offset = false);
 
 }
 #endif

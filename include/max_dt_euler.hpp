@@ -5,7 +5,7 @@
 
 namespace hexed {
 
-double max_dt_euler(Kernel_mesh, Kernel_options, double convective_safety, double diffusive_safety, bool local_time);
+double max_dt_euler(Kernel_mesh&, Kernel_options, double convective_safety, double diffusive_safety, bool local_time);
 
 }
 #endif

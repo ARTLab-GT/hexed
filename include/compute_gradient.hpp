@@ -6,7 +6,7 @@
 
 namespace hexed {
 
-void compute_gradient(Kernel_mesh, Kernel_options, std::function<void()> state_bc, std::function<void()> flux_bc,
+void compute_gradient(Kernel_mesh&, Kernel_options, std::function<void()> state_bc, std::function<void()> flux_bc,
                       int read_offset, int write_offset);
 
 }

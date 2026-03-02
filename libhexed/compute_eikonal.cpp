@@ -5,7 +5,7 @@
 
 namespace hexed {
 
-void compute_eikonal(Kernel_mesh mesh, Kernel_options opts, double msc, double msd, std::function<void()> state_bc,
+void compute_eikonal(Kernel_mesh& mesh, Kernel_options opts, double msc, double msd, std::function<void()> state_bc,
                      std::function<void()> flux_bc, double smoothing, double grad_smoothing, double base_diff) {
   const int nq = math::pow(mesh.row_size, mesh.n_dim);
   double dt = opts.dt;

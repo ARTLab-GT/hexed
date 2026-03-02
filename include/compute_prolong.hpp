@@ -5,7 +5,7 @@
 
 namespace hexed {
 
-void compute_prolong(Kernel_mesh, bool scale = false, bool offset = false);
+void compute_prolong(Kernel_mesh&, bool scale = false, bool offset = false);
 
 }
 #endif

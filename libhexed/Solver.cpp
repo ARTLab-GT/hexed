@@ -257,7 +257,8 @@ Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
   add_equation(stopwatch, "compute wall distance", true);
   add_equation(stopwatch, "residual computation", use_ldg());
   stopwatch["fix nonphysical"].emplace("check", "(element check)");
-  stopwatch["flow equations"].emplace("difference limiting", "(element*(time integration stage))");
+  stopwatch["flow equations"].emplace("difference limiting initial", "(element*(time integration stage))");
+  stopwatch["flow equations"].emplace("difference limiting final", "(element*(time integration stage))");
   stopwatch["flow equations"].emplace("setup", "(element*(time integration stage))");
   stopwatch.emplace("visualization", "file");
   stopwatch["visualization"].emplace("field", "element");
@@ -997,6 +998,10 @@ void Solver::update() {
     if (_time_scheme == dirk2) implicit_opts.time_step *= dirk2_gamma;
   }
   double total_dt = 0;
+  const int n_qpoint = params.n_qpoint();
+  const int n_var = params.n_var;
+  const int n_dof = n_var*n_qpoint;
+  const int row_size = params.row_size;
   stopwatch["flow equations"]["setup"].pause();
   auto& elems = acc_mesh->elements();
   for (int i_flow = 0; i_flow < flow_iters; ++i_flow) {
@@ -1005,16 +1010,18 @@ void Solver::update() {
     } else {
       Kernel_mesh& km = _preti_masks[0]->kernel_mesh;
       if (_time_scheme == explicit_steady) {
-        Stopwatch_tree::Starter starter(stopwatch["flow equations"]["difference limiting"]);
+        Stopwatch_tree::Starter starter(stopwatch["flow equations"]["difference limiting initial"]);
         #if !HEXED_USE_MPI
         #pragma omp parallel for
         #endif
         for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-          Array<double> res_cache({params.n_var, params.n_qpoint()},
-                                  elems[i_elem].stage(2 + elems[i_elem].deformed()));
-          Array<double> state({params.n_var, params.n_qpoint()}, elems[i_elem].state());
-          res_cache = state;
+          double* data = elems[i_elem].state();
+          int offset = Storage_params::residual_cache_offset(n_var, row_size)*n_qpoint
+                       + (2 + elems[i_elem].deformed())*n_dof;
+          constexpr int sz = 4*36*sizeof(double);
+          std::memcpy(data + offset, data, sz);
         }
+        stopwatch["flow equations"]["difference limiting initial"].work_units_completed += elems.size();
       }
       // compute time step
       int n_cheby = i_flow ? 1 : n_cheby_flow;
@@ -1040,23 +1047,25 @@ void Solver::update() {
         }
       }
       if (_time_scheme == explicit_steady) {
-        Stopwatch_tree::Starter starter(stopwatch["flow equations"]["difference limiting"]);
+        Stopwatch_tree::Starter starter(stopwatch["flow equations"]["difference limiting final"]);
         #if !HEXED_USE_MPI
         #pragma omp parallel for
         #endif
         for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-          Array<double> res_cache({params.n_var, params.n_qpoint()},
-                                  elems[i_elem].stage(2 + elems[i_elem].deformed()));
-          Array<double> state({params.n_var, params.n_qpoint()}, elems[i_elem].state());
-          for (int i_var = 0; i_var < params.n_var; ++i_var) {
+          double* data = elems[i_elem].state();
+          int offset = Storage_params::residual_cache_offset(n_var, row_size)*n_qpoint
+                       + (2 + elems[i_elem].deformed())*n_dof;
+          for (int i_var = 0; i_var < n_var; ++i_var) {
             double n = normalization[i_var];
-            for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) {
-              double diff = math::smooth_limit_abs(state(i_var)[i_qpoint] - res_cache(i_var)[i_qpoint], n);
-              state(i_var)[i_qpoint] = res_cache(i_var)[i_qpoint] + diff;
+            for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
+              double& state = data[i_var*n_qpoint + i_qpoint];
+              double old = data[offset + i_var*n_qpoint + i_qpoint];;
+              double diff = std::isfinite(state) ? std::max(-n, std::min(n, state - old)) : 0.;
+              state = old + diff;
             }
           }
         }
-        stopwatch["flow equations"]["difference limiting"].work_units_completed += elems.size();
+        stopwatch["flow equations"]["difference limiting final"].work_units_completed += elems.size();
       }
       stopwatch["flow equations"].pause();
       fix_nonphysical();

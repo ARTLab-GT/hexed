@@ -5,7 +5,7 @@
 
 namespace hexed {
 
-void compute_write_face_smooth_av(Kernel_mesh);
+void compute_write_face_smooth_av(Kernel_mesh&);
 
 }
 #endif
