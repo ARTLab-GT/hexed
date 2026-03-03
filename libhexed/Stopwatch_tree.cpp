@@ -53,21 +53,34 @@ void Stopwatch_tree::start() {
   if (_parent) {
     HEXED_ASSERT(_parent->_stopwatch.running(), str_cat("Stopwatch ", _path(), " started before its parent."))
   }
-  _stopwatch.start();
+  try {
+    _stopwatch.start();
+  } catch (const assert::Exception& except) {
+    HEXED_THROW(str_cat("Stopwatch ", _path(), ": ", except.message()))
+  }
 }
 
 void Stopwatch_tree::pause() {
   if (_parent) {
     HEXED_ASSERT(_parent->_stopwatch.running(), str_cat("Stopwatch ", _path(), " paused after its parent."))
   }
-  _stopwatch.pause();
+  try {
+    _stopwatch.pause();
+  } catch (const assert::Exception& except) {
+    HEXED_THROW(str_cat("Stopwatch ", _path(), ": ", except.message()))
+  }
 }
 
 Stopwatch::Operator Stopwatch_tree::oper() {
   if (_parent) {
     HEXED_ASSERT(_parent->_stopwatch.running(), str_cat("Stopwatch ", _path(), " started before its parent."))
   }
-  return Stopwatch::Operator(_stopwatch);
+  try {
+    return Stopwatch::Operator(_stopwatch);
+  } catch (const assert::Exception& except) {
+    HEXED_THROW(str_cat("Stopwatch ", _path(), ": ", except.message()))
+    throw;
+  }
 }
 
 std::string Stopwatch_tree::_path() {

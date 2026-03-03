@@ -994,7 +994,10 @@ void Solver::_update_recursive(int preti_level, double safety) {
 }
 
 void Solver::update() {
-  Stopwatch_tree::Starter starter(stopwatch["flow equations"]);
+  // don't use a Starter because we have to pause stopwatch["flow equations"] below
+  // which would compromise exception safety
+  stopwatch.start();
+  stopwatch["flow equations"].start();
   #if HEXED_OBSESSIVE_TIMING
   stopwatch["flow equations"]["setup"].start();
   #endif
@@ -1115,6 +1118,8 @@ void Solver::update() {
     _namespace->assign("flow_time", _namespace->get<double>("flow_time") + total_dt);
     _namespace->assign("time_step", total_dt);
   }
+  stopwatch["flow equations"].pause();
+  stopwatch.pause();
 }
 
 void Solver::compute_residual(bool unsteady_implicit) {
@@ -1439,7 +1444,7 @@ bool Solver::fix_nonphysical() {
   for (Int iter = 0, n_iters = std::numeric_limits<Int>::max(); iter < n_iters;) {
     HEXED_ASSERT(iter < 100'000, format_str("failed to fix nonphysical state in %i iterations", iter),
                  assert::Numerical_exception)
-    if (is_physical()) n_iters = std::min(n_iters, 2*iter);
+    if (iter && is_physical()) n_iters = std::min(n_iters, 2*iter);
     else n_iters = std::numeric_limits<int>::max(); // need this again in case the flow was physical before
     printers::warn(format_str("    nonphysical iteration %i\n", iter));
     for (int inner = 0; inner < 100; ++inner, ++iter) {
