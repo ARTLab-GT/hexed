@@ -1413,10 +1413,15 @@ bool Solver::fix_nonphysical() {
   if (is_physical()) return false;
   printers::warn("Warning: ", true);
   printers::warn(str_cat("Nonphysical flow state detected. Attempting to fix...\n"));
+  int total_iter = _namespace->get<int>("total_iteration");
   if (_namespace->get<int>("vis_field")) {
     std::string wd = _namespace->get<std::string>("working_dir");
     std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
     visualize_field("default", wd + "nonphysical", vis_expr);
+    if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
+      visualize_field("default", str_cat(wd, "nonphysical_iter", total_iter), vis_expr);
+      _last_fix_vis_iter = total_iter;
+    }
   }
   compute_write_face(_kernel_mesh());
   acc_mesh->transfer_face_data(0, 0, params.n_var);

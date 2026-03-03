@@ -640,7 +640,7 @@ Array<int> Tree::needs_refine(std::function<bool(Tree*)> include) {
         Array<int> desired_rl_diff = result.trans.transform(n->desired_refinement_level()) - desired_refinement_level();
         Array<int> actual_rl_diff = result.trans.transform(n->_ref_level) - _ref_level;
         for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-          needs[i_dim] = needs[i_dim] || (desired_rl_diff[i_dim] > 1 + (i_dim == i_face/2));
+          needs[i_dim] = needs[i_dim] || (desired_rl_diff[i_dim] > 1);
           check_con_neighbors = check_con_neighbors && (i_dim == i_face/2 || std::abs(actual_rl_diff[i_dim]) < 2);
         }
       }
