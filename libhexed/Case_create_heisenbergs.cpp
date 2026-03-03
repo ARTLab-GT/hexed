@@ -212,7 +212,8 @@ void hexed::Case::_create_heisenbergs() {
 
   /*"
    * Creates the mesh, performs initial refinement, and incorporates the surface geometry.
-   * You can define 0 or more string variables named `geom0`, `geom1`, `geom2`, ... containing paths to geometry definition files.
+   * You can define 0 or more string variables named `geom0`, `geom1`, `geom2`, ...
+   * containing paths to geometry definition files.
    * Paths can be absolute or relative to execution directory (not \ref working_dir).
    * Geometry variable numbers must start at 0 and be consecutive.
    * E.g., if you define `geom0 = leading.txt`, `geom1 = main.txt`, `geom3 = trailing.txt`, then `geom3` will be ignored.
@@ -221,12 +222,15 @@ void hexed::Case::_create_heisenbergs() {
    * Geometry file format is inferred from the file extension, which is case-insensitive.
    * The following extension/format combinations are supported:
    * - `.csv`: Comma Separated Value format (2D only).
-   *   A comma-delimited table with at least 2 columns, which are interpreted as \f$ x_0 \f$ and \f$ x_1 \f$ coordinates of the nodes of a polygonal curve,
+   *   A comma-delimited table with at least 2 columns,
+   *   which are interpreted as \f$ x_0 \f$ and \f$ x_1 \f$ coordinates of the nodes of a polygonal curve,
    *   in \ref units "standard units".
-   *   Curve is treated as open---if you are trying to model a closed shape, simply make the first point (approximately) equal to the last.
+   *   Curve is treated as open---if you are trying to model a closed shape,
+   *   simply make the first point (approximately) coincident with the last.
    * - `.igs`, `.iges`: [IGES](https://en.wikipedia.org/wiki/IGES) CAD
    *   [format](https://filemonger.com/specs/igs/devdept.com/version6.pdf) (2D or 3D).
-   *   For 2D simulations, the model curves/edges will be extracted. All curves must (approximately) lie in the \f$ (x_0, x_1) \f$ plane,
+   *   For 2D simulations, the model curves/edges will be extracted.
+   *   All curves must (approximately) lie in the \f$ (x_0, x_1) \f$ plane,
    *   and any deviation from said plane will be a source of numerical error.
    *   For 3D simulations, the model surfaces will be used.
    *   Units are read from the file and converted.

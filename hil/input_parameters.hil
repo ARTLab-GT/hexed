@@ -912,7 +912,7 @@ do = {
 $loop
 
 {"Number of Chebyshev-acceleration stages to use for the artificial viscosity diffusion equation.
-For computational efficiency, this should usually be comparable to \ref shock_sub_iters ."}
+For computational efficiency, this should usually be comparable to \ref flow_iters ."}
 n_cheby_av = 10
 {"If \ref true, shock-capturing with smoothness-based artificial viscosity will be enabled.
 This is a novel artificial viscosity scheme specific to Hexed.
