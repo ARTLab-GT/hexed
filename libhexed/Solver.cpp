@@ -1388,19 +1388,27 @@ Is_physical_result Solver::is_physical() {
   #pragma omp parallel for reduction(min:min_density,min_energy)
   #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    double* data = elems[i_elem].state();
+    auto& elem = elems[i_elem];
+    double* data = elem.state();
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
       min_density = std::min(min_density, data[nd*nq + i_qpoint]);
       min_energy = std::min(min_energy, data[(nd + 1)*nq + i_qpoint]);
     }
+    for (int i_face = 0; i_face < 2*nd; ++i_face) {
+      double* data = elem.face(i_face, false);
+      for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
+        min_density = std::min(min_density, data[nd*nfq + i_qpoint]);
+        min_energy = std::min(min_energy, data[(nd + 1)*nfq + i_qpoint]);
+      }
+    }
   }
-  for (auto& cons : {km.car_connections, km.def_connections}) {
-    #if !HEXED_USE_MPI
-    #pragma omp parallel for reduction(min:min_density,min_energy)
-    #endif
-    for (Int i_con = 0; i_con < (Int)cons.size(); ++i_con) {
-      for (int i_side = 0; i_side < 2; ++i_side) {
-        double* data = cons[i_con].state[i_side][0];
+  #if !HEXED_USE_MPI
+  #pragma omp parallel for reduction(min:min_density,min_energy)
+  #endif
+  for (auto& vec : km.face_refinements) {
+    for (Kernel_face_refinement ref : vec) {
+      for (int i_fine : {0, 1}) {
+        double* data = ref.fine[i_fine][0];
         for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
           min_density = std::min(min_density, data[nd*nfq + i_qpoint]);
           min_energy = std::min(min_energy, data[(nd + 1)*nfq + i_qpoint]);
@@ -1408,6 +1416,7 @@ Is_physical_result Solver::is_physical() {
       }
     }
   }
+  stopwatch["fix nonphysical"]["check"].work_units_completed += elems.size();
   return result;
 }
 

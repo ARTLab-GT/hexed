@@ -58,7 +58,7 @@ struct Kernel_face_refinement {
   public:
   //! \brief Pointers to the convective and ldg storage arrays for the coarse face. Layout: [is_ldg]
   double* coarse [2];
-  //! \brief Pointers to the convective and ldg storage arrays for the fine faces. Layout: [i_side][is_ldg]
+  //! \brief Pointers to the convective and ldg storage arrays for the fine faces. Layout: [i_fine][is_ldg]
   double* fine [2][2];
   int mask; //! \brief The mask level of the faces (which is the same)
   int split_dim; //! \brief Whether the face is split along dimension 0 or (in 3D) dimension 1
