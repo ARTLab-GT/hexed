@@ -126,7 +126,12 @@ int Tree::refinement_level() const {return _ref_level.extreme(0);}
 Array<int> Tree::desired_refinement_level() const {
   Array<int> rl = _ref_level.copy();
   if (elem) {
-    for (int i_dim = 0; i_dim < n_dim; ++i_dim) rl[i_dim] += elem->desired_refinement(i_dim);
+    for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+      int d;
+      #pragma omp atomic read
+      d = elem->desired_refinement(i_dim);
+      rl[i_dim] += d;
+    }
   }
   return rl;
 }

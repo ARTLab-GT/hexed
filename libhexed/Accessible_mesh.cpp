@@ -2432,7 +2432,6 @@ void Accessible_mesh::purge() {
 Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Element&, int)> refine_criterion,
                                                          std::function<bool(Element&, int)> unrefine_criterion,
                                                          bool set_floor) {
-  printers::info("  (planning adaptation...");
   Stopwatch_tree::Starter starter(_stopwatch["adapt"]["plan"]);
   ++_stopwatch["adapt"].work_units_completed;
   ++_stopwatch["adapt"]["plan"].work_units_completed;
@@ -2502,11 +2501,13 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
   }
   for (bool changed = true; changed;) {
     changed = false;
+    #pragma omp parallel for
     for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
       Array<int> need_ref = elem.tree->needs_refine([](Tree* t){return t->elem.get();});
       for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
         if (need_ref[i_dim] > 0) {
+          #pragma omp atomic update
           ++elem.desired_refinement(i_dim);
           changed = true;
         }
@@ -2567,7 +2568,6 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     changed = changed || (p != 0);
     tot_inv_sz += math::pow(2., p)*new_inv_sz;
   }
-  printers::info(" done)");
   return {Int(std::round(n_refine)), Int(std::round(n_coarsen)), Int(std::round(elems.size() + n_refine - n_coarsen)),
           changed};
 }
@@ -2699,7 +2699,6 @@ void Accessible_mesh::execute_adaptation() {
     }
     purge();
     changed = plan_adaptation([](Element&, int){return false;}, [](Element&, int){return false;}, false).changed;
-    if (changed) printers::info("[subsweep]", true);
   }
   purge();
   _update_indices();

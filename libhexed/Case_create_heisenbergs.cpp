@@ -283,8 +283,7 @@ void hexed::Case::_create_heisenbergs() {
       if (result.changed) _solver().mesh().execute_adaptation();
       _solver().calc_jacobian();
       if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
-      printers::info("done. Mesh has " + to_string(_solver().mesh().n_elements()) + " elements. ("
-                     + to_string(result.n_refine) + " new " + to_string(result.n_coarsen) + " lost)");
+      printers::info("done. Mesh has " + to_string(_solver().mesh().n_elements()) + " elements.");
       _input.inter.variables->assign("flow_time", double(i_ref));
       _input.visualize("_final_ref_sweep" + to_string(i_ref));
       if (!result.changed) break;
