@@ -1060,6 +1060,7 @@ void Solver::update() {
       for (int i_cheby = 0; i_cheby < n_cheby; ++i_cheby) {
         double cheby_step = math::chebyshev_step(n_cheby, i_cheby, cheby_safety);
         double dt = std::min(max_dt(safety/max_cheby, safety, stke_amb, std_amb), max_time_step)*cheby_step;
+        total_dt += dt;
         // compute inviscid update
         for (int i = 0; i < 2; ++i) {
           Kernel_options opts {

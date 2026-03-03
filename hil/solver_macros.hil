@@ -273,7 +273,10 @@ write_iter = {
 
 vis_iter = {
     case0 = {}
-    case1 = {visualize}
+    case1 = {
+        visualize
+        println({Current wall clock time: } + wall_time + { } + format_time(wall_time))
+    }
     $$({case} + (iteration%vis_freq == 0 & hexed_time_step_done))
 }
 

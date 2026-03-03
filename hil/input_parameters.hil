@@ -656,6 +656,8 @@ shock_refine_iters = 10
 vis_surface = true
 {"Whether to visualize field data when \ref visualize is invoked."}
 vis_field = true
+{"Whether to write visualization files during the mesh generation process."}
+vis_initial_meshing = true
 
 {"
 Whether to explicitly compute and visualize contours when \ref visualize is invoked.

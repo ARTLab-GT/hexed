@@ -650,7 +650,6 @@ Array<int> Tree::needs_refine(std::function<bool(Tree*)> include) {
       auto con_neighbors = find_connection_neighbors(i_face);
       Array<int> old_needs = needs.copy();
       for (Tree* n : con_neighbors.trees[!i_side]) check_neighbor(n);
-      if (!old_needs.equal(needs)) printers::info("(modifying needs ref)", true);
     }
   }
   return needs;

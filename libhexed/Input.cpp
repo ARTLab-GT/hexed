@@ -178,9 +178,10 @@ void Input::visualize(std::string suffix) {
   suffix += rank_str;
   for (std::string v : vis_objects) if (inter.variables->get<int>("vis_" + strip_trailing_digits(v))) {
     for (std::string format : {"xdmf", "tecplot", "csv"}) if (inter.variables->get<int>("vis_" + format)) {
-      std::string vis_expr = inter.variables->get<std::string>("vis_" + strip_trailing_digits(v)
-                                                               + "_vars");
       for (bool edges : {false, true}) {
+        std::string vis_expr;
+        if (!edges) vis_expr = inter.variables->get<std::string>("vis_" + strip_trailing_digits(v)
+                                                                 + "_vars");
         std::string name = v;
         if (edges) name = name + "_edges";
         if (!edges || (inter.variables->get<int>("vis_edges") && inter.variables->get<int>("n_dim")

@@ -253,7 +253,8 @@ void hexed::Case::_create_heisenbergs() {
         printers::info((newline ? "  " : "") + std::string("done. Mesh has ")
                        + to_string(_solver().mesh().n_elements()) + " elements." + (newline ? "\n  " : " "));
         _input.inter.variables->assign("flow_time", double(i_ref));
-        _input.visualize("_" + short_name + "_ref_sweep" + to_string(i_ref));
+        if (_vari("vis_initial_meshing")) _input.visualize("_" + short_name + "_ref_sweep" + to_string(i_ref));
+        else printers::info("\n");
       }
     };
     refine_isotropic("init", "Initial", false, false);
@@ -266,7 +267,7 @@ void hexed::Case::_create_heisenbergs() {
       _solver().calc_jacobian();
       printers::info("  done. Mesh has " + to_string(_solver().mesh().n_elements()) + " elements.\n  ");
       _input.inter.variables->assign("flow_time", 0.);
-      _input.visualize("_init_geometry_fit");
+      if (_vari("vis_initial_meshing")) _input.visualize("_init_geometry_fit");
     }
     refine_isotropic("geom", "Geometry", true, true);
     _input.inter.variables->assign("flow_time", 0.);
@@ -283,9 +284,10 @@ void hexed::Case::_create_heisenbergs() {
       if (result.changed) _solver().mesh().execute_adaptation();
       _solver().calc_jacobian();
       if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
-      printers::info("done. Mesh has " + to_string(_solver().mesh().n_elements()) + " elements.");
+      printers::info("done. Mesh has " + to_string(_solver().mesh().n_elements()) + " elements. ");
       _input.inter.variables->assign("flow_time", double(i_ref));
-      _input.visualize("_final_ref_sweep" + to_string(i_ref));
+      if (_vari("vis_initial_meshing")) _input.visualize("_final_ref_sweep" + to_string(i_ref));
+      else printers::info("\n");
       if (!result.changed) break;
     }
     _input.inter.variables->assign("hexed_mesh_init", 1);
@@ -293,25 +295,6 @@ void hexed::Case::_create_heisenbergs() {
     _solver().update_preti_iters();
     _solver().print_preti_iters();
     return "";
-  });
-
-  _create_heisenberg<int>("refine", false, [this]() {
-    std::vector<std::string> crit_code;
-    crit_code.push_back("return = " + _vars("refine_if"));
-    crit_code.push_back("return = " + _vars("unrefine_if"));
-    std::vector<std::function<bool(Element&)>> crits;
-    for (std::string code : crit_code) {
-      crits.emplace_back([this, code](Element& elem) {
-        auto sub = _input.inter.make_sub();
-        vis_variables::element(*sub.variables, elem);
-        sub.exec(code);
-        return sub.variables->get<int>("return");
-      });
-    }
-    bool changed = _solver().mesh().update(crits[0], crits[1]);
-    _solver().calc_jacobian();
-    _input.visualize("_ref_sweep" + to_string(_vari("i_refinement") + 1));
-    return changed;
   });
 
   _create_heisenberg<std::string>("adapt", false, [this]() {
@@ -532,7 +515,6 @@ void hexed::Case::_create_heisenbergs() {
   /*" Writes visualization files. "*/
   _create_heisenberg<std::string>("visualize", true, [this]() {
     _input.visualize("_" + _input.iteration_suffix());
-    if (world_rank() == 0) printers::info("Current wall clock time: " + to_string(_vard("wall_time")) + "\n");
     return "";
   });
 
