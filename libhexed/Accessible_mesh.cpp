@@ -1203,9 +1203,9 @@ void Accessible_mesh::_optimize(int min_pow, int max_pow, bool check_snapping) {
   }
   double starting_objective = objective;
   for (Int i_relax = 0;
-       i_relax < 300 && (i_relax < 30
-                         || (snaps_failed == 0 && ! obj_monitor.converged({.rel=1e-3}, {.rel=1e-2}))
-                         || (snaps_failed != 0 && !dist_monitor.converged({.rel=1e-3}, {.rel=1e-2})));
+       i_relax < 1000 && (i_relax < 30
+                         || (snaps_failed == 0 && ! obj_monitor.converged({.rel=1e-3}, {.rel=1e-2}, {.rel=1e-2}))
+                         || (snaps_failed != 0 && !dist_monitor.converged({.rel=1e-3}, {.rel=1e-2}, {.rel=1e-2})));
        ++i_relax) {
     #if 0
     {

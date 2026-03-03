@@ -119,7 +119,8 @@ void Case::_update_monitors() {
   bool allow_ref = iter > _vari("refine_start_iter");
   if (_vari("automate_adapt_schedule")) {
     bool sufficient_drop = _vard("normalized_residual") < _vard("next_refine_residual");
-    bool stagnated = _log_residual_hist.converged({_vard("residual_stagnation_tol")}, {huge});
+    double rst = _vard("residual_stagnation_tol");
+    bool stagnated = _log_residual_hist.converged({.rel=rst}, {.rel=10*rst}, {.abs=huge});
     bool converged = _vari("monitors_converged");
     allow_ref = allow_ref && (sufficient_drop || stagnated || converged);
   }

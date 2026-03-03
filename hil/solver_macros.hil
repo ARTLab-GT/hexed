@@ -158,15 +158,15 @@ solve = {
         $compute_heating
     }
     $$({case} + has_geometry)
+    n_refined = huge_int
+    hexed_time_step_done = true
+    hexed_done = false
+    time_stage = 0
     init_monitors
     $write_init
     $vis_init
     $print_init
     shell({echo > } + working_dir + {runtime_cmd.hil})
-    adapt_changed = true
-    hexed_time_step_done = true
-    hexed_done = false
-    time_stage = 0
     while = {!hexed_done}
     do = {$iterate}
     $loop

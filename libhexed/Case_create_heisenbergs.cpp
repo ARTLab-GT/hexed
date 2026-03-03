@@ -346,7 +346,7 @@ void hexed::Case::_create_heisenbergs() {
     }
     _solver().calc_jacobian();
     if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
-    _input.inter.variables->assign<int>("adapt_changed", result.changed);
+    if (allow_ref) _input.inter.variables->assign<int>("n_refined", result.n_refine);
     _solver().compute_residual(false);
     printers::info(" done. Mesh now has " + to_string(_solver().mesh().n_elements()) + " elements.\n");
     _solver().update_preti_iters();
@@ -613,9 +613,11 @@ void hexed::Case::_create_heisenbergs() {
   _create_heisenberg<int>("monitors_converged", false, [this]() {
     bool converged = _monitor_vars.size();
     double trend_tol = _vard("trend_tol")*_vard("general_tolerance");
+    double curvature_tol = _vard("curvature_tol")*_vard("general_tolerance");
     double noise_tol = _vard("noise_tol")*_vard("general_tolerance");
     for (unsigned i_monitor = 0; i_monitor < _monitor_vars.size() && converged; ++i_monitor) {
-      converged = converged && _monitors[i_monitor].converged({.rel=trend_tol}, {.rel=noise_tol});
+      converged = converged && _monitors[i_monitor].converged({.rel=trend_tol}, {.rel=curvature_tol},
+                                                              {.rel=noise_tol});
     }
     return converged;
   });
@@ -661,7 +663,11 @@ void hexed::Case::_create_heisenbergs() {
     return "";
   });
 
+  /*"
+   * Number of elements in the mesh.
+  "*/
   _create_heisenberg<int>("n_elements", false, [this]() {
+    //! \todo distribute this
     return _solver().mesh().n_elements();
   });
 

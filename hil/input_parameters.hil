@@ -238,11 +238,14 @@ multiplied by the RMS viscous wall-normal momentum flux in the extruded elements
 flux_tol = 1e-3
 
 {"
-Convergence will not be declared if the estimated drift in any of the \ref monitor_vars
-over the last \ref monitor_window fraction of iterations (after filtering out noise)
-exceeds this value multiplied by the filtered value of that variable.
+\todo Write a documentation page for convergence criteria.
 "}
-trend_tol = 3e-3
+trend_tol = 1e-3
+
+{"
+\todo Write a documentation page for convergence criteria.
+"}
+curvature_tol = 1e-2
 
 {"
 Convergence will not be declared if the estimated noise in any of the \ref monitor_vars
@@ -250,6 +253,9 @@ over the last \ref monitor_window fraction of iterations (after correcting for a
 multiplied by the filtered value of that variable.
 "}
 noise_tol = 3e-2
+
+{" Convergence will not be declared until the number of elements refined in the last AMR sweep is \f$ \le \f$ `n_elements_tol`*\ref n_elements . "}
+n_elements_tol = 0.
 
 {"Maximum allowable wall spacing in the initial mesh (before any solver iterations or AMR)"}
 max_wall_spacing = huge
@@ -630,7 +636,7 @@ adapt_unrefine_if = {((($spectral_unref_criterion & $flux_unref_criterion) | $sh
 adapt_residual_factor = .5
 residual_stagnation_tol = 1e-2
 adapt_if = {(iteration%adapt_freq == 0 & hexed_time_step_done)}
-monitor_criterion = {(iteration > min_prints*print_freq & monitors_converged & (!amr | (last_refine_iter > (1. - monitor_window)*iteration & last_refine_iter < iteration - 3*print_freq)))}
+monitor_criterion = {(iteration > min_prints*print_freq & monitors_converged & n_refined <= round(n_elements_tol*n_elements))}
 
 
 {"
