@@ -24,7 +24,7 @@ void compute_eikonal(Kernel_mesh& mesh, Kernel_options opts, double msc, double 
                                                         read_offset, write_offset))(mesh.elems);
   (*kernel_factory<Spatial<Laplace,  true>::Prolong_refined>(mesh.n_dim, mesh.row_size,
                                                              mesh.basis, mesh.mask_level, mesh.n_var))
-                                                            (face_refs, opts.stopwatch["prolong/restrict"]);
+                                                            (face_refs STOPWATCH("prolong/restrict"));
   state_bc();
   opts.dt = 1.;
   COMPUTE_DIFFUSION(Laplace, read_offset, write_offset)
@@ -34,7 +34,7 @@ void compute_eikonal(Kernel_mesh& mesh, Kernel_options opts, double msc, double 
                                                         smoothing, grad_smoothing, base_diff))(mesh.elems);
   (*kernel_factory<Spatial<Eikonal,  true>::Prolong_refined>(mesh.n_dim, mesh.row_size,
                                                              mesh.basis, mesh.mask_level, mesh.n_var))
-                                                            (face_refs, opts.stopwatch["prolong/restrict"]);
+                                                            (face_refs STOPWATCH("prolong/restrict"));
   state_bc();
   COMPUTE_DIFFUSION(Eikonal, smoothing, grad_smoothing, base_diff)
 }

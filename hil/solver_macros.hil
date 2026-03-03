@@ -32,7 +32,6 @@ start = {
     $$({case} + (flood_fill_start0 == huge))
     case0 = {}
     case1 = {
-        $set_shock
         $set_ramping
         print_vars = print_vars + art_visc_residual_expr
     }
@@ -152,6 +151,7 @@ solve = {
         init_unsteady_residual_energy = unsteady_residual_energy
     }
     $$({case} + (!steady & implicit))
+    art_visc_residual = huge
     case0 = {}
     case1 = {
         $compute_force

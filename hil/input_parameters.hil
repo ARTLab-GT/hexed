@@ -83,6 +83,12 @@ To control the real-time step, use \ref time_step.
 "}
 max_safety = 0.7
 
+{"Ratio of diffusion time to advection width in the artificial viscosity equations"}
+av_diff_ratio = .3
+{"Final scaling parameter applied to artificial viscosity coefficient"}
+av_visc_mult = 1e2
+{"Maximum artificial viscosity coefficient before scaling (i.e. nondimensional)"}
+av_unscaled_max = 5.
 {"Number of times to update the artificial viscosity advection equation for each nominal solver iteration."}
 av_advect_iters = 2
 {"Number of times to update the artificial viscosity diffusion equation for each nominal solver iteration.
@@ -567,7 +573,7 @@ The default value of `geom_refine_if` will refine elements if their uncertainty 
 \ref geom_rtol * \ref reference_length + \ref geom_atol ,
 unless their refinement level exceeds \ref max_ref_level or their nominal edge length is less than \ref min_elem_size.
 "}
-geom_refine_if = {(uncertainty > (geom_rtol*reference_length + geom_atol)*general_tolerance & ref_level < max_ref_level*$size_tolerance & nominal_size > min_elem_size*$size_tolerance)}
+geom_refine_if = {(uncertainty > (geom_rtol*reference_length + geom_atol)*general_tolerance & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_elem_size)*($size_tolerance))}
 {"Coarsening criterion for geometry-based refinement."}
 geom_unrefine_if = {false}
 
@@ -623,11 +629,11 @@ To adjust the behavior of AMR, you should consider changing the following parame
 - \ref flux_tol
 - \ref min_cell_reynolds
 "}
-adapt_refine_if = {(($({spectral_uncertainty} + i_dim) > spectral_tol*hexed_tol_factor*general_tolerance | (has_wall & i_dim == wall_dimension & flux_uncertainty > flux_tol*hexed_tol_factor*general_tolerance*rms_flux)) & (viscosity_model == {} | $({mean_shape} + i_dim)*reynolds_per_length > 2*min_cell_reynolds*$size_tolerance))}
+adapt_refine_if = {(($({spectral_uncertainty} + i_dim) > spectral_tol*hexed_tol_factor*general_tolerance | (has_wall & i_dim == wall_dimension & flux_uncertainty > flux_tol*hexed_tol_factor*general_tolerance*rms_flux)) & $({mean_shape} + i_dim) > ($min_elem_size)*($size_tolerance) & (viscosity_model == {} | $({mean_shape} + i_dim)*reynolds_per_length > 2*min_cell_reynolds*$size_tolerance))}
 
 spectral_unref_criterion = {($({spectral_uncertainty} + i_dim) < spectral_tol*general_tolerance*.5^(row_size - 1))}
 flux_unref_criterion = {(!(has_wall & i_dim == wall_dimension & flux_uncertainty > flux_tol*general_tolerance*rms_flux*.5^(row_size - 2)))}
-shape_unref_criterion = {($({mean_shape} + i_dim)*reynolds_per_length < min_cell_reynolds*$unadjusted_size_tolerance)}
+shape_unref_criterion = {($({mean_shape} + i_dim) > ($min_elem_size)*($size_tolerance) & $({mean_shape} + i_dim)*reynolds_per_length < min_cell_reynolds*$unadjusted_size_tolerance)}
 {"
 Adaptive coarsening criterion.
 The default value is designed to coarsen elements
@@ -807,9 +813,11 @@ heat_flux_coercion = 2.
 {"
 When performing geometry-based refinement with \ref geom_refine_if,
 elements will not be refined if their nominal edge length is less than this.
-The default value renders this parameter irrelevant.
+The default value renders this parameter irrelevant for viscous flows
+and sets it to 1% of the \ref reference_length for inviscid flows.
+Note that this is an expression, so if you modify it, be sure to set it to a string.
 "}
-min_elem_size = 0.
+min_elem_size = {(1e-2*reference_length*(viscosity_model == {}))}
 
 {"
 When performing numerical operations on the surface geometry,

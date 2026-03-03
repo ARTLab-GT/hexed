@@ -20,7 +20,7 @@ void compute_gradient(Kernel_mesh& mesh, Kernel_options opts, std::function<void
     (mesh.face_refinements);
   (*kernel_factory<Spatial<Gradient,  true>::Prolong_refined>(mesh.n_dim, mesh.row_size,
                                                               mesh.basis, mesh.mask_level, mesh.n_var))
-                                                             (face_refs, opts.stopwatch["prolong/restrict"]);
+                                                             (face_refs STOPWATCH("prolong/restrict"));
   state_bc();
   opts.dt = 1.;
   COMPUTE_DIFFUSION(Gradient, read_offset, write_offset)

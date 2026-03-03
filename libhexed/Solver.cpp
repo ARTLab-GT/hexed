@@ -456,6 +456,7 @@ void Solver::init_wall_dist() {
 
 void Solver::update_wall_dist(Int n_iter) {
   printers::info("  Updating wall distance estimate...\n");
+  Stopwatch_tree::Starter starter(stopwatch["compute wall distance"]);
   auto state_bc = [&]() {
     auto bc_cons {_preti_masks[0]->bound_cons};
     #if !HEXED_USE_MPI
@@ -617,28 +618,19 @@ void Solver::diffuse_art_visc(double diff_time) {
   // perform pseudotime iteration
   for (int i_iter = 0; i_iter < _namespace->get<int>("av_diff_iters"); ++i_iter) {
     HEXED_ASSERT(_preti_masks.size(), "meshing mask list is empty");
-    int n_preti = (_namespace->get<int>("bl_multirate") && !i_iter) ? _preti_masks.size() : 1;
-    for (int i_preti = 0; i_preti < n_preti; ++i_preti) {
-      _preti_level = i_preti;
-      int n_bl = i_preti ? _namespace->get<int>("bl_iters") : 1;
-      Kernel_mesh& km = _preti_masks[_preti_level]->kernel_mesh;
-      opts.mask = i_preti;
-      for (int i_bl = 0; i_bl < n_bl; ++i_bl) {
-        for (int i_cheby = 0; i_cheby < n_cheby; ++i_cheby) {
-          double s = math::chebyshev_step(n_cheby, i_cheby, cheby_safety);
-          apply_avc_diff_bcs();
-          opts.dt = s;
-          compute_smooth_av(km, opts, [this](){apply_avc_diff_flux_bcs();}, diff_time, s, wall_shock_width,
-                            shock_width_growth);
-        }
-      }
+    Kernel_mesh& km = _preti_masks[0]->kernel_mesh;
+    for (int i_cheby = 0; i_cheby < n_cheby; ++i_cheby) {
+      double s = math::chebyshev_step(n_cheby, i_cheby, cheby_safety);
+      apply_avc_diff_bcs();
+      opts.dt = s;
+      compute_smooth_av(km, opts, [this](){apply_avc_diff_flux_bcs();}, diff_time, s, wall_shock_width,
+                        shock_width_growth);
     }
   }
 }
 
 bool Solver::update_art_visc_smoothness() {
-  stopwatch.start();
-  stopwatch["artificial viscosity equations"].start();
+  Stopwatch_tree::Starter starter(stopwatch["artificial viscosity equations"]);
   use_art_visc = true;
   const int nq = params.n_qpoint();
   const int nd = params.n_dim;
@@ -685,34 +677,26 @@ bool Solver::update_art_visc_smoothness() {
     // perform pseudotime iteration
     for (int iter = 0; iter < _namespace->get<int>("av_advect_iters"); ++iter) {
       HEXED_ASSERT(_preti_masks.size(), "meshing mask list is empty");
-      int n_preti = (_namespace->get<int>("bl_multirate") && !iter) ? _preti_masks.size() : 1;
-      for (int i_preti = 0; i_preti < n_preti; ++i_preti) {
-        _preti_level = i_preti;
-        int n_bl = i_preti ? _namespace->get<int>("bl_iters") : 1;
-        Kernel_mesh& km = _preti_masks[_preti_level]->kernel_mesh;
-        opts.mask = i_preti;
-        for (int i_bl = 0; i_bl < n_bl; ++i_bl) {
-          // evaluate advection operator
-          for (int i = 0; i < 2; ++i) {
-            #if HEXED_OBSESSIVE_TIMING
-            sw_adv["boundary conditions"].start();
-            #endif
-            auto bc_cons {acc_mesh->boundary_connections()};
-            #if !HEXED_USE_MPI
-            #pragma omp parallel for
-            #endif
-            for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
-              int bc_sn = bc_cons[i_con].boundary_condition();
-              acc_mesh->boundary_condition(bc_sn).apply_advection(bc_cons[i_con]);
-            }
-            #if HEXED_OBSESSIVE_TIMING
-            sw_adv["boundary conditions"].pause();
-            sw_adv["boundary conditions"].work_units_completed += acc_mesh->elements().size();
-            #endif
-            opts.i_stage = i;
-            compute_advection(km, opts, wall_shock_width, shock_width_growth, i_offset);
-          }
+      Kernel_mesh& km = _kernel_mesh();
+      // evaluate advection operator
+      for (int i = 0; i < 2; ++i) {
+        #if HEXED_OBSESSIVE_TIMING
+        sw_adv["boundary conditions"].start();
+        #endif
+        auto bc_cons {acc_mesh->boundary_connections()};
+        #if !HEXED_USE_MPI
+        #pragma omp parallel for
+        #endif
+        for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
+          int bc_sn = bc_cons[i_con].boundary_condition();
+          acc_mesh->boundary_condition(bc_sn).apply_advection(bc_cons[i_con]);
         }
+        #if HEXED_OBSESSIVE_TIMING
+        sw_adv["boundary conditions"].pause();
+        sw_adv["boundary conditions"].work_units_completed += acc_mesh->elements().size();
+        #endif
+        opts.i_stage = i;
+        compute_advection(km, opts, wall_shock_width, shock_width_growth, i_offset);
       }
       #if HEXED_OBSESSIVE_TIMING
       sw_adv["cartesian"].work_units_completed += acc_mesh->categorized_elements(0).size();
@@ -720,8 +704,8 @@ bool Solver::update_art_visc_smoothness() {
       #endif
     }
   }
-  stopwatch["artificial viscosity equations"]["advection"].pause();
-  stopwatch["artificial viscosity equations"]["advection"].work_units_completed += elements.size();
+  sw_adv.pause();
+  sw_adv.work_units_completed += elements.size();
   // compute projection onto Legendre polynomial
   Mat<> weights = basis.node_weights();
   Mat<> orth = basis.orthogonal(av_rs - 1);
@@ -798,9 +782,6 @@ bool Solver::update_art_visc_smoothness() {
   // update the face state
   compute_write_face(_kernel_mesh());
   compute_prolong(_kernel_mesh());
-  stopwatch["artificial viscosity equations"].pause();
-  stopwatch["artificial viscosity equations"].work_units_completed += elements.size();
-  pause();
   return is_ok;
 }
 
