@@ -217,7 +217,7 @@ read_restart = {
 
 {"
 Reads all restart data from a previous simulation and resumes execution.
-Usually it is advisable to set \ref input_data  and \ref working_dir before calling `$read_restart`,
+Usually it is advisable to set \ref input_data  and \ref working_dir before calling `$restart`,
 (Otherwise it will stay the same as in the simulation you are restarting.)
 If you want to modify any other simulation parameters before resuming execution,
 you will need to use \ref read_restart instead.
