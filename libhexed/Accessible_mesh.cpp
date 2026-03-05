@@ -3106,23 +3106,26 @@ void Accessible_mesh::write(std::string name) {
   for (bool is_def : {0, 1}) {
     auto& elem_view = _dereferenced_elems[is_def];
     dims[0] = elem_view.size();
-    dims[1] = 1 + is_def;
+    dims[1] = 1 + params.n_dim + is_def;
     auto elem_dset = file.createDataSet("elements/" + names[is_def], hdf5_utils::type<Int>(), H5::DataSpace(2, dims));
     for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
       auto& elem = elem_view[i_elem];
       hdf5_utils::write(elem_dset, i_elem, 0, elem.tree->total_index());
+      for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+        hdf5_utils::write<Int>(elem_dset, i_elem, 1 + i_dim, elem.refinement_floor()[i_dim]);
+      }
       if (is_def) {
         std::array<std::vector<double>, 2> corners;
         if (elem.fake_shape()) {
           if (elem.fake_shape()->record < 0) elem.fake_shape()->record = n_shape++;
-          hdf5_utils::write<Int>(elem_dset, i_elem, 1, elem.fake_shape()->record);
+          hdf5_utils::write<Int>(elem_dset, i_elem, 1 + params.n_dim, elem.fake_shape()->record);
           corners = elem.shape().glued_corners();
           for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
             HEXED_ASSERT(corners[0][i_dim] < corners[1][i_dim],
                          str_cat("Corners must be increasing. Actual: ", corners[0][i_dim], ", ", corners[1][i_dim]))
           }
         } else {
-          hdf5_utils::write<Int>(elem_dset, i_elem, 1, -1);
+          hdf5_utils::write<Int>(elem_dset, i_elem, 1 + params.n_dim, -1);
           corners[0] = std::vector<double>(params.n_dim, 0.0);
           corners[1] = std::vector<double>(params.n_dim, 0.0);
         }
@@ -3241,8 +3244,11 @@ Accessible_mesh::Accessible_mesh(std::string file_name, std::vector<std::shared_
       Element& elem = _add_element(*t, is_def);
       elem.create_shape(_blocks);
       elem.record = 0;
+      for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+        elem.refinement_floor()[i_dim] = hdf5_utils::read<Int>(elem_dset, i_elem, 1 + i_dim);
+      }
       if (is_def) {
-        Int fake_shape = hdf5_utils::read<Int>(elem_dset, i_elem, 1);
+        Int fake_shape = hdf5_utils::read<Int>(elem_dset, i_elem, 1 + params.n_dim);
         if (fake_shape >= 0) {
           std::array<std::vector<double>, 2> corners;
           for (int corner_sign : {0, 1}) {
