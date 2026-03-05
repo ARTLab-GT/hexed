@@ -939,7 +939,7 @@ ramping_initial_safety = 1e-3
 ramping_final_safety = 0.7
 ramp_freq = 100
 ramp_factor = 2.
-final_shock_adapt_freq = 100
+final_shock_adapt_freq = 1000
 ramp_if = {(iteration%ramp_freq == 0)}
 
 vortex_nondim_veloc = 0.3
