@@ -76,7 +76,7 @@ Tree::Tree(std::string file_name)
       ref_dims[i_dim] = child_inds[math::stride(t.n_dim, 2, i_dim)] != child_inds[0];
     }
     if (std::any_of(ref_dims.begin(), ref_dims.end(), [](bool b){return b;})) {
-      t.refine(ref_dims);
+      t._refine(ref_dims);
       for (int i_child = 0; i_child < t._n_vert(); ++i_child) {
         t._children_storage[i_child]->_total_index = child_inds[i_child];
       }
