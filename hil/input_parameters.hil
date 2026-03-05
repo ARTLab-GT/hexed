@@ -453,7 +453,7 @@ adapt_freq = 10^4
 Every `shock_adapt_freq` iterations AMR will be performed only on elements that contain shocks.
 This helps maintain stability without allowing runaway refinement. \see \ref shock_refine_if
 "}
-shock_adapt_freq = 100
+shock_adapt_freq = 1000
 
 {"
 Frequency with which to update wall roughness for RANS simulations.
