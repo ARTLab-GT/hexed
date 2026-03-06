@@ -191,9 +191,9 @@ bool Solver::use_ldg() {
   return visc.is_viscous || therm_cond.is_viscous || use_art_visc;
 }
 
-double Solver::max_dt(double msc, double msd, double stke_amb, double std_amb) {
+double Solver::max_dt(double msc, double msd, double stke_amb, double std_amb, Stopwatch_tree& sw) {
   Kernel_options opts {
-    .stopwatch = stopwatch["flow equations"],
+    .stopwatch = sw,
     .dt = 0,
     .i_stage = 0,
   };
@@ -934,7 +934,8 @@ void Solver::_update_recursive(int preti_level, double safety) {
   if (preti_level + 1 < (int)_preti_masks.size()) _update_recursive(preti_level + 1, safety);
   if (_preti_masks[preti_level]->repeat) {
     Kernel_mesh& km = _preti_masks[preti_level]->kernel_mesh;
-    double dt = std::min(max_dt(safety, safety, stke_amb, std_amb), _namespace->get<double>("max_time_step"));
+    double safety_dt = max_dt(safety, safety, stke_amb, std_amb, stopwatch["flow equations"]);
+    double dt = std::min(safety_dt, _namespace->get<double>("max_time_step"));
     HEXED_ASSERT(!std::isnan(dt), "time step is NaN", assert::Numerical_exception);
     bool fixed = false;
     // compute inviscid update
@@ -1035,7 +1036,8 @@ void Solver::update() {
       // run chebyshev iterations
       for (int i_cheby = 0; i_cheby < n_cheby; ++i_cheby) {
         double cheby_step = math::chebyshev_step(n_cheby, i_cheby, cheby_safety);
-        double dt = std::min(max_dt(safety/max_cheby, safety, stke_amb, std_amb), max_time_step)*cheby_step;
+        double safety_dt = max_dt(safety/max_cheby, safety, stke_amb, std_amb, stopwatch["flow equations"]);
+        double dt = std::min(safety_dt, max_time_step)*cheby_step;
         total_dt += dt;
         // compute inviscid update
         for (int i = 0; i < 2; ++i) {
@@ -1113,7 +1115,7 @@ void Solver::compute_residual(bool unsteady_implicit) {
     if (_time_scheme == dirk2) opts.implicit_opts.time_step *= dirk2_gamma;
   }
   double safety = _namespace->get<double>("max_safety");
-  max_dt(safety, safety, stke_amb, std_amb);
+  max_dt(safety, safety, stke_amb, std_amb, stopwatch["residual computation"]);
   apply_state_bcs();
   if (use_ldg()) {
     compute_navier_stokes(_kernel_mesh(), opts, [this](){apply_flux_bcs();}, visc, therm_cond, stke_amb, std_amb);
@@ -1332,7 +1334,7 @@ void Solver::compute_lts_constraints() {
   // Reference state is used for storage because `Element::time_step_scale` only has space for one scalar
   for (int i_term = 0; i_term < 2; ++i_term) {
     double safeties [] {1., huge};
-    max_dt(safeties[i_term]/max_cheby, safeties[!i_term], stke_amb, std_amb);
+    max_dt(safeties[i_term]/max_cheby, safeties[!i_term], stke_amb, std_amb, stopwatch["residual computation"]);
     #if !HEXED_USE_MPI
     #pragma omp parallel for
     #endif
@@ -1772,7 +1774,7 @@ void Solver::vis_lts_constraints(std::string format, std::string name, int n_sam
   // Reference state is used for storage because `Element::time_step_scale` only has space for one scalar
   for (int i_term = 0; i_term < 2; ++i_term) {
     double safeties [] {1., huge};
-    max_dt(safeties[i_term], safeties[!i_term], stke_amb, std_amb);
+    max_dt(safeties[i_term], safeties[!i_term], stke_amb, std_amb, stopwatch["residual computation"]);
     #if !HEXED_USE_MPI
     #pragma omp parallel for
     #endif
