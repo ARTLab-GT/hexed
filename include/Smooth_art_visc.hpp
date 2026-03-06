@@ -22,9 +22,9 @@ class Smooth_art_visc {
   static constexpr bool has_convection = false;
   static constexpr bool has_source = true;
   static constexpr bool needs_size = false;
-  static constexpr int n_state = 4 + 1;
-  static constexpr int n_extrap = 3;
-  static constexpr int n_update = 3;
+  static constexpr int n_state = 3;
+  static constexpr int n_extrap = 1;
+  static constexpr int n_update = 1;
 
   Smooth_art_visc(int n_var, double diff_time, double chebyshev_step, double wall_shock_width,
                   double shock_width_growth)
@@ -36,19 +36,14 @@ class Smooth_art_visc {
   {}
 
   Mat<n_extrap> fetch_extrap(int stride, const double* data) const {
-    Mat<n_extrap> extrap;
-    for (int i_var = 0; i_var < n_extrap; ++i_var) extrap(i_var) = data[(Storage_params::forcing_offset(_n_var) + 1 + i_var)*stride];
-    return extrap;
+    return Mat<1>{data[Storage_params::forcing_offset(_n_var)*stride]};
   }
 
   void write_update(Mat<n_update> update, int stride, double* data, bool critical) const {
+    double& d = data[Storage_params::forcing_offset(_n_var)*stride];
+    d += update(0);
     double l = _wall_shock_width + _shock_width_growth*data[Storage_params::laplacian_av_offset(_n_var)*stride];
-    double pseudo = 1 + data[Storage_params::tss_offset(_n_var)*stride]*_cheby/(_diff_time*l*l);
-    for (int i_var = 0; i_var < n_update; ++i_var) {
-      double& d = data[(Storage_params::forcing_offset(_n_var) + 1 + i_var)*stride];
-      d += update(i_var);
-      if (critical) d /= pseudo;
-    }
+    if (critical) d /= 1 + data[Storage_params::tss_offset(_n_var)*stride]*_cheby/(_diff_time*l*l);
   }
 
   template <int n_dim_flux>
@@ -61,9 +56,10 @@ class Smooth_art_visc {
 
     Mat<n_state> state;
     void fetch_state(int stride, const double* data) {
-      for (int i_var = 0; i_var < n_extrap; ++i_var) state(i_var) = data[(Storage_params::forcing_offset(_eq._n_var) + i_var)*stride];
+      state(0) = data[Storage_params::forcing_offset(_eq._n_var)*stride];
+      state(1) = data[Storage_params::residual_cache_offset(_eq._n_var, row_size)*stride];
       double wall_dist = data[Storage_params::laplacian_av_offset(_eq._n_var)*stride];
-      state(4) = _eq._wall_shock_width + _eq._shock_width_growth*wall_dist;
+      state(2) = _eq._wall_shock_width + _eq._shock_width_growth*wall_dist;
     }
 
     Mat<n_dim, n_dim_flux> normal = Mat<n_dim, n_dim_flux>::Identity();
@@ -80,10 +76,7 @@ class Smooth_art_visc {
 
     Mat<n_update> source;
     void compute_source() {
-      for (int i_var = 0; i_var < n_update; ++i_var) {
-        double f = std::abs(state(i_var));
-        source(i_var) = ((i_var == 1) ? std::sqrt(f) : f)/(_eq._diff_time*state(4)*state(4));
-      }
+      source(0) = state(1)/(_eq._diff_time*state(2)*state(2));
     }
 
     double decay;

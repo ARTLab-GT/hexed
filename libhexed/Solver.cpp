@@ -453,6 +453,7 @@ void Solver::update_wall_dist(Int n_iter) {
   auto state_bc = [&]() {
     #if HEXED_OBSESSIVE_TIMING
     Stopwatch_tree::Starter starter(stopwatch["compute wall distance"]["boundary conditions"]);
+    stopwatch["compute wall distance"]["boundary conditions"].work_units_completed += bc_cons.size();
     #endif
     auto bc_cons {_preti_masks[0]->bound_cons};
     #if !HEXED_USE_MPI
@@ -463,11 +464,11 @@ void Solver::update_wall_dist(Int n_iter) {
       Array<double> inside = bc_cons[i_con]->inside().flow_state()(0);
       ghost = double(math::sign(bc_cons[i_con]->boundary_condition() < 2*params.n_dim))*inside;
     }
-    stopwatch["compute wall distance"]["boundary conditions"].work_units_completed += bc_cons.size();
   };
   auto flux_bc = [&]() {
     #if HEXED_OBSESSIVE_TIMING
     Stopwatch_tree::Starter starter(stopwatch["compute wall distance"]["boundary conditions"]);
+    stopwatch["compute wall distance"]["boundary conditions"].work_units_completed += bc_cons.size();
     #endif
     auto bc_cons {_preti_masks[0]->bound_cons};
     #if !HEXED_USE_MPI
@@ -478,7 +479,6 @@ void Solver::update_wall_dist(Int n_iter) {
       Array<double> inside = bc_cons[i_con]->inside().flow_state()(1);
       ghost = double(math::sign(bc_cons[i_con]->boundary_condition() == 2*params.n_dim))*inside;
     }
-    stopwatch["compute wall distance"]["boundary conditions"].work_units_completed += bc_cons.size();
   };
   Kernel_options opts {
     .stopwatch = stopwatch["compute wall distance"],
@@ -715,7 +715,7 @@ bool Solver::update_art_visc_smoothness() {
   #pragma omp parallel for
   #endif
   for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
-    double* forcing = elements[i_elem].art_visc_forcing();
+    double* forcing = elements[i_elem].residual_cache();
     double* adv = elements[i_elem].advection_state();
     double* state = elements[i_elem].state();
     double* wall_dist = elements[i_elem].laplacian_av_coef();
@@ -765,7 +765,7 @@ bool Solver::update_art_visc_smoothness() {
     double max_scale = 0;
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
       double l = wall_shock_width + wall_dist[i_qpoint]*shock_width_growth;
-      double f = mult*forcing[nq + i_qpoint];
+      double f = mult*forcing[i_qpoint];
       double new_av = std::abs(l*us_max*f/(l*us_max + f));
       resid += math::pow(av[i_qpoint] - new_av, 2)*qpoint_weights(i_qpoint)*volume;
       av[i_qpoint] = new_av < 1e3*us_max ? new_av : l*us_max;
