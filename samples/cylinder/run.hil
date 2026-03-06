@@ -6,7 +6,6 @@ domain_size = 4*reference_length
 extremal_bc10 = {nonpenetration}
 extremal_bc01 = {pressure_outflow}
 shell {python3 make_geom.py}
-geom_rtol = geom_rtol/100
 geom0 = {auto.csv}
 
 freestream_mach = 8.1
