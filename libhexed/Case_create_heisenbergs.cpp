@@ -345,8 +345,10 @@ void hexed::Case::_create_heisenbergs() {
       _solver().mesh().execute_adaptation();
     }
     _solver().calc_jacobian();
-    if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
-    if (allow_ref) _input.inter.variables->assign<int>("n_refined", result.n_refine);
+    if (allow_ref) {
+      _input.inter.variables->assign<int>("n_refined", result.n_refine);
+      if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
+    }
     _solver().compute_residual(false);
     printers::info(" done. Mesh now has " + to_string(_solver().mesh().n_elements()) + " elements.\n");
     _solver().update_preti_iters();

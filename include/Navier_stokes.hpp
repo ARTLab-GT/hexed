@@ -28,14 +28,13 @@ class Navier_stokes {
     static constexpr bool has_source = visc && (turb != laminar);
     static constexpr bool needs_size = false;
     static constexpr int n_update = n_dim + 2 + 2*(turb == k_omega);
-    static constexpr int n_state = n_dim + 4 + 2*(turb == k_omega);
+    static constexpr int n_state = n_dim + 3 + 2*(turb == k_omega);
     static constexpr int n_extrap = n_dim + 2 + 2*(turb == k_omega);
     static constexpr int i_mass = n_dim;
     static constexpr int i_energy = n_dim + 1;
     static constexpr int i_turb_kin_ener = n_dim + 2;
     static constexpr int i_turb_diss = n_dim + 3;
     static constexpr int i_bulk_art_visc = n_update;
-    static constexpr int i_laplacian_art_visc = n_update + 1;
     static constexpr double heat_rat = 1.4;
 
     static constexpr double alpha = 13./25.;
@@ -79,10 +78,8 @@ class Navier_stokes {
 
       Mat<n_state> state;
       void fetch_state(int stride, const double* data) {
-        for (int i_var = 0; i_var < n_state - 2; ++i_var) state(i_var) = data[i_var*stride];
+        for (int i_var = 0; i_var < n_update; ++i_var) state(i_var) = data[i_var*stride];
         state(i_bulk_art_visc) = data[Storage_params::bulk_av_offset(_eq._n_var)*stride];
-        //state(i_laplacian_art_visc) = data[Storage_params::laplacian_av_offset(_eq._n_var)*stride];
-        state(i_laplacian_art_visc) = 0.;
       }
       Mat<n_update> update_state;
       void fetch_extrap_state(int stride, const double* data) {
@@ -125,7 +122,6 @@ class Navier_stokes {
       }
 
       double bulk_av;
-      double laplacian_av;
       double sqrt_temp;
       double dyn_visc_coef;
       double therm_cond_coef;
@@ -135,15 +131,16 @@ class Navier_stokes {
       double k_bar;
       void compute_scalars_diff() {
         bulk_av = std::abs(state(i_bulk_art_visc));
-        laplacian_av = std::abs(state(i_laplacian_art_visc));
         double spec_heat_v = constants::specific_gas_air/(heat_rat - 1.);
         int_ener = state(i_energy) - kin_ener;
-        if constexpr (turb == k_omega) int_ener -= state(i_turb_kin_ener);
         sqrt_temp = std::sqrt(std::max(int_ener/mass, 0.)/spec_heat_v);
-        // taking abs ensures that this will never be negative
-        // and makes the probability that they are exactly 0 very low, which is good cause we have to divide by them
-        real_turb_diss = std::exp(state(i_turb_diss)/mass);
-        k_bar = std::abs(state(i_turb_kin_ener)/mass);
+        if constexpr (turb == k_omega) {
+          int_ener -= state(i_turb_kin_ener);
+          // taking abs ensures that this will never be negative
+          // and makes the probability that they are exactly 0 very low, which is good cause we have to divide by them
+          real_turb_diss = std::exp(state(i_turb_diss)/mass);
+          k_bar = std::abs(state(i_turb_kin_ener)/mass);
+        }
         dyn_visc_coef = _eq.dyn_visc.coefficient(sqrt_temp);
         therm_cond_coef = _eq.therm_cond.coefficient(sqrt_temp);
         energy_cond = therm_cond_coef/spec_heat_v;
@@ -154,7 +151,7 @@ class Navier_stokes {
       Mat<n_update> source;
       void compute_flux_diff() {
         compute_scalars_diff();
-        Mat<n_update, n_dim> flux_diff_phys = -laplacian_av*gradient; // flux in physical space
+        Mat<n_update, n_dim> flux_diff_phys; // flux in physical space
         source.setZero();
 
         auto seq = Eigen::seqN(0, n_dim);
@@ -182,8 +179,8 @@ class Navier_stokes {
           Mat<n_dim> grad_omega = gradient(i_turb_diss, all)/mass
                                   - state(i_turb_diss)/mass/mass*gradient(i_mass, all);
           // note that unlike in the turbulent viscosity, here we do _not_ use `omega_hat`
-          flux_diff_phys(i_turb_kin_ener, all) -= (dyn_visc_coef + sigma_s*mass*k_bar/real_turb_diss)*grad_k;
-          flux_diff_phys(i_turb_diss, all) -= (dyn_visc_coef + sigma*mass*k_bar/real_turb_diss)*grad_omega;
+          flux_diff_phys(i_turb_kin_ener, all) = -(dyn_visc_coef + sigma_s*mass*k_bar/real_turb_diss)*grad_k;
+          flux_diff_phys(i_turb_diss, all) = -(dyn_visc_coef + sigma*mass*k_bar/real_turb_diss)*grad_omega;
 
           Mat<n_dim, n_dim> S_hat = strain_rate - .5*divergence*identity;
           double sum = 0;
@@ -215,8 +212,8 @@ class Navier_stokes {
                                 + beta*mass*(_eq._std_amb*_eq._std_amb/real_turb_diss - real_turb_diss);
         }
 
-        flux_diff_phys(seq, all) -= stress;
-        flux_diff_phys(i_energy, all) -= veloc.transpose()*stress + total_conductivity*int_ener_grad;
+        flux_diff_phys(seq, all) = -stress;
+        flux_diff_phys(i_energy, all) = -veloc.transpose()*stress - total_conductivity*int_ener_grad;
         flux_diff = flux_diff_phys*normal; // flux in reference space
       }
 
@@ -238,7 +235,7 @@ class Navier_stokes {
         compute_scalars_diff();
         // this is a conservative estimate for `dyn_visc_turb` because `omega_hat` is not available
         double dyn_visc_turb = (turb == k_omega) ? mass*k_bar/real_turb_diss : 0.;
-        diffusivity = std::abs(laplacian_av) + math::max(
+        diffusivity = math::max(
           (dyn_visc_coef + math::max(1, sigma, sigma_s)*dyn_visc_turb)/mass,
           std::abs(bulk_av) + (dyn_visc_coef + dyn_visc_turb)/mass,
           std::abs(bulk_av) + (dyn_visc_coef + dyn_visc_turb)/mass
