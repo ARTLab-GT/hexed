@@ -275,6 +275,7 @@ Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
   stopwatch["flow equations"].emplace("difference limiting initial", "(element*(time integration stage))");
   stopwatch["flow equations"].emplace("difference limiting final", "(element*(time integration stage))");
   stopwatch["flow equations"].emplace("setup", "(element*(time integration stage))");
+  stopwatch["compute wall distance"].emplace("write face", "(element*(time integration stage))");
   #endif
   stopwatch.emplace("visualization", "file");
   stopwatch["visualization"].emplace("field", "element");
@@ -450,6 +451,9 @@ void Solver::update_wall_dist(Int n_iter) {
   printers::info("  Updating wall distance estimate...\n");
   Stopwatch_tree::Starter starter(stopwatch["compute wall distance"]);
   auto state_bc = [&]() {
+    #if HEXED_OBSESSIVE_TIMING
+    Stopwatch_tree::Starter starter(stopwatch["compute wall distance"]["boundary conditions"]);
+    #endif
     auto bc_cons {_preti_masks[0]->bound_cons};
     #if !HEXED_USE_MPI
     #pragma omp parallel for
@@ -459,8 +463,12 @@ void Solver::update_wall_dist(Int n_iter) {
       Array<double> inside = bc_cons[i_con]->inside().flow_state()(0);
       ghost = double(math::sign(bc_cons[i_con]->boundary_condition() < 2*params.n_dim))*inside;
     }
+    stopwatch["compute wall distance"]["boundary conditions"].work_units_completed += bc_cons.size();
   };
   auto flux_bc = [&]() {
+    #if HEXED_OBSESSIVE_TIMING
+    Stopwatch_tree::Starter starter(stopwatch["compute wall distance"]["boundary conditions"]);
+    #endif
     auto bc_cons {_preti_masks[0]->bound_cons};
     #if !HEXED_USE_MPI
     #pragma omp parallel for
@@ -470,6 +478,7 @@ void Solver::update_wall_dist(Int n_iter) {
       Array<double> inside = bc_cons[i_con]->inside().flow_state()(1);
       ghost = double(math::sign(bc_cons[i_con]->boundary_condition() == 2*params.n_dim))*inside;
     }
+    stopwatch["compute wall distance"]["boundary conditions"].work_units_completed += bc_cons.size();
   };
   Kernel_options opts {
     .stopwatch = stopwatch["compute wall distance"],
@@ -490,6 +499,7 @@ void Solver::update_wall_dist(Int n_iter) {
       for (int i_cheby = 0; i_cheby < n_cheby; ++i_cheby) {
         opts.dt = math::chebyshev_step(n_cheby, i_cheby, cheby_safety);
         compute_eikonal(_preti_masks[0]->kernel_mesh, opts, safety, safety, state_bc, flux_bc, .1, 3., .0);
+        stopwatch["compute wall distance"].work_units_completed += _kernel_mesh().elems.size();
       }
     }
     #if !HEXED_USE_MPI
