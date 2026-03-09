@@ -230,15 +230,15 @@ void add_equation(Stopwatch_tree& sw_tree, std::string name, bool has_diffusion)
   std::string unit = "(element*(time integration stage))";
   sw_tree.emplace(name, unit);
   #if HEXED_OBSESSIVE_TIMING
-  sw_tree[name].emplace("prolong/restrict", unit);
-  sw_tree[name].emplace("transfer", "(unspecified unit)");
-  sw_tree[name].emplace("boundary conditions", "((boundary face)*(time integration stage))");
+  sw_tree[name].emplace("prolong/restrict", unit, false);
+  sw_tree[name].emplace("transfer", "(unspecified unit)", false);
+  sw_tree[name].emplace("boundary conditions", "((boundary face)*(time integration stage))", false);
   for (std::string type : {"cartesian", "deformed"}) {
-    sw_tree[name].emplace(type, unit);
-    sw_tree[name][type].emplace("compute time step", unit);
-    sw_tree[name][type].emplace("neighbor", "(connection*(time integration stage))");
-    sw_tree[name][type].emplace("local", unit);
-    if (has_diffusion) sw_tree[name][type].emplace("reconcile LDG flux", unit);
+    sw_tree[name].emplace(type, unit, false);
+    sw_tree[name][type].emplace("compute time step", unit, false);
+    sw_tree[name][type].emplace("neighbor", "(connection*(time integration stage))", false);
+    sw_tree[name][type].emplace("local", unit, false);
+    if (has_diffusion) sw_tree[name][type].emplace("reconcile LDG flux", unit, false);
   }
   #endif
 }
@@ -264,18 +264,18 @@ Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
 {
   add_equation(stopwatch, "flow equations", use_ldg());
   stopwatch.emplace("artificial viscosity equations", "(element*(nominal iteration))");
-  stopwatch["artificial viscosity equations"].emplace("initialize", "(element*initialization)");
+  stopwatch["artificial viscosity equations"].emplace("initialize", "(element*initialization)", false);
   add_equation(stopwatch["artificial viscosity equations"], "advection", false);
   add_equation(stopwatch["artificial viscosity equations"], "diffusion", true);
   add_equation(stopwatch, "fix nonphysical", true);
   add_equation(stopwatch, "compute wall distance", true);
   add_equation(stopwatch, "residual computation", use_ldg());
-  stopwatch["fix nonphysical"].emplace("check", "(element check)");
+  stopwatch["fix nonphysical"].emplace("check", "(element check)", false);
   #if HEXED_OBSESSIVE_TIMING
-  stopwatch["flow equations"].emplace("difference limiting initial", "(element*(time integration stage))");
-  stopwatch["flow equations"].emplace("difference limiting final", "(element*(time integration stage))");
-  stopwatch["flow equations"].emplace("setup", "(element*(time integration stage))");
-  stopwatch["compute wall distance"].emplace("write face", "(element*(time integration stage))");
+  stopwatch["flow equations"].emplace("difference limiting initial", "(element*(time integration stage))", false);
+  stopwatch["flow equations"].emplace("difference limiting final", "(element*(time integration stage))", false);
+  stopwatch["flow equations"].emplace("setup", "(element*(time integration stage))", false);
+  stopwatch["compute wall distance"].emplace("write face", "(element*(time integration stage))", false);
   #endif
   stopwatch.emplace("visualization", "file");
   stopwatch["visualization"].emplace("field", "element");
@@ -451,11 +451,11 @@ void Solver::update_wall_dist(Int n_iter) {
   printers::info("  Updating wall distance estimate...\n");
   Stopwatch_tree::Starter starter(stopwatch["compute wall distance"]);
   auto state_bc = [&]() {
+    auto bc_cons {_preti_masks[0]->bound_cons};
     #if HEXED_OBSESSIVE_TIMING
     Stopwatch_tree::Starter starter(stopwatch["compute wall distance"]["boundary conditions"]);
     stopwatch["compute wall distance"]["boundary conditions"].work_units_completed += bc_cons.size();
     #endif
-    auto bc_cons {_preti_masks[0]->bound_cons};
     #if !HEXED_USE_MPI
     #pragma omp parallel for
     #endif
@@ -466,11 +466,11 @@ void Solver::update_wall_dist(Int n_iter) {
     }
   };
   auto flux_bc = [&]() {
+    auto bc_cons {_preti_masks[0]->bound_cons};
     #if HEXED_OBSESSIVE_TIMING
     Stopwatch_tree::Starter starter(stopwatch["compute wall distance"]["boundary conditions"]);
     stopwatch["compute wall distance"]["boundary conditions"].work_units_completed += bc_cons.size();
     #endif
-    auto bc_cons {_preti_masks[0]->bound_cons};
     #if !HEXED_USE_MPI
     #pragma omp parallel for
     #endif

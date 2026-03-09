@@ -10,15 +10,21 @@ Stopwatch_tree::Starter::Starter(Stopwatch_tree& t) : _tree{t} {
   _tree.start();
 }
 
+std::string Stopwatch_tree::_time_string(int denom) const {
+  return str_cat("[", (_stopwatch.has_wall_time() ? str_cat(_stopwatch.time()/denom) : ""), "|",
+                 _stopwatch.cpu_time()/denom, "]");
+}
+
 std::string Stopwatch_tree::_indented_report(std::string indent) const {
   std::string rpt;
-  if (work_unit_name.empty()) rpt = "Total:\n";
-  else {
-    rpt = format_str(500, "%i %ss completed in %g s", work_units_completed, work_unit_name.c_str(), _stopwatch.time());
+  if (work_unit_name.empty()) {
+    rpt = "Total:\n";
+  } else {
+    rpt = str_cat(work_units_completed, " ", work_unit_name, "s completed in ", _time_string(1));
     if (work_units_completed) {
-      rpt += format_str(500, " at %g s / %s", _stopwatch.time()/work_units_completed, work_unit_name.c_str());
+      rpt += str_cat(" at ", _time_string(work_units_completed), " per ", work_unit_name);
     }
-    rpt += ".\n";
+    rpt += "\n";
   }
   if (!_children.empty()) {
     for (auto& child : _children) {
@@ -29,12 +35,20 @@ std::string Stopwatch_tree::_indented_report(std::string indent) const {
   return rpt;
 }
 
-Stopwatch_tree::Stopwatch_tree(std::string work_unit_name_arg, std::map<std::string, Stopwatch_tree> init_children)
-: work_unit_name{work_unit_name_arg}, _children{init_children}, _parent{nullptr}
+Stopwatch_tree::Stopwatch_tree(std::string work_unit_name_arg, std::map<std::string, Stopwatch_tree> init_children,
+                               bool include_wall_time)
+: work_unit_name{work_unit_name_arg}, _stopwatch(include_wall_time), _children{init_children}, _parent{nullptr}
 {}
 
 std::string Stopwatch_tree::report() const {
-  return _indented_report("");
+  std::string header =
+    "Performance Report\n"
+    "Times are reported as [w|c] where:\n"
+    "- w is the wall-clock time for thread 0 of process 0 in seconds.\n"
+    "  If w is omitted, this indicates that wall-clock time was not recorded for this routine.\n"
+    "- c is the total number of CPU ticks for all threads of all process.\n"
+  ;
+  return header + _indented_report("");
 }
 
 Stopwatch_tree& Stopwatch_tree::operator[](std::string name) {
@@ -42,9 +56,9 @@ Stopwatch_tree& Stopwatch_tree::operator[](std::string name) {
   return _children.at(name);
 }
 
-Stopwatch_tree& Stopwatch_tree::emplace(std::string name, std::string work_unit) {
+Stopwatch_tree& Stopwatch_tree::emplace(std::string name, std::string work_unit, bool include_wall_time) {
   HEXED_ASSERT(!_children.contains(name), format_str(1000, "child named `%s` already exists", name.c_str()));
-  _children.emplace(name, work_unit);
+  _children.emplace(name, Stopwatch_tree(work_unit, {}, include_wall_time));
   _children.at(name)._parent = this;
   return (*this)[name];
 }

@@ -27,7 +27,8 @@ class Stopwatch_tree {
 
   int work_units_completed = 0;
   std::string work_unit_name;
-  Stopwatch_tree(std::string work_unit_name_arg, std::map<std::string, Stopwatch_tree> init_children = {});
+  Stopwatch_tree(std::string work_unit_name_arg, std::map<std::string, Stopwatch_tree> init_children = {},
+                 bool include_wall_time = true);
   //! \brief returns a string with a human-readable summary of the timing data
   std::string report() const;
   //! \brief shortcut to access the child named `name`
@@ -36,13 +37,14 @@ class Stopwatch_tree {
    * \details Child must not already exist.
    * Returns a reference to the constructed child.
    */
-  Stopwatch_tree& emplace(std::string name, std::string work_unit);
+  Stopwatch_tree& emplace(std::string name, std::string work_unit, bool include_wall_time = true);
   void start(); //!< \brief Starts the `Stopwatch`.
   void pause(); //!< \brief Pauses the `Stopwatch`.
   Stopwatch::Operator oper(); //!< \brief Returns a `Stopwatch::Operator` for the underlying `Stopwatch`.
 
   private:
   std::string _path();
+  std::string _time_string(int denom) const;
   Stopwatch _stopwatch;
   std::map<std::string, Stopwatch_tree> _children;
   Stopwatch_tree* _parent;
