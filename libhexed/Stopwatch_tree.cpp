@@ -11,8 +11,12 @@ Stopwatch_tree::Starter::Starter(Stopwatch_tree& t) : _tree{t} {
 }
 
 std::string Stopwatch_tree::_time_string(int denom) const {
-  return str_cat("[", (_stopwatch.has_wall_time() ? str_cat(_stopwatch.time()/denom) : ""), "|",
-                 _stopwatch.cpu_time()/denom, "]");
+  double cpu_time = _stopwatch.cpu_time();
+  #if HEXED_USE_MPI
+  double send_buf = cpu_time;
+  MPI_Allreduce(&send_buf, &cpu_time, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+  #endif
+  return str_cat("[", _stopwatch.has_wall_time() ? str_cat(_stopwatch.time()/denom) : "", "|", cpu_time/denom, "]");
 }
 
 std::string Stopwatch_tree::_indented_report(std::string indent) const {
@@ -20,17 +24,20 @@ std::string Stopwatch_tree::_indented_report(std::string indent) const {
   if (work_unit_name.empty()) {
     rpt = "Total:\n";
   } else {
-    rpt = str_cat(work_units_completed, " ", work_unit_name, "s completed in ", _time_string(1));
-    if (work_units_completed) {
-      rpt += str_cat(" at ", _time_string(work_units_completed), " per ", work_unit_name);
+    int wuc = work_units_completed;
+    #if HEXED_USE_MPI
+    int send_buf = wuc;
+    MPI_Allreduce(&send_buf, &wuc, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    #endif
+    rpt = str_cat(wuc, " ", work_unit_name, "s completed in ", _time_string(1));
+    if (wuc) {
+      rpt += str_cat(" at ", _time_string(wuc), " per ", work_unit_name);
     }
     rpt += "\n";
   }
-  if (!_children.empty()) {
-    for (auto& child : _children) {
-      std::string child_rpt = child.second._indented_report(indent + "    ");
-      rpt += indent + "    " + child.first + ": " + child_rpt;
-    }
+  for (auto& child : _children) {
+    std::string child_rpt = child.second._indented_report(indent + "    ");
+    rpt += indent + "    " + child.first + ": " + child_rpt;
   }
   return rpt;
 }

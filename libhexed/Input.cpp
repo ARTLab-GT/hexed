@@ -328,9 +328,15 @@ void Input::update() {
 
 void Input::write_performance() {
   if (_solver) {
-    std::string wd = inter.variables->get<std::string>("working_dir");
-    std::ofstream report_file(str_cat(wd, "/performance_report_rank", world_rank(), ".txt"));
-    report_file << _solver->stopwatch_tree().report() << _solver->mesh().stopwatch_tree().report();
+    if (world_rank() == 0) {
+      std::string wd = inter.variables->get<std::string>("working_dir");
+      std::ofstream report_file(str_cat(wd, "/performance_report.txt"));
+      report_file << "Solver " << _solver->stopwatch_tree().report();
+      report_file << "Mesh " << _solver->mesh().stopwatch_tree().report();
+    } else {
+      _solver->stopwatch_tree().report();
+      _solver->mesh().stopwatch_tree().report();
+    }
   }
 }
 
