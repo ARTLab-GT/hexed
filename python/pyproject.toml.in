@@ -35,6 +35,7 @@ hexecute = "hexedpy._wrappers:hexecute"
 hexed_test = "hexedpy._wrappers:hexed_test"
 hexed_fit_geom = "hexedpy._fit_geom:fit_geom"
 hexed_plot_history = "hexedpy.utils:plot_history"
+hexed_visualize_performance = "hexedpy.utils:visualize_performance"
 
 [tool.hatchling.build]
 include = ["bin/*", "lib/*", "lib/hexed/*"]

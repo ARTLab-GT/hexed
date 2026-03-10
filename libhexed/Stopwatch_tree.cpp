@@ -48,14 +48,7 @@ Stopwatch_tree::Stopwatch_tree(std::string work_unit_name_arg, std::map<std::str
 {}
 
 std::string Stopwatch_tree::report() const {
-  std::string header =
-    "Performance Report\n"
-    "Times are reported as [w|c] where:\n"
-    "- w is the wall-clock time for thread 0 of process 0 in seconds.\n"
-    "  If w is omitted, this indicates that wall-clock time was not recorded for this routine.\n"
-    "- c is the total number of CPU ticks for all threads of all process.\n"
-  ;
-  return header + _indented_report("");
+  return _indented_report("");
 }
 
 Stopwatch_tree& Stopwatch_tree::operator[](std::string name) {

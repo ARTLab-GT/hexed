@@ -1,6 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
+from matplotlib.patches import Rectangle
 from scipy.optimize import fsolve
 import os
 import time
@@ -146,15 +147,18 @@ def read_history(output_directory):
         col_data.append(row)
     return pd.DataFrame(data = col_data, columns = col_names)
 
-def plot_history():
-    r"""! \brief Creates a `History_plot` from the directory specified by `sys.argv[1]`.
-    \details If no arguments are specified, defaults to `hexed_out`.
-    """
+def get_working_dir():
+    r"! \brief Fetches a value of \ref working_dir passed to `sys.argv` (defaulting to `hexed_out`)."
     if (len(sys.argv) > 1):
-        wd = sys.argv[1]
+        return sys.argv[1]
     else:
-        wd = "hexed_out"
-    History_plot(wd)
+        return "hexed_out"
+
+def plot_history():
+    r"""! \brief Creates a `History_plot` from `get_working_dir()`.
+    \details Mostly used as an entry point for `hexed_plot_history`.
+    """
+    History_plot(get_working_dir())
 
 class History_plot:
     r"""! \brief creates a real-time, interactive plot of the convergence history
@@ -343,3 +347,45 @@ class History_plot:
                 mask = []
             self._iter_scatter.set_data(self._data["total_iteration"][mask], self._data["unsteady_residual"][mask])
         return self._curves
+
+class Performance_tree:
+    def __init__(self, lines = None, indent = "", name = None, output_file = None):
+        if output_file:
+            with open(output_file) as report_file:
+                text = report_file.read()
+            lines = text.split("\n")
+            self.name = "simulation"
+            lines = lines[5:]
+            self.children = [Performance_tree(lines), Performance_tree(lines)]
+            self.time = sum([c.time for c in self.children])
+        else:
+            line = lines.pop(0)
+            if name is None:
+                self.name = line.strip().split(":")[0]
+            else:
+                self.name = name
+            self.time = float(line.split("|")[1].split("]")[0])
+            indent += "    "
+            self.children = []
+            while len(lines) and lines[0].startswith(indent):
+                self.children.append(Performance_tree(lines, indent))
+    def _visualize(self, depth, offset, i_color):
+        colors = ["blue", "orange", "green", "red", "purple", "brown", "pink", "gray", "olive", "cyan"]
+        plt.gca().add_patch(Rectangle((offset, depth), self.time, 1., color="tab:"+colors[i_color%len(colors)]))
+        plt.gca().annotate(self.name, (offset, depth), xytext=(.6, 1.), textcoords="offset fontsize", rotation=90)
+        max_depth = depth
+        for i_child in range(len(self.children)):
+            max_depth = max(max_depth, self.children[i_child]._visualize(depth + 1, offset, i_child))
+            offset += self.children[i_child].time
+        return max_depth
+    def visualize(self):
+        max_depth = self._visualize(0, 0., 0)
+        plt.gca().set_xlim(0., self.time)
+        plt.gca().set_ylim(0., max_depth + 1)
+        plt.show()
+
+def visualize_performance():
+    r"""! \brief Creates a visualization of the from `get_working_dir()/performance_report.txt`.
+    \details Mostly used as an entry point for `hexed_visualize_performance`.
+    """
+    Performance_tree(output_file = f"{get_working_dir()}/performance_report.txt").visualize()

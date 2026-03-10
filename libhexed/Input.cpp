@@ -331,8 +331,13 @@ void Input::write_performance() {
     if (world_rank() == 0) {
       std::string wd = inter.variables->get<std::string>("working_dir");
       std::ofstream report_file(str_cat(wd, "/performance_report.txt"));
-      report_file << "Solver " << _solver->stopwatch_tree().report();
-      report_file << "Mesh " << _solver->mesh().stopwatch_tree().report();
+      report_file << str_cat("Total wall-clock time = ", inter.variables->get<double>("wall_time"), " seconds\n");
+      report_file << "Times are reported as [w|c] where:\n";
+      report_file << "- w is the wall-clock time for thread 0 of process 0 in seconds.\n";
+      report_file << "  If w is omitted, this indicates that wall-clock time was not recorded for this routine.\n";
+      report_file << "- c is the total number of CPU ticks for all threads of all process.\n";
+      report_file << "Solver: " << _solver->stopwatch_tree().report();
+      report_file << "Mesh: " << _solver->mesh().stopwatch_tree().report();
     } else {
       _solver->stopwatch_tree().report();
       _solver->mesh().stopwatch_tree().report();
