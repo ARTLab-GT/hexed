@@ -7,7 +7,7 @@ altitude = 0.
 freestream_mach = 0.3
 attack = 4*degree
 
-working_dir = {hexed_out_serial_obsessive}
+working_dir = {hexed_out_mpi_obsessive}
 done = {iteration >= 30000}
 amr = false
 

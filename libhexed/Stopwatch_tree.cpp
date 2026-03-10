@@ -10,42 +10,32 @@ Stopwatch_tree::Starter::Starter(Stopwatch_tree& t) : _tree{t} {
   _tree.start();
 }
 
-std::string Stopwatch_tree::_time_string(int denom) const {
+Stopwatch_tree::Stopwatch_tree(std::string work_unit_name_arg, std::map<std::string, Stopwatch_tree> init_children,
+                               bool include_wall_time)
+: work_unit_name{work_unit_name_arg}, _stopwatch(include_wall_time), _children{init_children}, _parent{nullptr}
+{}
+
+int Stopwatch_tree::total_work_units() const {
+  int wuc = work_units_completed;
+  #if HEXED_USE_MPI
+  int send_buf = wuc;
+  MPI_Allreduce(&send_buf, &wuc, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+  #endif
+  return wuc;
+}
+
+double Stopwatch_tree::wall_time() const {
+  return _stopwatch.time();
+}
+
+double Stopwatch_tree::total_cpu_time() const {
   double cpu_time = _stopwatch.cpu_time();
   #if HEXED_USE_MPI
   double send_buf = cpu_time;
   MPI_Allreduce(&send_buf, &cpu_time, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   #endif
-  return str_cat("[", _stopwatch.has_wall_time() ? str_cat(_stopwatch.time()/denom) : "", "|", cpu_time/denom, "]");
+  return cpu_time;
 }
-
-std::string Stopwatch_tree::_indented_report(std::string indent) const {
-  std::string rpt;
-  if (work_unit_name.empty()) {
-    rpt = "Total:\n";
-  } else {
-    int wuc = work_units_completed;
-    #if HEXED_USE_MPI
-    int send_buf = wuc;
-    MPI_Allreduce(&send_buf, &wuc, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
-    #endif
-    rpt = str_cat(wuc, " ", work_unit_name, "s completed in ", _time_string(1));
-    if (wuc) {
-      rpt += str_cat(" at ", _time_string(wuc), " per ", work_unit_name);
-    }
-    rpt += "\n";
-  }
-  for (auto& child : _children) {
-    std::string child_rpt = child.second._indented_report(indent + "    ");
-    rpt += indent + "    " + child.first + ": " + child_rpt;
-  }
-  return rpt;
-}
-
-Stopwatch_tree::Stopwatch_tree(std::string work_unit_name_arg, std::map<std::string, Stopwatch_tree> init_children,
-                               bool include_wall_time)
-: work_unit_name{work_unit_name_arg}, _stopwatch(include_wall_time), _children{init_children}, _parent{nullptr}
-{}
 
 std::string Stopwatch_tree::report() const {
   return _indented_report("");
@@ -105,6 +95,29 @@ std::string Stopwatch_tree::_path() {
     HEXED_THROW("Parent/child relationship violated.")
   }
   return "";
+}
+
+std::string Stopwatch_tree::_time_string(int denom) const {
+  return str_cat("[", _stopwatch.has_wall_time() ? str_cat(wall_time()/denom) : "", "|", total_cpu_time()/denom, "]");
+}
+
+std::string Stopwatch_tree::_indented_report(std::string indent) const {
+  std::string rpt;
+  if (work_unit_name.empty()) {
+    rpt = "Total:\n";
+  } else {
+    int wuc = total_work_units();
+    rpt = str_cat(wuc, " ", work_unit_name, "s completed in ", _time_string(1));
+    if (wuc) {
+      rpt += str_cat(" at ", _time_string(wuc), " per ", work_unit_name);
+    }
+    rpt += "\n";
+  }
+  for (auto& child : _children) {
+    std::string child_rpt = child.second._indented_report(indent + "    ");
+    rpt += indent + "    " + child.first + ": " + child_rpt;
+  }
+  return rpt;
 }
 
 }

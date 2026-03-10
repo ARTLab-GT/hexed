@@ -29,6 +29,15 @@ class Stopwatch_tree {
   std::string work_unit_name;
   Stopwatch_tree(std::string work_unit_name_arg, std::map<std::string, Stopwatch_tree> init_children = {},
                  bool include_wall_time = true);
+  //! \brief Total number of work units completed on all ranks.
+  //! \details Includes MPI collectives, so it must be called on all ranks or the process will hang.
+  int total_work_units() const;
+  //! \brief Wall clock time on this rank.
+  //! \details Does not include MPI collectives, so it can be called on any rank at any time.
+  double wall_time() const;
+  //! \brief Total number of CPU ticks on all ranks.
+  //! \details Includes MPI collectives, so it must be called on all ranks or the process will hang.
+  double total_cpu_time() const;
   //! \brief returns a string with a human-readable summary of the timing data
   std::string report() const;
   //! \brief shortcut to access the child named `name`
