@@ -237,67 +237,70 @@ void hexed::Case::_create_heisenbergs() {
    *   Files must be in ASCII format (there is also a binary format, although this is less common).
    *   Both GNU/Linux and Windows line endings are accepted.
   "*/
-  _create_heisenberg<std::string>("mesh", false, [this]() {
-    printers::info("Meshing...\n");
-    auto refine_isotropic = [&](std::string short_name, std::string long_name, bool bbox, bool newline) {
-      std::vector<std::string> crit_names {"_refine_if", "_unrefine_if"};
-      std::vector<std::function<bool(Element&)>> crits;
-      for (std::string crit : crit_names) {
-        crits.emplace_back([this, crit, short_name](Element& elem) {
-          auto sub = _input.inter.make_sub();
-          vis_variables::element(*sub.variables, elem);
-          sub.exec("return = $" + short_name + crit);
-          return sub.variables->get<int>("return");
-        });
-      }
-      for (int i_ref = 0, changed = true; i_ref < _vari("max_" + short_name + "_refine_iters") && changed; ++i_ref) {
-        printers::info("  " + long_name + " refinement sweep " + to_string(i_ref) + "..." + (newline ? "\n" : " "));
-        changed = _solver().mesh().update(crits[0], crits[1]);
+  _create_heisenberg<std::string>("mesh", true, [this]() {
+    if (world_rank() == 0) {
+      printers::info("Meshing...\n");
+      auto refine_isotropic = [&](std::string short_name, std::string long_name, bool bbox, bool newline) {
+        std::vector<std::string> crit_names {"_refine_if", "_unrefine_if"};
+        std::vector<std::function<bool(Element&)>> crits;
+        for (std::string crit : crit_names) {
+          crits.emplace_back([this, crit, short_name](Element& elem) {
+            auto sub = _input.inter.make_sub();
+            vis_variables::element(*sub.variables, elem);
+            sub.exec("return = $" + short_name + crit);
+            return sub.variables->get<int>("return");
+          });
+        }
+        for (int i_ref = 0, changed = true; i_ref < _vari("max_" + short_name + "_refine_iters") && changed; ++i_ref) {
+          printers::info("  " + long_name + " refinement sweep " + to_string(i_ref) + "..." + (newline ? "\n" : " "));
+          changed = _solver().mesh().update(crits[0], crits[1]);
+          _solver().calc_jacobian();
+          printers::info((newline ? "  " : "") + std::string("done. Mesh has ")
+                         + to_string(_solver().mesh().n_elements()) + " elements." + (newline ? "\n  " : " "));
+          _input.inter.variables->assign("flow_time", double(i_ref));
+          if (_vari("vis_initial_meshing")) _input.visualize("_" + short_name + "_ref_sweep" + to_string(i_ref));
+          else printers::info("\n");
+        }
+      };
+      refine_isotropic("init", "Initial", false, false);
+      auto geom = _make_geom();
+      if (geom.use_count()) {
+        printers::info("  Fitting geometry...\n");
+        _input.inter.variables->assign("has_geometry", 1);
+        _solver().mesh().set_surface(geom, _input.make_bc(_vars("surface_bc")),
+                                     _get_vector("flood_fill_start", _vari("n_dim")));
         _solver().calc_jacobian();
-        printers::info((newline ? "  " : "") + std::string("done. Mesh has ")
-                       + to_string(_solver().mesh().n_elements()) + " elements." + (newline ? "\n  " : " "));
-        _input.inter.variables->assign("flow_time", double(i_ref));
-        if (_vari("vis_initial_meshing")) _input.visualize("_" + short_name + "_ref_sweep" + to_string(i_ref));
-        else printers::info("\n");
+        printers::info("  done. Mesh has " + to_string(_solver().mesh().n_elements()) + " elements.\n  ");
+        _input.inter.variables->assign("flow_time", 0.);
+        if (_vari("vis_initial_meshing")) _input.visualize("_init_geometry_fit");
       }
-    };
-    refine_isotropic("init", "Initial", false, false);
-    auto geom = _make_geom();
-    if (geom.use_count()) {
-      printers::info("  Fitting geometry...\n");
-      _input.inter.variables->assign("has_geometry", 1);
-      _solver().mesh().set_surface(geom, _input.make_bc(_vars("surface_bc")),
-                                   _get_vector("flood_fill_start", _vari("n_dim")));
-      _solver().calc_jacobian();
-      printers::info("  done. Mesh has " + to_string(_solver().mesh().n_elements()) + " elements.\n  ");
+      refine_isotropic("geom", "Geometry", true, true);
       _input.inter.variables->assign("flow_time", 0.);
-      if (_vari("vis_initial_meshing")) _input.visualize("_init_geometry_fit");
+      if (_vari("capture_shocks")) {
+        _solver().init_wall_dist();
+        _solver().update_wall_dist(_vari("wall_dist_iters_initial"));
+      }
+      for (int i_ref = 0; i_ref < _vari("max_final_refine_iters"); ++i_ref) {
+        printers::info("  Final refinement sweep " + to_string(i_ref) + "... ");
+        std::vector<std::string> crit_names {"_refine_if", "_unrefine_if"};
+        std::vector<std::function<bool(Element&, int)>> crits;
+        auto result = _solver().mesh().plan_adaptation(_ref_crit("final_refine_if"),
+                                                       _ref_crit("final_unrefine_if"), true);
+        if (result.changed) _solver().mesh().execute_adaptation();
+        _solver().calc_jacobian();
+        if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
+        printers::info("done. Mesh has " + to_string(_solver().mesh().n_elements()) + " elements. ");
+        _input.inter.variables->assign("flow_time", double(i_ref));
+        if (_vari("vis_initial_meshing")) _input.visualize("_final_ref_sweep" + to_string(i_ref));
+        else printers::info("\n");
+        if (!result.changed) break;
+      }
+      _input.inter.variables->assign("hexed_mesh_init", 1);
+      printers::info("Meshing complete with " + to_string(_solver().mesh().n_elements()) + " elements.\n", true);
+      _solver().update_preti_iters();
+      _solver().print_preti_iters();
     }
-    refine_isotropic("geom", "Geometry", true, true);
-    _input.inter.variables->assign("flow_time", 0.);
-    if (_vari("capture_shocks")) {
-      _solver().init_wall_dist();
-      _solver().update_wall_dist(_vari("wall_dist_iters_initial"));
-    }
-    for (int i_ref = 0; i_ref < _vari("max_final_refine_iters"); ++i_ref) {
-      printers::info("  Final refinement sweep " + to_string(i_ref) + "... ");
-      std::vector<std::string> crit_names {"_refine_if", "_unrefine_if"};
-      std::vector<std::function<bool(Element&, int)>> crits;
-      auto result = _solver().mesh().plan_adaptation(_ref_crit("final_refine_if"),
-                                                     _ref_crit("final_unrefine_if"), true);
-      if (result.changed) _solver().mesh().execute_adaptation();
-      _solver().calc_jacobian();
-      if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
-      printers::info("done. Mesh has " + to_string(_solver().mesh().n_elements()) + " elements. ");
-      _input.inter.variables->assign("flow_time", double(i_ref));
-      if (_vari("vis_initial_meshing")) _input.visualize("_final_ref_sweep" + to_string(i_ref));
-      else printers::info("\n");
-      if (!result.changed) break;
-    }
-    _input.inter.variables->assign("hexed_mesh_init", 1);
-    printers::info("Meshing complete with " + to_string(_solver().mesh().n_elements()) + " elements.\n", true);
-    _solver().update_preti_iters();
-    _solver().print_preti_iters();
+    _cheap_barrier();
     return "";
   });
 

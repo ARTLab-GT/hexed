@@ -50,6 +50,7 @@ class Solver {
   Kernel_mesh& _kernel_mesh();
   void _put_cache(); // copies the flow state to the residual cache
   void _get_cache(); // copies the residual cache to the flow state
+  void _synch_timing(); // may invoke and time an MPI barrier depending on build options
 
   void share_vertex_data(std::function<double&(Element&, int i_vertex)>, bool minmax);
   void share_vertex_data(std::function<double(Element&, int i_vertex)> get,

@@ -53,6 +53,14 @@ double Solver::_max_roughness() {
   return std::min(_namespace->get<double>("max_roughness_absolute"), relative);
 }
 
+void Solver::_synch_timing() {
+  #if HEXED_USE_MPI && HEXED_OBSESSIVE_TIMING
+  Stopwatch_tree::Starter starter(stopwatch["synchronization"]);
+  MPI_Barrier(MPI_COMM_WORLD);
+  ++stopwatch["synchronization"].work_units_completed;
+  #endif
+}
+
 double max_fun(double x, double y) {return std::max(x, y);}
 double min_fun(double x, double y) {return std::min(x, y);}
 
@@ -283,9 +291,15 @@ Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
   stopwatch["visualization"].emplace("surface", "surface face");
   stopwatch["visualization"].emplace("surface wireframe", "surface face");
   stopwatch["visualization"].emplace("contour", "element");
+  stopwatch["visualization"].emplace("barrier", "barrier");
   stopwatch.emplace("integrals", "integral");
   stopwatch["integrals"].emplace("field", "integral");
+  stopwatch["integrals"]["field"].emplace("reduction", "integral");
   stopwatch["integrals"].emplace("surface", "integral");
+  stopwatch["integrals"]["surface"].emplace("reduction", "integral");
+  #if HEXED_USE_MPI && HEXED_OBSESSIVE_TIMING
+  stopwatch.emplace("synchronization", "barrier");
+  #endif
   // initialize advection state to 1
   auto& elements = acc_mesh->elements();
   const int nq = params.n_qpoint();
@@ -632,6 +646,7 @@ void Solver::diffuse_art_visc(double diff_time) {
 }
 
 bool Solver::update_art_visc_smoothness() {
+  _synch_timing();
   Stopwatch_tree::Starter starter(stopwatch["artificial viscosity equations"]);
   use_art_visc = true;
   const int nq = params.n_qpoint();
@@ -978,6 +993,7 @@ void Solver::_update_recursive(int preti_level, double safety) {
 }
 
 void Solver::update() {
+  _synch_timing();
   // don't use a Starter because we have to pause stopwatch["flow equations"] below
   // which would compromise exception safety
   stopwatch.start();
@@ -1105,9 +1121,11 @@ void Solver::update() {
   }
   stopwatch["flow equations"].pause();
   stopwatch.pause();
+  _synch_timing();
 }
 
 void Solver::compute_residual(bool unsteady_implicit) {
+  _synch_timing();
   Stopwatch_tree::Starter starter(stopwatch["residual computation"]);
   double stke_amb = _namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
   double std_amb = _namespace->get<double>("freestream_specific_turbulent_dissipation");
@@ -1591,34 +1609,39 @@ void Solver::bounds_surface(std::string expr, int bc_sn, int n_sample = 20) {
 }
 
 void Solver::integrate_field(std::string expr) {
+  _synch_timing();
   Stopwatch_tree::Starter sw_starter(stopwatch["integrals"]["field"]);
   // setup
+  Mat<dyn, dyn> integral = Mat<dyn, dyn>::Zero(var_names.size(), 1);
   const int nd = params.n_dim;
   auto& elems {acc_mesh->elements()};
-  if (!elems.size()) return;
-  Vis_evaluator<Element> evaluator(
-    _interpreter(),
-    [&](Namespace& space, Element& elem) {vis_variables::field(space, elem, basis);},
-    expr, elems[0], params.n_dim
-  );
-  std::vector<std::string> var_names = evaluator.var_names();
-  Mat<> weights = math::pow_outer(basis.node_weights(), params.n_dim);
-  // compute the integral
-  Mat<dyn, dyn> integral = Mat<dyn, dyn>::Zero(var_names.size(), 1);
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for reduction(+:integral)
-  #endif
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    auto& elem = elems[i_elem];
-    double volume = math::pow(elem.nominal_size(), params.n_dim);
-    Array<double> qpoints{evaluator.evaluate(elem)};
-    for (int i_var = 0; i_var < (int)var_names.size(); ++i_var) {
-      integral(i_var) += volume*weights.dot(qpoints(nd + i_var).vector());
+  if (elems.size()) {
+    Vis_evaluator<Element> evaluator(
+      _interpreter(),
+      [&](Namespace& space, Element& elem) {vis_variables::field(space, elem, basis);},
+      expr, elems[0], params.n_dim
+    );
+    std::vector<std::string> var_names = evaluator.var_names();
+    Mat<> weights = math::pow_outer(basis.node_weights(), params.n_dim);
+    // compute the integral
+    #if !HEXED_USE_MPI
+    #pragma omp parallel for reduction(+:integral)
+    #endif
+    for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+      auto& elem = elems[i_elem];
+      double volume = math::pow(elem.nominal_size(), params.n_dim);
+      Array<double> qpoints{evaluator.evaluate(elem)};
+      for (int i_var = 0; i_var < (int)var_names.size(); ++i_var) {
+        integral(i_var) += volume*weights.dot(qpoints(nd + i_var).vector());
+      }
     }
   }
   Mat<> reduced(var_names.size());
   #if HEXED_USE_MPI
+  stopwatch["integrals"]["field"]["reduction"].start();
   MPI_Reduce(integral.data(), reduced.data(), var_names.size(), MPI_DOUBLE, MPI_SUM, 0, MPI_COMM_WORLD);
+  stopwatch["integrals"]["field"]["reduction"].pause();
+  ++stopwatch["integrals"]["field"]["reduction"].work_units_completed;
   #else
   reduced = integral;
   #endif
@@ -1632,6 +1655,7 @@ void Solver::integrate_field(std::string expr) {
 };
 
 void Solver::integrate_surface(std::string expr, int bc_sn) {
+  _synch_timing();
   Stopwatch_tree::Starter sw_starter(stopwatch["integrals"]["surface"]);
   // setup
   const int nd = params.n_dim;
@@ -1676,7 +1700,10 @@ void Solver::integrate_surface(std::string expr, int bc_sn) {
   }
   Mat<> reduced(var_names.size());
   #if HEXED_USE_MPI
+  stopwatch["integrals"]["surface"]["reduction"].start();
   MPI_Reduce(integral.data(), reduced.data(), var_names.size(), MPI_DOUBLE, MPI_SUM, 0, MPI_COMM_WORLD);
+  stopwatch["integrals"]["surface"]["reduction"].pause();
+  ++stopwatch["integrals"]["surface"]["reduction"].work_units_completed;
   #else
   reduced = integral;
   #endif
@@ -1738,6 +1765,7 @@ void Solver::visualize_surface(std::string format, std::string name, int bc_sn, 
 
 void Solver::visualize_contour(std::string format, std::string name, std::string contour_expr,
                                std::string vis_expr, double const_tol, int n_sample) {
+  _synch_timing();
   Stopwatch_tree::Starter sw_starter(stopwatch["visualization"]["contour"]);
   HEXED_ASSERT(params.n_dim > 1, "cannot visualize surfaces in 1D");
   auto& elems = acc_mesh->elements();
@@ -1776,6 +1804,7 @@ void Solver::visualize_contour(std::string format, std::string name, std::string
 }
 
 void Solver::vis_lts_constraints(std::string format, std::string name, int n_sample) {
+  _synch_timing();
   auto& elems = acc_mesh->elements();
   int nq = params.n_qpoint();
   double stke_amb = _namespace->get<double>("freestream_specific_turbulent_kinetic_energy");

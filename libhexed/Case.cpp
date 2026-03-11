@@ -148,32 +148,43 @@ void Case::_update_monitors() {
 }
 
 void Case::_send_orders(std::string orders) {
+  _orders_watch.start();
   #if HEXED_USE_MPI
   HEXED_ASSERT(world_rank() == 0, "Can only send orders from the root process.")
   Int size = orders.size();
-  MPI_Request request;
-  MPI_Ibcast(&size, 1, mpi_Int, 0, MPI_COMM_WORLD, &request);
-  MPI_Wait(&request, MPI_STATUS_IGNORE);
+  MPI_Bcast(&size, 1, mpi_Int, 0, MPI_COMM_WORLD);
   MPI_Bcast(orders.data(), size, MPI_CHAR, 0, MPI_COMM_WORLD);
+  #endif
+  _orders_watch.pause();
+}
+
+void Case::_cheap_barrier() {
+  #if HEXED_USE_MPI
+  // first poll a non-blocking barrier at regular intervals to keep the CPU free
+  MPI_Request request;
+  int flag = 0;
+  MPI_Ibarrier(MPI_COMM_WORLD, &request);
+  while (!flag) {
+    MPI_Test(&request, &flag, MPI_STATUS_IGNORE);
+    if (!flag) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  // now call a blocking barrier to make sure all ranks leave `_cheap_barrier` synchronized
+  MPI_Barrier(MPI_COMM_WORLD);
   #endif
 }
 
-void Case::_standby() {
+void Case::_exec_orders() {
   #if HEXED_USE_MPI
-  HEXED_ASSERT(world_rank() > 0, "The root process cannot `_standby()`.")
+  HEXED_ASSERT(world_rank() > 0, "The root process cannot `_exec_orders()`.")
   while (true) {
-    MPI_Request request;
-    int flag = 0;
+    _orders_watch.start();
     Int size;
-    MPI_Ibcast(&size, 1, mpi_Int, 0, MPI_COMM_WORLD, &request);
-    while (!flag) {
-      MPI_Test(&request, &flag, MPI_STATUS_IGNORE);
-      if (!flag) std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
+    MPI_Bcast(&size, 1, mpi_Int, 0, MPI_COMM_WORLD);
     std::string orders(size, '\0');
     MPI_Bcast(orders.data(), size, MPI_CHAR, 0, MPI_COMM_WORLD);
-    if (orders == "hexed_proceed") break;
-    else _input.inter.exec(orders);
+    _orders_watch.pause();
+    if (orders == "hexed_mpi_done") break;
+    _input.inter.exec(orders);
   }
   #endif
 }
@@ -199,7 +210,8 @@ Case::Case(std::string input_script)
   try {
     try {
       _input.inter.exec(format_str(1000, "$read {%s}", input_script.c_str()));
-      _send_orders("hexed_proceed");
+      _send_orders("hexed_mpi_done");
+      printers::info(str_cat("root: ", _orders_watch.time(), "|", _orders_watch.cpu_time(), "\n"));
       _input.write_performance();
     } catch (const assert::Numerical_exception& except) {
       printers::error("\nTerminating simulation due to numerical exception.\n", true);
@@ -220,7 +232,8 @@ Case::Case()
   HEXED_ASSERT(world_rank() > 0, "This constructor is for non-root processes.")
   _create_heisenbergs();
   try {
-    _standby();
+    _exec_orders();
+    printers::info(str_cat(world_rank(), ": ", _orders_watch.time(), "|", _orders_watch.cpu_time(), "\n"));
     _input.write_performance();
   } catch (const assert::Exception& except) {
     _handle_exception(except);
