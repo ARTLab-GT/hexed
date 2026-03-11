@@ -1612,28 +1612,27 @@ void Solver::integrate_field(std::string expr) {
   _synch_timing();
   Stopwatch_tree::Starter sw_starter(stopwatch["integrals"]["field"]);
   // setup
-  Mat<dyn, dyn> integral = Mat<dyn, dyn>::Zero(var_names.size(), 1);
   const int nd = params.n_dim;
   auto& elems {acc_mesh->elements()};
-  if (elems.size()) {
-    Vis_evaluator<Element> evaluator(
-      _interpreter(),
-      [&](Namespace& space, Element& elem) {vis_variables::field(space, elem, basis);},
-      expr, elems[0], params.n_dim
-    );
-    std::vector<std::string> var_names = evaluator.var_names();
-    Mat<> weights = math::pow_outer(basis.node_weights(), params.n_dim);
-    // compute the integral
-    #if !HEXED_USE_MPI
-    #pragma omp parallel for reduction(+:integral)
-    #endif
-    for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-      auto& elem = elems[i_elem];
-      double volume = math::pow(elem.nominal_size(), params.n_dim);
-      Array<double> qpoints{evaluator.evaluate(elem)};
-      for (int i_var = 0; i_var < (int)var_names.size(); ++i_var) {
-        integral(i_var) += volume*weights.dot(qpoints(nd + i_var).vector());
-      }
+  if (!elems.size()) return; //! \todo fix the case where `elems.size() == 0` for MPI
+  Vis_evaluator<Element> evaluator(
+    _interpreter(),
+    [&](Namespace& space, Element& elem) {vis_variables::field(space, elem, basis);},
+    expr, elems[0], params.n_dim
+  );
+  std::vector<std::string> var_names = evaluator.var_names();
+  Mat<> weights = math::pow_outer(basis.node_weights(), params.n_dim);
+  // compute the integral
+  Mat<dyn, dyn> integral = Mat<dyn, dyn>::Zero(var_names.size(), 1);
+  #if !HEXED_USE_MPI
+  #pragma omp parallel for reduction(+:integral)
+  #endif
+  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+    auto& elem = elems[i_elem];
+    double volume = math::pow(elem.nominal_size(), params.n_dim);
+    Array<double> qpoints{evaluator.evaluate(elem)};
+    for (int i_var = 0; i_var < (int)var_names.size(); ++i_var) {
+      integral(i_var) += volume*weights.dot(qpoints(nd + i_var).vector());
     }
   }
   Mat<> reduced(var_names.size());

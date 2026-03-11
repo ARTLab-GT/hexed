@@ -40,9 +40,8 @@ class Accessible_mesh : public Mesh {
   int _n_verts;
   Stopwatch_tree _stopwatch;
   Turbulence_model _turb;
-  // the following 2 are populated by `balance_load()`
-  Int _n_elems;
-  Int _n_per_proc;
+  // the following is populated by `balance_load()`
+  std::vector<Int> _rank_starts;
 
   // masked sequences
   template <typename view_t, typename storage_t>
@@ -65,6 +64,7 @@ class Accessible_mesh : public Mesh {
 
   Element& _add_element(Tree&, bool is_deformed, int surface_face = next::Mesh_blocks::no_face);
   Element& _find_element(Int index);
+  int _get_rank(Int index);
   bool intersects_surface(Tree*);
   bool is_surface(Tree*);
   // connects new elements in `mbt<element_t>()`. helper function for `refine`

@@ -1347,8 +1347,6 @@ void Accessible_mesh::_optimize(int min_pow, int max_pow, bool check_snapping) {
 }
 
 void Accessible_mesh::_update_indices() {
-  _n_elems = elems.size();
-  _n_per_proc = _n_elems;
   tree->update_indices();
   Int i_elem = 0;
   auto task = [&i_elem](Tree& t){
@@ -1378,8 +1376,6 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 , _n_verts{0}
 , _stopwatch("mesh")
 , _turb{turb}
-, _n_elems{-1}
-, _n_per_proc{-1}
 , buffer_dist{std::sqrt(params.n_dim)/2} // if you're getting snapping problems, try multiplying this by 2
 {
   _stopwatch.emplace("adapt", "adaptation");
@@ -1896,8 +1892,13 @@ Element& Accessible_mesh::_find_element(Int index) {
     auto it = std::lower_bound(_elements[is_def].begin(), _elements[is_def].end(), index, comp);
     if (it != _elements[is_def].end()) if ((**it).tree->element_index == index) elem = it->get();
   }
-  HEXED_ASSERT(elem, "Element not found.")
+  HEXED_ASSERT(elem, str_cat("Element ", index, " not found on rank ", world_rank(), "."))
   return *elem;
+}
+
+int Accessible_mesh::_get_rank(Int index) {
+  if (!_rank_starts.size()) return 0;
+  return std::upper_bound(_rank_starts.begin(), _rank_starts.end(), index) - _rank_starts.begin() - 1;
 }
 
 // forms connections for new tree elements of type `element_t` starting with the `starting_at`th one
@@ -1930,7 +1931,7 @@ void Accessible_mesh::connect_new() {
           }
         }
         if (repeat) continue;
-        Int rank = index/_n_per_proc;
+        Int rank = _get_rank(index);
         if (rank == world_rank()) {
           faces.emplace_back(&_find_element(index).face(dir.i_face(i_side)));
           HEXED_ASSERT(!faces.back()->connected(), "Face already connected.")
@@ -1968,7 +1969,7 @@ void Accessible_mesh::connect_new() {
               if (neighbs.trees[i_side][i]) {
                 Int index = neighbs.trees[i_side][i]->element_index;
                 valid = valid && index >= 0;
-                ranks.insert(index/_n_per_proc);
+                ranks.insert(_get_rank(index));
                 min_index = std::min(min_index, index);
               } else {
                 valid = false;
@@ -1986,7 +1987,7 @@ void Accessible_mesh::connect_new() {
               for (int i_side : {0, 1}) {
                 for (int i = 0; i < params.n_vertices()/2; ++i) {
                   Int index = neighbs.trees[i_side][i]->element_index;
-                  Int rank = index/_n_per_proc;
+                  Int rank = _get_rank(index);
                   bool repeat = std::any_of(neighbs.trees[i_side].begin(), neighbs.trees[i_side].begin() + i,
                                             [index](Tree* t) { return t->element_index == index; });
                   if (rank != host_rank && !repeat) {
@@ -2017,7 +2018,7 @@ void Accessible_mesh::connect_new() {
             }
           }
         } else {
-          int rank = t.element_index/_n_per_proc;
+          int rank = _get_rank(t.element_index);
           if (rank == 0) {
             if (t.elem->active_shape().boundary_face() != i_face) {
               _connect_boundary(*t.elem, i_face/2, i_face%2, i_face);
@@ -2033,7 +2034,7 @@ void Accessible_mesh::connect_new() {
     };
     tree->traverse(task);
     #if HEXED_USE_MPI
-    if (_n_per_proc < _n_elems) {
+    if (_rank_starts.size()) {
       for (int rank = 1; rank < world_size(); ++rank) {
         MPI_Send(&n_cons[rank], 1, mpi_Int, rank, tag_n, MPI_COMM_WORLD);
       }
@@ -3409,13 +3410,14 @@ void Accessible_mesh::visualize(std::string format, std::string file_name, doubl
 
 void Accessible_mesh::balance_load() {
   #if HEXED_USE_MPI
-  if (world_rank() == 0) _n_elems = elements().size();
-  MPI_Bcast(&_n_elems, 1, mpi_Int, 0, MPI_COMM_WORLD);
-  _n_per_proc = (_n_elems + world_size() - 1)/world_size();
   int vert_size = 3*params.n_vertices();
   int state_size = (params.n_var + 3 + params.n_forcing + params.n_offset*params.n_advection(params.row_size))
                    *params.n_qpoint();
+  _rank_starts.resize(world_size() + 1, 0);
   if (world_rank() == 0) {
+    auto elem_weight = [](Element& elem){return 1. + .1*elem.deformed();};
+    double total_weight = 0;
+    tree->traverse([&elem_weight, &total_weight](Tree& t){if (t.elem) total_weight += elem_weight(*t.elem);});
     std::vector<double> global_data(params.n_dim + 1);
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) global_data[i_dim] = tree->origin()(i_dim);
     global_data[params.n_dim] = tree->nominal_size();
@@ -3423,9 +3425,12 @@ void Accessible_mesh::balance_load() {
       MPI_Send(global_data.data(), global_data.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
     }
     Int i_elem = 0;
+    int ws = world_size();
+    Int rank = 0;
+    double current_weight = 0;
     auto send_elem = [&](Tree& t) {
       if (!t.elem) return;
-      Int rank = i_elem/_n_per_proc;
+      current_weight += elem_weight(*t.elem);
       auto& elem = *t.elem;
       t.element_index = i_elem;
       if (rank == 0) {
@@ -3466,6 +3471,15 @@ void Accessible_mesh::balance_load() {
         elem.record = 2;
       }
       ++i_elem;
+      if (current_weight > total_weight/ws || i_elem == elems.size()) {
+        if (rank) {
+          std::vector<int> data_light(params.n_dim + 3, -1);
+          MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, 0, MPI_COMM_WORLD);
+        }
+        ++rank;
+        current_weight = 0;
+        _rank_starts[rank] = i_elem;
+      }
     };
     tree->traverse(send_elem);
     purge();
@@ -3480,9 +3494,10 @@ void Accessible_mesh::balance_load() {
     MPI_Recv(global_data.data(), global_data.size(), MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
     Mat<> o(params.n_dim);
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) o(i_dim) = global_data[i_dim];
-    for (Int i_elem = 0; i_elem < std::min(_n_per_proc, _n_elems - _n_per_proc*world_rank()); ++i_elem) {
+    while (true) {
       Array<int> data_light({params.n_dim + 3});
       MPI_Recv(data_light.data(), data_light.size(), MPI_INT, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+      if (data_light[0] == -1) break;
       Array<Int> coords({params.n_dim});
       MPI_Recv(coords.data(), coords.size(), mpi_Int, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
       _supporting_trees.push_back(std::make_unique<Tree>(params.n_dim, global_data[params.n_dim], o,
@@ -3517,8 +3532,12 @@ void Accessible_mesh::balance_load() {
       }
     }
   }
+  MPI_Bcast(_rank_starts.data(), _rank_starts.size(), mpi_Int, 0, MPI_COMM_WORLD);
   connect_new();
   connect_rest(2*params.n_dim);
+  printers::info(str_cat(world_rank(), "\n  ", _elements[0].size(), " ", _elements[1].size(), " ", elems.size(), "\n  ",
+                         _neighbor_cons[0].size(), " ", _neighbor_cons[1].size(), " ", _neighbor_cons[0].size() + _neighbor_cons[1].size(), "\n  ",
+                         _bound_cons.size(), "\n  ", _face_refs.size(), "\n"));
   #endif
 }
 

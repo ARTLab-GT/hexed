@@ -81,6 +81,7 @@ std::string to_lower(std::string);
  */
 std::string to_string(int);
 std::string to_string(Int); //!< \overload
+std::string to_string(std::size_t); //!< \overload
 std::string to_string(double); //!< \overload
 std::string to_string(std::string); //!< \overload
 std::string to_string(const char*); //!< \overload

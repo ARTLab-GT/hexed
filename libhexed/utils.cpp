@@ -28,6 +28,7 @@ std::string to_lower(std::string s) {
 
 std::string to_string(int i) {return std::to_string(i);}
 std::string to_string(Int i) {return std::to_string(i);}
+std::string to_string(std::size_t i) {return std::to_string(i);}
 std::string to_string(double d) {return format_str(100, "%+.6e", d);}
 std::string to_string(std::string s) {return s;}
 std::string to_string(const char* c) {return std::string(c);}
