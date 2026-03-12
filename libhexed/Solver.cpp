@@ -241,6 +241,11 @@ void add_equation(Stopwatch_tree& sw_tree, std::string name, bool has_diffusion)
   sw_tree[name].emplace("prolong/restrict", unit, false);
   sw_tree[name].emplace("transfer", "(unspecified unit)", false);
   sw_tree[name].emplace("boundary conditions", "((boundary face)*(time integration stage))", false);
+  sw_tree[name].emplace("barrier0", "(time integration stages)", false);
+  sw_tree[name].emplace("barrier1", "(time integration stages)", false);
+  sw_tree[name].emplace("barrier2", "(time integration stages)", false);
+  sw_tree[name].emplace("barrier3", "(time integration stages)", false);
+  sw_tree[name].emplace("barrier4", "(time integration stages)", false);
   for (std::string type : {"cartesian", "deformed"}) {
     sw_tree[name].emplace(type, unit, false);
     sw_tree[name][type].emplace("compute time step", unit, false);
