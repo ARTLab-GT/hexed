@@ -19,7 +19,7 @@ class Remote_face : public Mortal {
   int mask() const;
   double nominal_area() const;
   #if HEXED_USE_MPI
-  void transfer(bool direction, Int start, Int stop);
+  void transfer(bool direction, Int start, Int stop, MPI_Win);
   #endif
 
   private:

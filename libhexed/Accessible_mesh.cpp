@@ -1919,8 +1919,12 @@ void Accessible_mesh::connect_new() {
   const int tag_boundary_connection = 4;
   if (_rank_starts.size() > 0) {
     _remote_face_data.resize(100*face_size, 0.);
-    MPI_Win_create(_remote_face_data.data(), _remote_face_data.size(), sizeof(double), MPI_INFO_NULL, MPI_COMM_WORLD,
-                   &_remote_face_window);
+    MPI_Win_create(_remote_face_data.data(), _remote_face_data.size()*sizeof(double), sizeof(double), MPI_INFO_NULL,
+                   MPI_COMM_WORLD, &_remote_face_window);
+    int* model;
+    int flag;
+    MPI_Win_get_attr(_remote_face_window, MPI_WIN_MODEL, &model, &flag);
+    HEXED_ASSERT(flag && (*model == MPI_WIN_UNIFIED), "System does not support unified memory model..")
   }
   #endif
   auto connect_indices = [this, face_size, &remote_face_start](std::vector<Int>& data) {
@@ -3083,8 +3087,12 @@ next::Sequence<Boundary_connection&> Accessible_mesh::boundary_connections() {
 
 void Accessible_mesh::transfer_face_data(bool direction, Int start, Int stop) {
   #if HEXED_USE_MPI
-  for (int rank = 0; rank < world_size(); ++rank) {
-    for (Remote_face& rf : _remote_faces[rank]) rf.transfer(direction, start, stop);
+  if (_rank_starts.size()) {
+    MPI_Win_fence(0, _remote_face_window);
+    for (int rank = 0; rank < world_size(); ++rank) {
+      for (Remote_face& rf : _remote_faces[rank]) rf.transfer(direction, start, stop, _remote_face_window);
+    }
+    MPI_Win_fence(0, _remote_face_window);
   }
   #endif
 }
