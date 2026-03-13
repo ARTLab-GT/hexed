@@ -1917,10 +1917,10 @@ void Accessible_mesh::connect_new() {
   const int tag_n = 1;
   const int tag_face = 2;
   const int tag_boundary_connection = 4;
+  Int win_size = 100*face_size;
   if (_rank_starts.size() > 0) {
-    _remote_face_data.resize(100*face_size, 0.);
-    MPI_Win_create(_remote_face_data.data(), _remote_face_data.size()*sizeof(double), sizeof(double), MPI_INFO_NULL,
-                   MPI_COMM_WORLD, &_remote_face_window);
+    MPI_Win_allocate(win_size*sizeof(double), sizeof(double), MPI_INFO_NULL, MPI_COMM_WORLD, &_remote_face_data,
+                     &_remote_face_window);
     int* model;
     int flag;
     MPI_Win_get_attr(_remote_face_window, MPI_WIN_MODEL, &model, &flag);
@@ -1929,7 +1929,7 @@ void Accessible_mesh::connect_new() {
   #else
   _remote_face_window = 0;
   #endif
-  auto connect_indices = [this, face_size, &remote_face_start](std::vector<Int>& data) {
+  auto connect_indices = [this, face_size, &remote_face_start, win_size](std::vector<Int>& data) {
     std::vector<Mortal_ptr<Face>> faces;
     Connection_direction dir;
     for (int i_side : {0, 1}) {
@@ -1956,9 +1956,9 @@ void Accessible_mesh::connect_new() {
           faces.emplace_back(&_find_element(index).face(dir.i_face(i_side)));
           HEXED_ASSERT(!faces.back()->connected(), "Face already connected.")
         } else {
-          double* data = _remote_face_data.data() + remote_face_start;
+          double* data = _remote_face_data + remote_face_start;
           _remote_faces[rank].emplace_back(rank, params, index, dir.i_face(i_side), data, remote_face_start);
-          HEXED_ASSERT(remote_face_start < Int(_remote_face_data.size()), "Remote face memory size exceeded.")
+          HEXED_ASSERT(remote_face_start < win_size, "Remote face memory size exceeded.")
           faces.emplace_back(&_remote_faces[rank].back().face());
           HEXED_ASSERT(!faces.back()->connected(), "Remote face already connected.")
           remote = true;
