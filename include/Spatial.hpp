@@ -285,22 +285,40 @@ class Spatial {
   };
 
   template <int n_dim, int row_size>
-  class Transfer_face_data : public Kernel<std::array<std::vector<double*>, 2>&> {
+  class Transfer_face_data : public Kernel<std::array<std::vector<Kernel_remote_face>, 2>&> {
     static constexpr int _n_var = std::max(Pde_templ<n_dim, row_size>::n_extrap, Pde_templ<n_dim, row_size>::n_update);
     bool _direction;
     bool _offset;
     int _n_var_storage;
+    Window_t _window;
 
     public:
-    Transfer_face_data(bool direction, bool offset, int n_var_storage)
-    : _direction{direction}, _offset{offset}, _n_var_storage{n_var_storage}
+    Transfer_face_data(bool direction, bool offset, int n_var_storage, Window_t window)
+    : _direction{direction}, _offset{offset}, _n_var_storage{n_var_storage}, _window{window}
     {}
 
-    virtual void operator()(Sequence<std::array<std::vector<double*>, 2>&>& remote_faces) {
+    virtual void operator()(Sequence<std::array<std::vector<Kernel_remote_face>, 2>&>& remote_faces) {
       #if HEXED_USE_MPI
       constexpr int nfq = math::pow(row_size, n_dim - 1);
       const int wr = world_rank();
       const int ws = world_size();
+      MPI_Win_fence(0, _window);
+      for (int i_rank = 1; i_rank < ws; ++i_rank) {
+        int rank = (wr + i_rank)%ws;
+        auto& rfs = remote_faces[rank][0];
+        for (int i_rf = 0; i_rf < rfs.size(); ++i_rf) {
+          Int disp = rfs[i_rf].displacement + _offset*_n_var_storage*nfq;
+          double* data = rfs[i_rf].data + _offset*_n_var_storage*nfq;
+          int sz = _n_var*nfq;
+          if (_direction) {
+            MPI_Get(data, sz, MPI_DOUBLE, rank, disp, sz, MPI_DOUBLE, _window);
+          } else {
+            MPI_Put(data, sz, MPI_DOUBLE, rank, disp, sz, MPI_DOUBLE, _window);
+          }
+        }
+      }
+      MPI_Win_fence(0, _window);
+      #if 0
       constexpr Int buf_sz = 100;
       constexpr Int buf_faces = buf_sz/(_n_var*nfq);
       double send_buffer[buf_sz] {};
@@ -370,6 +388,7 @@ class Spatial {
           }
         }
       }
+      #endif
       #endif
       #endif
     }

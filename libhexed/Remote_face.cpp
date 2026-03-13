@@ -63,6 +63,7 @@ Remote_face::Remote_face(int rank, Face& f)
 int Remote_face::rank() const {return _rank;}
 Int Remote_face::element_index() const {return _i_elem;}
 Int Remote_face::total_index() {return 2*face().storage_params().n_dim*_i_elem + face().i_face();}
+Int Remote_face::displacement() const {return _displacement;}
 
 Face& Remote_face::face() {
   HEXED_ASSERT(_associated || _connected, "no face")

@@ -30,9 +30,7 @@ class Accessible_mesh : public Mesh {
   std::vector<Boundary_connection> _bound_cons;
   std::vector<std::vector<Remote_face>> _remote_faces;
   std::vector<double> _remote_face_data;
-  #if HEXED_USE_MPI
-  MPI_Win _remote_face_window;
-  #endif
+  Window_t _remote_face_window;
   std::shared_ptr<Surface_geom> surf_geom;
   std::array<std::vector<Mortal_ptr<Neighbor_connection>>, 3> _extrude_cons;
   std::unique_ptr<Tree> tree; // could be null! don't forget to check

@@ -1926,6 +1926,8 @@ void Accessible_mesh::connect_new() {
     MPI_Win_get_attr(_remote_face_window, MPI_WIN_MODEL, &model, &flag);
     HEXED_ASSERT(flag && (*model == MPI_WIN_UNIFIED), "System does not support unified memory model..")
   }
+  #else
+  _remote_face_window = 0;
   #endif
   auto connect_indices = [this, face_size, &remote_face_start](std::vector<Int>& data) {
     std::vector<Mortal_ptr<Face>> faces;
@@ -3006,6 +3008,7 @@ Accessible_mesh::Masked_mesh::Masked_mesh(Accessible_mesh& mesh, const Basis& ba
     .car_elems = _masked_car_elems.slice,
     .def_elems = _masked_def_elems.slice,
     .elems = _masked_elems.slice,
+    .window = mesh._remote_face_window,
   }
 {
   #pragma omp parallel for
@@ -3041,7 +3044,8 @@ Accessible_mesh::Masked_mesh::Masked_mesh(Accessible_mesh& mesh, const Basis& ba
   for (int rank = 0; rank < world_size(); ++rank) {
     for (auto& rf : mesh._remote_faces[rank]) {
       if (rf.mask() >= mesh._mask_levels) {
-        kernel_mesh.remote_faces[rank][rf.is_associated()].push_back(rf.face().fqpoint_data().data());
+        kernel_mesh.remote_faces[rank][rf.is_associated()].push_back({rf.face().fqpoint_data().data(),
+                                                                      rf.displacement()});
       }
     }
   }

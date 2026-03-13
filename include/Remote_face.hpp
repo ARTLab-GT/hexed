@@ -14,6 +14,7 @@ class Remote_face : public Mortal {
   int rank() const;
   Int element_index() const;
   Int total_index();
+  Int displacement() const;
   Face& face();
   bool is_associated() const;
   int mask() const;
