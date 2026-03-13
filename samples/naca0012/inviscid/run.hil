@@ -1,9 +1,5 @@
 n_dim = 2
 reference_length = 1.
-extremal_bc00 = {freestream}
-extremal_bc01 = {freestream}
-extremal_bc10 = {freestream}
-extremal_bc11 = {freestream}
 monitor_vars = {lift_coef = lift_coef;}
 shell {python3 ../make_geom.py}
 geom0 = {auto.csv}
@@ -11,7 +7,10 @@ altitude = 0.
 freestream_mach = 0.3
 attack = 4*degree
 
-amr = false
+print_freq = 1000
+vis_freq = 10000
+adapt_freq = 10000
+write_freq = 10000
 
 $simulate
 $print_force
