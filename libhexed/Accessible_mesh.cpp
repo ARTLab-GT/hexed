@@ -1368,7 +1368,6 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 , _dereferenced_elems{_elements[0], _elements[1]}
 , elems{_dereferenced_elems[0], _dereferenced_elems[1]}
 , kernel_elems{elems}
-, _remote_faces(world_size())
 , verts_are_reset{false}
 , _mask_levels{0}
 , _basis(params.row_size)
@@ -1957,9 +1956,9 @@ void Accessible_mesh::connect_new() {
           HEXED_ASSERT(!faces.back()->connected(), "Face already connected.")
         } else {
           double* data = _remote_face_data + remote_face_start;
-          _remote_faces[rank].emplace_back(rank, params, index, dir.i_face(i_side), data, remote_face_start);
+          _remote_faces.emplace_back(rank, params, index, dir.i_face(i_side), data, remote_face_start);
           HEXED_ASSERT(remote_face_start < win_size, "Remote face memory size exceeded.")
-          faces.emplace_back(&_remote_faces[rank].back().face());
+          faces.emplace_back(&_remote_faces.back().face());
           HEXED_ASSERT(!faces.back()->connected(), "Remote face already connected.")
           remote = true;
         }
@@ -2015,7 +2014,7 @@ void Accessible_mesh::connect_new() {
                   if (rank != host_rank && !repeat) {
                     if (rank == 0) {
                       auto& elem = _find_element(index);
-                      _remote_faces[host_rank].emplace_back(host_rank, elem.face(neighbs.direction.i_face(i_side)));
+                      _remote_faces.emplace_back(host_rank, elem.face(neighbs.direction.i_face(i_side)));
                     } else {
                       //! \todo in 3D, for 2 on 2 faces, this could hang. Needs `MPI_Isend`
                       Int data [3] {index, neighbs.direction.i_face(i_side), host_rank};
@@ -2075,7 +2074,7 @@ void Accessible_mesh::connect_new() {
         MPI_Recv(data.data(), 3, mpi_Int, 0, tag_face, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         Element& elem = _find_element(data[0]);
         Int host_rank = data[2];
-        _remote_faces[host_rank].emplace_back(host_rank, elem.face(data[1]));
+        _remote_faces.emplace_back(host_rank, elem.face(data[1]));
       } else if (status.MPI_TAG == tag_boundary_connection) {
         MPI_Recv(data.data(), 2, mpi_Int, 0, tag_boundary_connection, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         auto& elem = _find_element(data[0]);
@@ -3040,13 +3039,10 @@ Accessible_mesh::Masked_mesh::Masked_mesh(Accessible_mesh& mesh, const Basis& ba
     }
     if (kernel_mesh.face_refinements.back().empty()) kernel_mesh.face_refinements.pop_back();
   }
-  kernel_mesh.remote_faces.resize(world_size());
-  for (int rank = 0; rank < world_size(); ++rank) {
-    for (auto& rf : mesh._remote_faces[rank]) {
-      if (rf.mask() >= mesh._mask_levels) {
-        kernel_mesh.remote_faces[rank][rf.is_associated()].push_back({rf.face().fqpoint_data().data(),
-                                                                      rf.displacement()});
-      }
+  kernel_mesh.remote_faces.clear();
+  for (auto& rf : mesh._remote_faces) {
+    if (!rf.is_associated() && rf.mask() >= mesh._mask_levels) {
+      kernel_mesh.remote_faces.push_back({rf.face().fqpoint_data().data(), rf.rank(), rf.displacement()});
     }
   }
   ++mesh._mask_levels;
@@ -3093,9 +3089,7 @@ void Accessible_mesh::transfer_face_data(bool direction, Int start, Int stop) {
   #if HEXED_USE_MPI
   if (_rank_starts.size()) {
     MPI_Win_fence(0, _remote_face_window);
-    for (int rank = 0; rank < world_size(); ++rank) {
-      for (Remote_face& rf : _remote_faces[rank]) rf.transfer(direction, start, stop, _remote_face_window);
-    }
+    for (Remote_face& rf : _remote_faces) rf.transfer(direction, start, stop, _remote_face_window);
     MPI_Win_fence(0, _remote_face_window);
   }
   #endif

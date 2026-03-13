@@ -71,6 +71,7 @@ typedef int Window_t;
 
 struct Kernel_remote_face {
   double* data;
+  int rank;
   Int displacement;
 };
 

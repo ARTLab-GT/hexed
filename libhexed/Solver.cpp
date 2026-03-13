@@ -239,7 +239,7 @@ void add_equation(Stopwatch_tree& sw_tree, std::string name, bool has_diffusion)
   sw_tree.emplace(name, unit);
   #if HEXED_OBSESSIVE_TIMING
   sw_tree[name].emplace("prolong/restrict", unit, false);
-  sw_tree[name].emplace("transfer", "(unspecified unit)", false);
+  sw_tree[name].emplace("transfer", "((remote face)*(time integration stage))", false);
   sw_tree[name].emplace("boundary conditions", "((boundary face)*(time integration stage))", false);
   sw_tree[name].emplace("barrier0", "(time integration stages)", false);
   sw_tree[name].emplace("barrier1", "(time integration stages)", false);

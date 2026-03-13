@@ -285,7 +285,7 @@ class Spatial {
   };
 
   template <int n_dim, int row_size>
-  class Transfer_face_data : public Kernel<std::array<std::vector<Kernel_remote_face>, 2>&> {
+  class Transfer_face_data : public Kernel<Kernel_remote_face> {
     static constexpr int _n_var = std::max(Pde_templ<n_dim, row_size>::n_extrap, Pde_templ<n_dim, row_size>::n_update);
     bool _direction;
     bool _offset;
@@ -297,26 +297,21 @@ class Spatial {
     : _direction{direction}, _offset{offset}, _n_var_storage{n_var_storage}, _window{window}
     {}
 
-    virtual void operator()(Sequence<std::array<std::vector<Kernel_remote_face>, 2>&>& remote_faces) {
+    virtual void operator()(Sequence<Kernel_remote_face>& remote_faces) {
       #if HEXED_USE_MPI
       constexpr int nfq = math::pow(row_size, n_dim - 1);
-      const int wr = world_rank();
-      const int ws = world_size();
       int assertion = MPI_MODE_NOPRECEDE;
       if (_direction) assertion |= MPI_MODE_NOPUT;
       MPI_Win_fence(assertion, _window);
-      for (int i_rank = 1; i_rank < ws; ++i_rank) {
-        int rank = (wr + i_rank)%ws;
-        auto& rfs = remote_faces[rank][0];
-        for (int i_rf = 0; i_rf < rfs.size(); ++i_rf) {
-          Int disp = rfs[i_rf].displacement + _offset*_n_var_storage*nfq;
-          double* data = rfs[i_rf].data + _offset*_n_var_storage*nfq;
-          int sz = _n_var*nfq;
-          if (_direction) {
-            MPI_Get(data, sz, MPI_DOUBLE, rank, disp, sz, MPI_DOUBLE, _window);
-          } else {
-            MPI_Put(data, sz, MPI_DOUBLE, rank, disp, sz, MPI_DOUBLE, _window);
-          }
+      for (int i_rf = 0; i_rf < remote_faces.size(); ++i_rf) {
+        Kernel_remote_face rf = remote_faces[i_rf];
+        Int disp = rf.displacement + _offset*_n_var_storage*nfq;
+        double* data = rf.data + _offset*_n_var_storage*nfq;
+        int sz = _n_var*nfq;
+        if (_direction) {
+          MPI_Get(data, sz, MPI_DOUBLE, rf.rank, disp, sz, MPI_DOUBLE, _window);
+        } else {
+          MPI_Put(data, sz, MPI_DOUBLE, rf.rank, disp, sz, MPI_DOUBLE, _window);
         }
       }
       MPI_Win_fence(MPI_MODE_NOSUCCEED | MPI_MODE_NOSTORE, _window);
