@@ -3437,7 +3437,7 @@ void Accessible_mesh::balance_load() {
                    *params.n_qpoint();
   _rank_starts.resize(world_size() + 1, 0);
   if (world_rank() == 0) {
-    auto elem_weight = [](Element& elem){return 1. + .1*elem.deformed();};
+    auto elem_weight = [](Element& elem){return 1. + .3*elem.deformed();};
     double total_weight = 0;
     tree->traverse([&elem_weight, &total_weight](Tree& t){if (t.elem) total_weight += elem_weight(*t.elem);});
     std::vector<double> global_data(params.n_dim + 1);

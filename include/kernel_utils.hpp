@@ -21,30 +21,26 @@
   #define SYNCH_TIMING(i)
 #endif
 
-#define COMPUTE_CONVECTION(Pde_templ, ...) { \
+#define SETUP \
   Vector_view<Hard_kernel_connection> car_cons(mesh.car_connections); \
   Vector_view<Hard_kernel_connection> def_cons(mesh.def_connections); \
   Vector_view<std::vector<Kernel_face_refinement>&, std::vector<Kernel_face_refinement>> face_refs(mesh.face_refinements); \
   Vector_view<Kernel_remote_face> remote_faces(mesh.remote_faces); \
+
+#define COMPUTE_CONVECTION(Pde_templ, ...) { \
+  SETUP \
   (*kernel_factory<Spatial<Pde_templ, false>::Neighbor>(mesh.n_dim, mesh.row_size, opts.i_stage, mesh.mask_level, mesh.n_var __VA_OPT__(,) __VA_ARGS__))(car_cons STOPWATCH("cartesian", "neighbor")); \
   (*kernel_factory<Spatial<Pde_templ,  true>::Neighbor>(mesh.n_dim, mesh.row_size, opts.i_stage, mesh.mask_level, mesh.n_var __VA_OPT__(,) __VA_ARGS__))(def_cons STOPWATCH("deformed" , "neighbor")); \
   (*kernel_factory<Spatial<Pde_templ, false>::Restrict_refined>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.mask_level, mesh.n_var))(face_refs STOPWATCH("prolong/restrict")); \
-  SYNCH_TIMING(0) \
   (*kernel_factory<Spatial<Pde_templ, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 1, 0, mesh.n_var, mesh.window))(remote_faces STOPWATCH("transfer")); \
-  SYNCH_TIMING(1) \
   (*kernel_factory<Spatial<Pde_templ, false>::Local>(mesh.n_dim, mesh.row_size, mesh.basis, opts.dt, opts.i_stage, opts.compute_residual, false, opts.mask, opts.conv_substep, opts.implicit_opts, mesh.n_var __VA_OPT__(,) __VA_ARGS__))(mesh.car_elems STOPWATCH("cartesian", "local")); \
   (*kernel_factory<Spatial<Pde_templ,  true>::Local>(mesh.n_dim, mesh.row_size, mesh.basis, opts.dt, opts.i_stage, opts.compute_residual, false, opts.mask, opts.conv_substep, opts.implicit_opts, mesh.n_var __VA_OPT__(,) __VA_ARGS__))(mesh.def_elems STOPWATCH("deformed" , "local")); \
-  SYNCH_TIMING(2) \
   (*kernel_factory<Spatial<Pde_templ, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 0, mesh.n_var, mesh.window))(remote_faces STOPWATCH("transfer")); \
-  SYNCH_TIMING(3) \
   (*kernel_factory<Spatial<Pde_templ, false>::Prolong_refined>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.mask_level, mesh.n_var))(face_refs STOPWATCH("prolong/restrict")); \
 }
 
 #define COMPUTE_DIFFUSION(Pde_templ, ...) { \
-  Vector_view<Hard_kernel_connection> car_cons(mesh.car_connections); \
-  Vector_view<Hard_kernel_connection> def_cons(mesh.def_connections); \
-  Vector_view<std::vector<Kernel_face_refinement>&, std::vector<Kernel_face_refinement>> face_refs(mesh.face_refinements); \
-  Vector_view<Kernel_remote_face> remote_faces(mesh.remote_faces); \
+  SETUP \
   (*kernel_factory<Spatial<Pde_templ, false>::Neighbor>(mesh.n_dim, mesh.row_size, opts.i_stage, mesh.mask_level, mesh.n_var __VA_OPT__(,) __VA_ARGS__))(car_cons STOPWATCH("cartesian", "neighbor")); \
   (*kernel_factory<Spatial<Pde_templ,  true>::Neighbor>(mesh.n_dim, mesh.row_size, opts.i_stage, mesh.mask_level, mesh.n_var __VA_OPT__(,) __VA_ARGS__))(def_cons STOPWATCH("deformed" , "neighbor")); \
   (*kernel_factory<Spatial<Pde_templ, false>::Restrict_refined>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.mask_level, mesh.n_var))(face_refs STOPWATCH("prolong/restrict")); \

@@ -385,7 +385,7 @@ class Performance_tree:
         colors = ["blue", "orange", "green", "red", "purple", "brown", "pink", "gray", "olive", "cyan"]
         plt.gca().add_patch(Rectangle((offset, depth), self.time, 1., color="tab:"+colors[i_color%len(colors)]))
         ann = f"{self.name}\n{self.time:.3e}"
-        plt.gca().annotate(ann, (offset, depth), xytext=(.6, 1.), textcoords="offset fontsize", rotation=90)
+        plt.gca().annotate(ann, (offset + .5*self.time, depth), xytext=(-1., 1.), textcoords="offset fontsize", rotation=90)
         max_depth = depth
         for i_child in range(len(self.children)):
             t = self.children[i_child].time
