@@ -1391,6 +1391,12 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
   _stopwatch.work_units_completed = 1;
 }
 
+Accessible_mesh::~Accessible_mesh() {
+  #if HEXED_USE_MPI
+  if (_rank_starts.size() > 0) MPI_Win_free(&_remote_face_window);
+  #endif
+}
+
 double Accessible_mesh::root_size() const {
   HEXED_ASSERT(tree, "`add_tree` must be called before `root_size`.")
   return tree->nominal_size();
@@ -1903,13 +1909,21 @@ int Accessible_mesh::_get_rank(Int index) {
 
 // forms connections for new tree elements of type `element_t` starting with the `starting_at`th one
 void Accessible_mesh::connect_new() {
+  int face_size = (Storage_params::face_normal_offset(params.n_dim, params.n_var, params.row_size) + params.n_dim)
+                  *params.n_face_qpoint();
+  Int remote_face_start = 0;
   #if HEXED_USE_MPI
   const int tag_connection = 0;
   const int tag_n = 1;
   const int tag_face = 2;
   const int tag_boundary_connection = 4;
+  if (_rank_starts.size() > 0) {
+    _remote_face_data.resize(100*face_size, 0.);
+    MPI_Win_create(_remote_face_data.data(), _remote_face_data.size(), sizeof(double), MPI_INFO_NULL, MPI_COMM_WORLD,
+                   &_remote_face_window);
+  }
   #endif
-  auto connect_indices = [this](std::vector<Int>& data) {
+  auto connect_indices = [this, face_size, &remote_face_start](std::vector<Int>& data) {
     std::vector<Mortal_ptr<Face>> faces;
     Connection_direction dir;
     for (int i_side : {0, 1}) {
@@ -1936,7 +1950,9 @@ void Accessible_mesh::connect_new() {
           faces.emplace_back(&_find_element(index).face(dir.i_face(i_side)));
           HEXED_ASSERT(!faces.back()->connected(), "Face already connected.")
         } else {
-          _remote_faces[rank].emplace_back(rank, params, index, dir.i_face(i_side));
+          double* data = _remote_face_data.data() + remote_face_start;
+          _remote_faces[rank].emplace_back(rank, params, index, dir.i_face(i_side), data, remote_face_start);
+          HEXED_ASSERT(remote_face_start < Int(_remote_face_data.size()), "Remote face memory size exceeded.")
           faces.emplace_back(&_remote_faces[rank].back().face());
           HEXED_ASSERT(!faces.back()->connected(), "Remote face already connected.")
           remote = true;

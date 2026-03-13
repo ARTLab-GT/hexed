@@ -45,5 +45,5 @@ TEST_CASE("Stopwatch") {
   no_wall.pause();
   REQUIRE(no_wall.time() == 0.);
   REQUIRE(no_wall.cpu_time() > 1.);
-  REQUIRE(!watch.has_wall_time());
+  REQUIRE(!no_wall.has_wall_time());
 }

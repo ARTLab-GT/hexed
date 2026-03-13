@@ -29,6 +29,10 @@ class Accessible_mesh : public Mesh {
   std::vector<std::vector<Face_refinement>> _face_refs;
   std::vector<Boundary_connection> _bound_cons;
   std::vector<std::vector<Remote_face>> _remote_faces;
+  std::vector<double> _remote_face_data;
+  #if HEXED_USE_MPI
+  MPI_Win _remote_face_window;
+  #endif
   std::shared_ptr<Surface_geom> surf_geom;
   std::array<std::vector<Mortal_ptr<Neighbor_connection>>, 3> _extrude_cons;
   std::unique_ptr<Tree> tree; // could be null! don't forget to check
@@ -111,6 +115,7 @@ class Accessible_mesh : public Mesh {
    */
   Accessible_mesh(std::string file_name, std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, Turbulence_model,
                   std::shared_ptr<Surface_geom> = {}, std::shared_ptr<Flow_bc> surface_bc = {});
+  virtual ~Accessible_mesh();
   double root_size() const override;
   inline Storage_params storage_params() {return params;}
   inline Sequence<Element&>& categorized_elements(bool is_deformed) {return _dereferenced_elems[is_deformed];}

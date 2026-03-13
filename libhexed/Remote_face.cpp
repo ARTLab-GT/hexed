@@ -9,9 +9,10 @@ namespace hexed {
 
 const int tag_rf_construct = 100;
 
-Remote_face::Remote_face(int rank, Storage_params params, Int i_elem, int i_face)
+Remote_face::Remote_face(int rank, Storage_params params, Int i_elem, int i_face, double* data, Int& displacement)
 : _rank{rank}
 , _i_elem{i_elem}
+, _displacement{displacement}
 , _is_assoc{true}
 , _mask{-1}
 , _area{-1.}
@@ -25,10 +26,11 @@ Remote_face::Remote_face(int rank, Storage_params params, Int i_elem, int i_face
   MPI_Recv(&_mask, 1, MPI_INT, _rank, tag_rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   MPI_Recv(&_area, 1, MPI_DOUBLE, _rank, tag_rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   MPI_Recv(&is_def, 1, MPI_INT, _rank, tag_rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-  MPI_Send(nullptr, 0, MPI_INT, _rank, tag_rf_construct, MPI_COMM_WORLD);
+  MPI_Send(&displacement, 1, mpi_Int, _rank, tag_rf_construct, MPI_COMM_WORLD);
   #endif
-  _associated = std::make_unique<Face>(params, i_face/2, i_face%2, is_def);
+  _associated = std::make_unique<Face>(params, i_face/2, i_face%2, is_def, data);
   _associated->associate(*this);
+  displacement += _associated->fqpoint_data().size();
 }
 
 Int get_index(Face& f) {
@@ -53,7 +55,7 @@ Remote_face::Remote_face(int rank, Face& f)
   MPI_Send(&_area, 1, MPI_DOUBLE, _rank, tag_rf_construct, MPI_COMM_WORLD);
   int is_def = f.is_deformed();
   MPI_Send(&is_def, 1, MPI_INT, _rank, tag_rf_construct, MPI_COMM_WORLD);
-  MPI_Recv(nullptr, 0, MPI_INT, _rank, tag_rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  MPI_Recv(&_displacement, 1, mpi_Int, _rank, tag_rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   #endif
 }
 
