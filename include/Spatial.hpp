@@ -301,11 +301,11 @@ class Spatial {
       constexpr int nfq = math::pow(row_size, n_dim - 1);
       const int wr = world_rank();
       const int ws = world_size();
-      constexpr Int buf_sz = 1000;
+      constexpr Int buf_sz = 100;
       constexpr Int buf_faces = buf_sz/(_n_var*nfq);
       double send_buffer[buf_sz] {};
       double recv_buffer[buf_sz] {};
-      #if 0
+      #if 1
       for (int i_rank = 1; i_rank < ws; ++i_rank) {
         const int send_rank = (wr + i_rank)%ws;
         const int recv_rank = (wr + ws - i_rank)%ws;
