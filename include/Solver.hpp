@@ -72,6 +72,7 @@ class Solver {
   void _update_recursive(int level, double safety);
   Int _effective_preti_iters(int level);
   double _max_roughness();
+  std::vector<std::string> _state_var_names();
 
   //! \brief linearizes the steady state equations by finite difference
   class Linearized : public Linear_equation {

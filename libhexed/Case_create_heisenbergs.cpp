@@ -559,37 +559,8 @@ void hexed::Case::_create_heisenbergs() {
    * Also updates the spectral uncertainty in each element.
   "*/
   _create_heisenberg<std::string>("compute_residuals", true, [this]() {
-    auto compute_res = [&](bool unsteady_implicit, std::string prefix) {
-      _solver().compute_residual(unsteady_implicit);
-      std::string residual_expr =
-        "res_momentum_sq = residual_momentum0^2 + residual_momentum1^2 + residual_momentum2^2;"
-        "res_density_sq = residual_density^2;"
-        "res_energy_sq = residual_energy^2;"
-      ;
-      if (_vars("turbulence_model") == "k-omega") {
-        residual_expr +=
-          "res_turbulent_kinetic_energy_sq = residual_turbulent_kinetic_energy^2;"
-          "res_turbulent_dissipation_bassi_sq = residual_turbulent_dissipation_bassi^2;"
-        ;
-      }
-      _solver().integrate_field(residual_expr);
-      if (world_rank() == 0) {
-        _input.inter.variables->assign<double>(prefix + "residual_momentum",
-                                               std::sqrt(_vard("integral_field_res_momentum_sq")));
-        _input.inter.variables->assign<double>(prefix + "residual_density",
-                                               std::sqrt(_vard("integral_field_res_density_sq")));
-        _input.inter.variables->assign<double>(prefix + "residual_energy",
-                                               std::sqrt(_vard("integral_field_res_energy_sq")));
-        if (_vars("turbulence_model") == "k-omega") {
-          _input.inter.variables->assign<double>(prefix + "residual_turbulent_kinetic_energy",
-                                                 std::sqrt(_vard("integral_field_res_turbulent_kinetic_energy_sq")));
-          _input.inter.variables->assign<double>(prefix + "residual_turbulent_dissipation_bassi",
-                                                 std::sqrt(_vard("integral_field_res_turbulent_dissipation_bassi_sq")));
-        }
-      }
-    };
-    compute_res(false, "");
-    if (!_vari("steady") && _vari("implicit")) compute_res(true, "unsteady_");
+    _solver().compute_residual(false);
+    if (!_vari("steady") && _vari("implicit")) _solver().compute_residual(true);
     if (_vari("iteration") > 0) _solver().compute_spectral_uncertainty();
     return "";
   });

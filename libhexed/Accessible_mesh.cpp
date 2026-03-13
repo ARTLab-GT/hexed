@@ -1911,12 +1911,12 @@ void Accessible_mesh::connect_new() {
   int face_size = (Storage_params::face_normal_offset(params.n_dim, params.n_var, params.row_size) + params.n_dim)
                   *params.n_face_qpoint();
   Int remote_face_start = 0;
+  Int win_size = 100*face_size;
   #if HEXED_USE_MPI
   const int tag_connection = 0;
   const int tag_n = 1;
   const int tag_face = 2;
   const int tag_boundary_connection = 4;
-  Int win_size = 100*face_size;
   if (_rank_starts.size() > 0) {
     MPI_Win_allocate(win_size*sizeof(double), sizeof(double), MPI_INFO_NULL, MPI_COMM_WORLD, &_remote_face_data,
                      &_remote_face_window);

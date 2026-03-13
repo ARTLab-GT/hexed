@@ -14,7 +14,7 @@ int main(int argc, char* argv[]) {
                "This MPI implementation does not provide sufficient thread support.")
   #endif
   #if HEXED_THREADED
-  omp_set_num_threads(omp_get_max_threads() - 2);
+  omp_set_num_threads(std::min(omp_get_max_threads(), hexed::config::n_threads));
   #endif
   if (hexed::world_rank() == 0) {
     if (argc == 1) hexed::Case c("interactive.hil");

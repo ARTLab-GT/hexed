@@ -48,17 +48,30 @@ void Solver::_get_cache() {
   }
 }
 
-double Solver::_max_roughness() {
-  double relative = _namespace->get<double>("max_roughness_relative")*_namespace->get<double>("reference_length");
-  return std::min(_namespace->get<double>("max_roughness_absolute"), relative);
-}
-
 void Solver::_synch_timing() {
   #if HEXED_USE_MPI && HEXED_OBSESSIVE_TIMING
   Stopwatch_tree::Starter starter(stopwatch["synchronization"]);
   MPI_Barrier(MPI_COMM_WORLD);
   ++stopwatch["synchronization"].work_units_completed;
   #endif
+}
+
+double Solver::_max_roughness() {
+  double relative = _namespace->get<double>("max_roughness_relative")*_namespace->get<double>("reference_length");
+  return std::min(_namespace->get<double>("max_roughness_absolute"), relative);
+}
+
+std::vector<std::string> Solver::_state_var_names() {
+  std::vector<std::string> state_vars;
+  for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) state_vars.push_back("momentum" + std::to_string(i_dim));
+  state_vars.push_back("density");
+  state_vars.push_back("energy");
+  if (turb == k_omega) {
+    state_vars.push_back("turbulent_kinetic_energy");
+    state_vars.push_back("turbulent_dissipation_bassi");
+  }
+  HEXED_ASSERT(params.n_var == (Int)state_vars.size(), "wrong number of state variables")
+  return state_vars;
 }
 
 double max_fun(double x, double y) {return std::max(x, y);}
@@ -302,6 +315,9 @@ Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
   stopwatch["integrals"]["field"].emplace("reduction", "integral");
   stopwatch["integrals"].emplace("surface", "integral");
   stopwatch["integrals"]["surface"].emplace("reduction", "integral");
+  stopwatch.emplace("uncertainty estimation", "(element*estimate)");
+  stopwatch["uncertainty estimation"].emplace("bounds", "unspecified");
+  stopwatch["uncertainty estimation"].emplace("smoothness", "unspecified");
   #if HEXED_USE_MPI && HEXED_OBSESSIVE_TIMING
   stopwatch.emplace("synchronization", "barrier");
   #endif
@@ -533,15 +549,7 @@ void Solver::update_wall_dist(Int n_iter) {
 }
 
 void Solver::initialize(std::string(expr)) {
-  std::vector<std::string> state_vars;
-  for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) state_vars.push_back("momentum" + std::to_string(i_dim));
-  state_vars.push_back("density");
-  state_vars.push_back("energy");
-  if (turb == k_omega) {
-    state_vars.push_back("turbulent_kinetic_energy");
-    state_vars.push_back("turbulent_dissipation_bassi");
-  }
-  HEXED_ASSERT(params.n_var == (Int)state_vars.size(), "wrong number of state variables")
+  auto state_vars = _state_var_names();
   int nq = params.n_qpoint();
   auto& elements = acc_mesh->elements();
   auto inter = _interpreter();
@@ -651,7 +659,6 @@ void Solver::diffuse_art_visc(double diff_time) {
 }
 
 bool Solver::update_art_visc_smoothness() {
-  _synch_timing();
   Stopwatch_tree::Starter starter(stopwatch["artificial viscosity equations"]);
   use_art_visc = true;
   const int nq = params.n_qpoint();
@@ -998,7 +1005,6 @@ void Solver::_update_recursive(int preti_level, double safety) {
 }
 
 void Solver::update() {
-  _synch_timing();
   // don't use a Starter because we have to pause stopwatch["flow equations"] below
   // which would compromise exception safety
   stopwatch.start();
@@ -1126,11 +1132,9 @@ void Solver::update() {
   }
   stopwatch["flow equations"].pause();
   stopwatch.pause();
-  _synch_timing();
 }
 
 void Solver::compute_residual(bool unsteady_implicit) {
-  _synch_timing();
   Stopwatch_tree::Starter starter(stopwatch["residual computation"]);
   double stke_amb = _namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
   double std_amb = _namespace->get<double>("freestream_specific_turbulent_dissipation");
@@ -1154,6 +1158,36 @@ void Solver::compute_residual(bool unsteady_implicit) {
     compute_navier_stokes(_kernel_mesh(), opts, [this](){apply_flux_bcs();}, visc, therm_cond, stke_amb, std_amb);
   } else {
     compute_euler(_kernel_mesh(), opts);
+  }
+  auto& elems = acc_mesh->elements();
+  int nv = params.n_var;
+  int nq = params.n_qpoint();
+  Mat<> weights = math::pow_outer(basis.node_weights(), params.n_dim);
+  Mat<dyn, dyn> residual_sq = Mat<dyn, dyn>::Zero(nv, 1);
+  #if !HEXED_USE_MPI
+  #pragma omp parallel for reduction(+:residual_sq)
+  #endif
+  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+    double* res = elems[i_elem].residual_cache();
+    double vol = elems[i_elem].nominal_volume();
+    for (int i_var = 0; i_var < nv; ++i_var) {
+      for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
+        residual_sq(i_var) += weights(i_qpoint)*math::pow(res[i_var*nq + i_qpoint], 2)*vol;
+      }
+    }
+  }
+  #if HEXED_USE_MPI
+  Mat<> send_buf = residual_sq;
+  MPI_Reduce(send_buf.data(), residual_sq.data(), nv, MPI_DOUBLE, MPI_SUM, 0, MPI_COMM_WORLD);
+  #endif
+  if (world_rank() == 0) {
+    auto state_vars = _state_var_names();
+    for (int i_var = 0; i_var < nv; ++i_var) {
+      std::string name = "residual_" + state_vars[i_var];
+      if (unsteady_implicit) name = "unsteady_" + name;
+      _namespace->assign(name, std::sqrt(residual_sq(i_var)));
+    }
+    _namespace->assign("residual_momentum", std::sqrt(residual_sq(Eigen::seqN(0, params.n_dim), all).sum()));
   }
   stopwatch["residual computation"].work_units_completed += _kernel_mesh().elems.size();
 }
@@ -1240,7 +1274,7 @@ void Solver::print_preti_iters() {
 
 
 void Solver::compute_spectral_uncertainty() {
-  Stopwatch_tree::Starter starter(stopwatch["residual computation"]);
+  Stopwatch_tree::Starter starter(stopwatch["uncertainty estimation"]);
   double stke_amb = _namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
   double std_amb = _namespace->get<double>("freestream_specific_turbulent_dissipation");
   std::vector<int> vars;
@@ -1249,6 +1283,7 @@ void Solver::compute_spectral_uncertainty() {
   Array<double> state_min = Array<double>::make_uniform({nv}, huge);
   Array<double> state_max = Array<double>::make_uniform({nv}, -huge);
   auto& elems = acc_mesh->elements();
+  stopwatch["uncertainty estimation"]["bounds"].start();
   #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(min:state_min) reduction(max:state_max)
   #endif
@@ -1259,9 +1294,19 @@ void Solver::compute_spectral_uncertainty() {
       state_max[i_var] = std::max(state_min[i_var], state(vars[i_var]).extreme(1));
     }
   }
+  #if HEXED_USE_MPI
+  Array<double> send_buf = state_min.copy();
+  MPI_Allreduce(send_buf.data(), state_min.data(), nv, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+  send_buf = state_max;
+  MPI_Allreduce(send_buf.data(), state_max.data(), nv, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+  #endif
+  stopwatch["uncertainty estimation"]["bounds"].pause();
+  stopwatch["uncertainty estimation"]["smoothness"].start();
   Mat<dyn, dyn> orth = basis.orthogonal(params.row_size - 1).transpose()*basis.node_weights().asDiagonal();
   Mat<> weights = math::pow_outer(basis.node_weights(), params.n_dim - 1);
-  #pragma omp parallel
+  #if !HEXED_USE_MPI
+  #pragma omp parallel for
+  #endif
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
     Array<double> state = elem.numeric_state();
@@ -1276,9 +1321,11 @@ void Solver::compute_spectral_uncertainty() {
       }
     }
   }
+  stopwatch["uncertainty estimation"]["smoothness"].pause();
   double total_sq_flux = 1;
   double total_area = 1;
   if (visc.is_viscous) {
+    Stopwatch_tree::Starter starter(stopwatch["residual computation"]);
     total_sq_flux = 0;
     total_area = 0;
     auto bc_fun = [this, &total_sq_flux, &total_area, &weights]() {
@@ -1323,8 +1370,9 @@ void Solver::compute_spectral_uncertainty() {
       .compute_residual = true,
     };
     compute_navier_stokes(_kernel_mesh(), opts, bc_fun, visc, therm_cond, stke_amb, std_amb);
+    stopwatch["residual computation"].work_units_completed += elems.size();
   }
-  stopwatch["residual computation"].work_units_completed += elems.size();
+  stopwatch["uncertainty estimation"].work_units_completed += elems.size();
   _namespace->assign("rms_flux", std::sqrt(total_sq_flux/total_area));
 }
 
@@ -1614,7 +1662,6 @@ void Solver::bounds_surface(std::string expr, int bc_sn, int n_sample = 20) {
 }
 
 void Solver::integrate_field(std::string expr) {
-  _synch_timing();
   Stopwatch_tree::Starter sw_starter(stopwatch["integrals"]["field"]);
   // setup
   const int nd = params.n_dim;
@@ -1659,7 +1706,6 @@ void Solver::integrate_field(std::string expr) {
 };
 
 void Solver::integrate_surface(std::string expr, int bc_sn) {
-  _synch_timing();
   Stopwatch_tree::Starter sw_starter(stopwatch["integrals"]["surface"]);
   // setup
   const int nd = params.n_dim;
@@ -1769,7 +1815,6 @@ void Solver::visualize_surface(std::string format, std::string name, int bc_sn, 
 
 void Solver::visualize_contour(std::string format, std::string name, std::string contour_expr,
                                std::string vis_expr, double const_tol, int n_sample) {
-  _synch_timing();
   Stopwatch_tree::Starter sw_starter(stopwatch["visualization"]["contour"]);
   HEXED_ASSERT(params.n_dim > 1, "cannot visualize surfaces in 1D");
   auto& elems = acc_mesh->elements();
@@ -1808,7 +1853,6 @@ void Solver::visualize_contour(std::string format, std::string name, std::string
 }
 
 void Solver::vis_lts_constraints(std::string format, std::string name, int n_sample) {
-  _synch_timing();
   auto& elems = acc_mesh->elements();
   int nq = params.n_qpoint();
   double stke_amb = _namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
