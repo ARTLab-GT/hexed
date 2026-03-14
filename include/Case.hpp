@@ -48,7 +48,6 @@ class Case {
   std::vector<std::string> _print_vars;
   std::vector<Convergence_monitor> _monitors;
   Convergence_monitor _log_residual_hist;
-  Stopwatch _orders_watch;
 
   public:
   Case(std::string input_script); //! \brief Constructor for the root process.

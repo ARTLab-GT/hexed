@@ -3557,9 +3557,6 @@ void Accessible_mesh::balance_load() {
   MPI_Bcast(_rank_starts.data(), _rank_starts.size(), mpi_Int, 0, MPI_COMM_WORLD);
   connect_new();
   connect_rest(2*params.n_dim);
-  printers::info(str_cat(world_rank(), "\n  ", _elements[0].size(), " ", _elements[1].size(), " ", elems.size(), "\n  ",
-                         _neighbor_cons[0].size(), " ", _neighbor_cons[1].size(), " ", _neighbor_cons[0].size() + _neighbor_cons[1].size(), "\n  ",
-                         _bound_cons.size(), "\n  ", _face_refs.size(), "\n"));
   #endif
 }
 
