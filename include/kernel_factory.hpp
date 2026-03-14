@@ -28,14 +28,14 @@ class Kernel {
   virtual U operator()(Sequence<T>&) = 0;
   virtual U operator()(Sequence<T>& sequence, Stopwatch_tree& tree) {
     tree.work_units_completed += sequence.size();
-    Stopwatch::Operator oper (tree.stopwatch);
+    Stopwatch::Operator oper = tree.oper();
     return (*this)(sequence);
   }
   virtual U operator()(Sequence<T>& sequence, Stopwatch_tree& category_tree, std::string name) {
     auto& specific_tree {category_tree[name]};
     specific_tree.work_units_completed += sequence.size();
-    Stopwatch::Operator cat_oper (category_tree.stopwatch);
-    Stopwatch::Operator spc_oper (specific_tree.stopwatch);
+    Stopwatch::Operator cat_oper = category_tree.oper();
+    Stopwatch::Operator spc_oper = specific_tree.oper();
     return (*this)(sequence);
   }
   typedef std::unique_ptr<Kernel<T, U>> ptr_t; // default definition of `ptr_t` below

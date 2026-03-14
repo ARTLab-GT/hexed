@@ -7,14 +7,10 @@
 namespace hexed {
 
 struct Kernel_options {
-  Stopwatch_tree& sw_car;
-  Stopwatch_tree& sw_def;
-  Stopwatch_tree& sw_pr;
-  Stopwatch_tree& sw_transfer;
+  Stopwatch_tree& stopwatch;
   double dt;
   int i_stage;
   bool compute_residual = false;
-  bool use_filter = false;
   int mask = 0;
   bool conv_substep = false;
   Implicit_options implicit_opts;

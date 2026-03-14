@@ -6,7 +6,7 @@
 
 namespace hexed {
 
-void compute_fix_nonphysical(Kernel_mesh, Kernel_options, std::function<void()> flux_bc);
+void compute_fix_nonphysical(Kernel_mesh&, Kernel_options, std::function<void()> flux_bc);
 
 }
 #endif

@@ -24,8 +24,9 @@ class Case {
   std::string _assignment(std::string var_name);
   std::function<bool(Element&, int)> _ref_crit(std::string name);
   void _update_monitors();
+  void _cheap_barrier();
   void _send_orders(std::string);
-  void _standby();
+  void _exec_orders();
   void _create_heisenbergs();
   template <typename T>
   void _create_heisenberg(std::string name, bool parallel, std::function<T()> action) {
@@ -47,6 +48,7 @@ class Case {
   std::vector<std::string> _print_vars;
   std::vector<Convergence_monitor> _monitors;
   Convergence_monitor _log_residual_hist;
+
   public:
   Case(std::string input_script); //! \brief Constructor for the root process.
   Case(); //! \brief Constructor for non-root processes.

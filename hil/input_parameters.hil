@@ -83,18 +83,32 @@ To control the real-time step, use \ref time_step.
 "}
 max_safety = 0.7
 
+{"Ratio of diffusion time to advection width in the artificial viscosity equations"}
+av_diff_ratio = .3
+{"Final scaling parameter applied to artificial viscosity coefficient"}
+av_visc_mult = 1e2
+{"Maximum artificial viscosity coefficient before scaling (i.e. nondimensional)"}
+av_unscaled_max = 5.
 {"Number of times to update the artificial viscosity advection equation for each nominal solver iteration."}
-av_advect_iters = 1
-{"Number of times to update the artificial viscosity diffusion equation for each nominal solver iteration."}
+av_advect_iters = 2
+{"Number of times to update the artificial viscosity diffusion equation for each nominal solver iteration.
+Note that `n_cheby_av` Chebyshev stages will be executed for each of these iterations."}
 av_diff_iters = 1
 {"Number of times to update the real flow equations for each nominal solver iteration."}
-flow_iters = 1
+flow_iters = 10
 {"Like \ref max_safety, but for artificial viscosity advection equation."}
 av_advect_max_safety = .7
 {"Like \ref max_safety, but for artificial viscosity diffusion equation."}
 av_diff_max_safety = .5
 {"Like \ref max_safety, but for the Eikonal equation for computing wall distance."}
 wall_dist_max_safety = .7
+{"Like \ref max_safety, but for the diffusion equation used for fixing nonphysical flow states."}
+fix_nonphysical_max_safety = .2
+{"Safety factor on the computation of the Chebyshev acceleration time steps which is independent of the PDE being solved or its respective time step safety factor.
+Either this or the individual PDE safety factor being too large can cause instability."}
+cheby_safety = .9
+{"Number of stages to use for the Chebyshev acceleration of the flow equations."}
+n_cheby_flow = 1
 {"Number of iterations of the wall distance equation to run after the initial mesh is generated.
 Each "iteration" consists of updating the wall distance gradient and then running
 \ref n_wall_dist_inner_iters iterations of a \ref n_cheby_wall_dist -stage Chebyshev scheme."}
@@ -232,11 +246,14 @@ multiplied by the RMS viscous wall-normal momentum flux in the extruded elements
 flux_tol = 1e-3
 
 {"
-Convergence will not be declared if the estimated drift in any of the \ref monitor_vars
-over the last \ref monitor_window fraction of iterations (after filtering out noise)
-exceeds this value multiplied by the filtered value of that variable.
+\todo Write a documentation page for convergence criteria.
 "}
-trend_tol = 3e-3
+trend_tol = 1e-3
+
+{"
+\todo Write a documentation page for convergence criteria.
+"}
+curvature_tol = 1e-2
 
 {"
 Convergence will not be declared if the estimated noise in any of the \ref monitor_vars
@@ -244,6 +261,9 @@ over the last \ref monitor_window fraction of iterations (after correcting for a
 multiplied by the filtered value of that variable.
 "}
 noise_tol = 3e-2
+
+{" Convergence will not be declared until the number of elements refined in the last AMR sweep is \f$ \le \f$ `n_elements_tol`*\ref n_elements . "}
+n_elements_tol = 0.
 
 {"Maximum allowable wall spacing in the initial mesh (before any solver iterations or AMR)"}
 max_wall_spacing = huge
@@ -425,15 +445,15 @@ vis_freq = 10^4
 {"Mesh and state files will be written every `vis_freq` iterations."}
 write_freq = 10^4
 {"Solver status will be printed to `stdout` every `print_freq` iterations."}
-print_freq = 100
+print_freq = 10^3
 {"AMR will be performed every `adapt_freq` iterations.
 Sometimes, only coarsening will be allowed; see \ref allow_refinement ."}
-adapt_freq = 10^3
+adapt_freq = 10^4
 {"
 Every `shock_adapt_freq` iterations AMR will be performed only on elements that contain shocks.
 This helps maintain stability without allowing runaway refinement. \see \ref shock_refine_if
 "}
-shock_adapt_freq = 100
+shock_adapt_freq = 1000
 
 {"
 Frequency with which to update wall roughness for RANS simulations.
@@ -553,7 +573,7 @@ The default value of `geom_refine_if` will refine elements if their uncertainty 
 \ref geom_rtol * \ref reference_length + \ref geom_atol ,
 unless their refinement level exceeds \ref max_ref_level or their nominal edge length is less than \ref min_elem_size.
 "}
-geom_refine_if = {(uncertainty > (geom_rtol*reference_length + geom_atol)*general_tolerance & ref_level < max_ref_level*$size_tolerance & nominal_size > min_elem_size*$size_tolerance)}
+geom_refine_if = {(uncertainty > (geom_rtol*reference_length + geom_atol)*general_tolerance & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_elem_size)*($size_tolerance))}
 {"Coarsening criterion for geometry-based refinement."}
 geom_unrefine_if = {false}
 
@@ -609,11 +629,11 @@ To adjust the behavior of AMR, you should consider changing the following parame
 - \ref flux_tol
 - \ref min_cell_reynolds
 "}
-adapt_refine_if = {(($({spectral_uncertainty} + i_dim) > spectral_tol*hexed_tol_factor*general_tolerance | (has_wall & i_dim == wall_dimension & flux_uncertainty > flux_tol*hexed_tol_factor*general_tolerance*rms_flux)) & (viscosity_model == {} | $({mean_shape} + i_dim)*reynolds_per_length > 2*min_cell_reynolds*$size_tolerance))}
+adapt_refine_if = {(($({spectral_uncertainty} + i_dim) > spectral_tol*hexed_tol_factor*general_tolerance | (has_wall & i_dim == wall_dimension & flux_uncertainty > flux_tol*hexed_tol_factor*general_tolerance*rms_flux)) & $({mean_shape} + i_dim) > ($min_elem_size)*($size_tolerance) & (viscosity_model == {} | $({mean_shape} + i_dim)*reynolds_per_length > 2*min_cell_reynolds*$size_tolerance))}
 
 spectral_unref_criterion = {($({spectral_uncertainty} + i_dim) < spectral_tol*general_tolerance*.5^(row_size - 1))}
 flux_unref_criterion = {(!(has_wall & i_dim == wall_dimension & flux_uncertainty > flux_tol*general_tolerance*rms_flux*.5^(row_size - 2)))}
-shape_unref_criterion = {($({mean_shape} + i_dim)*reynolds_per_length < min_cell_reynolds*$unadjusted_size_tolerance)}
+shape_unref_criterion = {($({mean_shape} + i_dim) > ($min_elem_size)*($size_tolerance) & $({mean_shape} + i_dim)*reynolds_per_length < min_cell_reynolds*$unadjusted_size_tolerance)}
 {"
 Adaptive coarsening criterion.
 The default value is designed to coarsen elements
@@ -624,7 +644,7 @@ adapt_unrefine_if = {((($spectral_unref_criterion & $flux_unref_criterion) | $sh
 adapt_residual_factor = .5
 residual_stagnation_tol = 1e-2
 adapt_if = {(iteration%adapt_freq == 0 & hexed_time_step_done)}
-monitor_criterion = {(iteration > min_prints*print_freq & monitors_converged & (!amr | (last_refine_iter > (1. - monitor_window)*iteration & last_refine_iter < iteration - 3*print_freq)))}
+monitor_criterion = {(iteration > min_prints*print_freq & monitors_converged & (!amr | n_refined <= round(n_elements_tol*n_elements)))}
 
 
 {"
@@ -650,6 +670,8 @@ shock_refine_iters = 10
 vis_surface = true
 {"Whether to visualize field data when \ref visualize is invoked."}
 vis_field = true
+{"Whether to write visualization files during the mesh generation process."}
+vis_initial_meshing = true
 
 {"
 Whether to explicitly compute and visualize contours when \ref visualize is invoked.
@@ -791,9 +813,11 @@ heat_flux_coercion = 2.
 {"
 When performing geometry-based refinement with \ref geom_refine_if,
 elements will not be refined if their nominal edge length is less than this.
-The default value renders this parameter irrelevant.
+The default value renders this parameter irrelevant for viscous flows
+and sets it to 1% of the \ref reference_length for inviscid flows.
+Note that this is an expression, so if you modify it, be sure to set it to a string.
 "}
-min_elem_size = 0.
+min_elem_size = {(1e-2*reference_length*(viscosity_model == {}))}
 
 {"
 When performing numerical operations on the surface geometry,
@@ -903,11 +927,8 @@ do = {
 }
 $loop
 
-{"Number of sub-iterations to run in each nominal iteration
-to get an efficient balance between time spent on the flow and artificial viscosity equations."}
-shock_sub_iters = 10
 {"Number of Chebyshev-acceleration stages to use for the artificial viscosity diffusion equation.
-For computational efficiency, this should usually be comparable to \ref shock_sub_iters ."}
+For computational efficiency, this should usually be comparable to \ref flow_iters ."}
 n_cheby_av = 10
 {"If \ref true, shock-capturing with smoothness-based artificial viscosity will be enabled.
 This is a novel artificial viscosity scheme specific to Hexed.
@@ -918,7 +939,7 @@ ramping_initial_safety = 1e-3
 ramping_final_safety = 0.7
 ramp_freq = 100
 ramp_factor = 2.
-final_shock_adapt_freq = 100
+final_shock_adapt_freq = 1000
 ramp_if = {(iteration%ramp_freq == 0)}
 
 vortex_nondim_veloc = 0.3

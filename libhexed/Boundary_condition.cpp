@@ -2,7 +2,6 @@
 #include <hexed/math.hpp>
 #include <hexed/kernel_factory.hpp>
 #include <hexed/constants.hpp>
-#include <hexed/Gauss_lobatto.hpp>
 #include <hexed/Printer.hpp>
 #include <hexed/Navier_stokes.hpp>
 

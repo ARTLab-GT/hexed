@@ -212,7 +212,8 @@ void hexed::Case::_create_heisenbergs() {
 
   /*"
    * Creates the mesh, performs initial refinement, and incorporates the surface geometry.
-   * You can define 0 or more string variables named `geom0`, `geom1`, `geom2`, ... containing paths to geometry definition files.
+   * You can define 0 or more string variables named `geom0`, `geom1`, `geom2`, ...
+   * containing paths to geometry definition files.
    * Paths can be absolute or relative to execution directory (not \ref working_dir).
    * Geometry variable numbers must start at 0 and be consecutive.
    * E.g., if you define `geom0 = leading.txt`, `geom1 = main.txt`, `geom3 = trailing.txt`, then `geom3` will be ignored.
@@ -221,98 +222,86 @@ void hexed::Case::_create_heisenbergs() {
    * Geometry file format is inferred from the file extension, which is case-insensitive.
    * The following extension/format combinations are supported:
    * - `.csv`: Comma Separated Value format (2D only).
-   *   A comma-delimited table with at least 2 columns, which are interpreted as \f$ x_0 \f$ and \f$ x_1 \f$ coordinates of the nodes of a polygonal curve,
+   *   A comma-delimited table with at least 2 columns,
+   *   which are interpreted as \f$ x_0 \f$ and \f$ x_1 \f$ coordinates of the nodes of a polygonal curve,
    *   in \ref units "standard units".
-   *   Curve is treated as open---if you are trying to model a closed shape, simply make the first point (approximately) equal to the last.
+   *   Curve is treated as open---if you are trying to model a closed shape,
+   *   simply make the first point (approximately) coincident with the last.
    * - `.igs`, `.iges`: [IGES](https://en.wikipedia.org/wiki/IGES) CAD
    *   [format](https://filemonger.com/specs/igs/devdept.com/version6.pdf) (2D or 3D).
-   *   For 2D simulations, the model curves/edges will be extracted. All curves must (approximately) lie in the \f$ (x_0, x_1) \f$ plane,
+   *   For 2D simulations, the model curves/edges will be extracted.
+   *   All curves must (approximately) lie in the \f$ (x_0, x_1) \f$ plane,
    *   and any deviation from said plane will be a source of numerical error.
    *   For 3D simulations, the model surfaces will be used.
    *   Units are read from the file and converted.
    *   Files must be in ASCII format (there is also a binary format, although this is less common).
    *   Both GNU/Linux and Windows line endings are accepted.
   "*/
-  _create_heisenberg<std::string>("mesh", false, [this]() {
-    printers::info("Meshing...\n");
-    auto refine_isotropic = [&](std::string short_name, std::string long_name, bool bbox, bool newline) {
-      std::vector<std::string> crit_names {"_refine_if", "_unrefine_if"};
-      std::vector<std::function<bool(Element&)>> crits;
-      for (std::string crit : crit_names) {
-        crits.emplace_back([this, crit, short_name](Element& elem) {
-          auto sub = _input.inter.make_sub();
-          vis_variables::element(*sub.variables, elem);
-          sub.exec("return = $" + short_name + crit);
-          return sub.variables->get<int>("return");
-        });
-      }
-      for (int i_ref = 0, changed = true; i_ref < _vari("max_" + short_name + "_refine_iters") && changed; ++i_ref) {
-        printers::info("  " + long_name + " refinement sweep " + to_string(i_ref) + "..." + (newline ? "\n" : " "));
-        changed = _solver().mesh().update(crits[0], crits[1]);
+  _create_heisenberg<std::string>("mesh", true, [this]() {
+    if (world_rank() == 0) {
+      printers::info("Meshing...\n");
+      auto refine_isotropic = [&](std::string short_name, std::string long_name, bool bbox, bool newline) {
+        std::vector<std::string> crit_names {"_refine_if", "_unrefine_if"};
+        std::vector<std::function<bool(Element&)>> crits;
+        for (std::string crit : crit_names) {
+          crits.emplace_back([this, crit, short_name](Element& elem) {
+            auto sub = _input.inter.make_sub();
+            vis_variables::element(*sub.variables, elem);
+            sub.exec("return = $" + short_name + crit);
+            return sub.variables->get<int>("return");
+          });
+        }
+        for (int i_ref = 0, changed = true; i_ref < _vari("max_" + short_name + "_refine_iters") && changed; ++i_ref) {
+          printers::info("  " + long_name + " refinement sweep " + to_string(i_ref) + "..." + (newline ? "\n" : " "));
+          changed = _solver().mesh().update(crits[0], crits[1]);
+          _solver().calc_jacobian();
+          printers::info((newline ? "  " : "") + std::string("done. Mesh has ")
+                         + to_string(_solver().mesh().n_elements()) + " elements." + (newline ? "\n  " : " "));
+          _input.inter.variables->assign("flow_time", double(i_ref));
+          if (_vari("vis_initial_meshing")) _input.visualize("_" + short_name + "_ref_sweep" + to_string(i_ref));
+          else printers::info("\n");
+        }
+      };
+      refine_isotropic("init", "Initial", false, false);
+      auto geom = _make_geom();
+      if (geom.use_count()) {
+        printers::info("  Fitting geometry...\n");
+        _input.inter.variables->assign("has_geometry", 1);
+        _solver().mesh().set_surface(geom, _input.make_bc(_vars("surface_bc")),
+                                     _get_vector("flood_fill_start", _vari("n_dim")));
         _solver().calc_jacobian();
-        printers::info((newline ? "  " : "") + std::string("done. Mesh has ")
-                       + to_string(_solver().mesh().n_elements()) + " elements." + (newline ? "\n  " : " "));
-        _input.inter.variables->assign("flow_time", double(i_ref));
-        _input.visualize("_" + short_name + "_ref_sweep" + to_string(i_ref));
+        printers::info("  done. Mesh has " + to_string(_solver().mesh().n_elements()) + " elements.\n  ");
+        _input.inter.variables->assign("flow_time", 0.);
+        if (_vari("vis_initial_meshing")) _input.visualize("_init_geometry_fit");
       }
-    };
-    refine_isotropic("init", "Initial", false, false);
-    auto geom = _make_geom();
-    if (geom.use_count()) {
-      printers::info("  Fitting geometry...\n");
-      _input.inter.variables->assign("has_geometry", 1);
-      _solver().mesh().set_surface(geom, _input.make_bc(_vars("surface_bc")),
-                                   _get_vector("flood_fill_start", _vari("n_dim")));
-      _solver().calc_jacobian();
-      printers::info("  done. Mesh has " + to_string(_solver().mesh().n_elements()) + " elements.\n  ");
+      refine_isotropic("geom", "Geometry", true, true);
       _input.inter.variables->assign("flow_time", 0.);
-      _input.visualize("_init_geometry_fit");
+      if (_vari("capture_shocks")) {
+        _solver().init_wall_dist();
+        _solver().update_wall_dist(_vari("wall_dist_iters_initial"));
+      }
+      for (int i_ref = 0; i_ref < _vari("max_final_refine_iters"); ++i_ref) {
+        printers::info("  Final refinement sweep " + to_string(i_ref) + "... ");
+        std::vector<std::string> crit_names {"_refine_if", "_unrefine_if"};
+        std::vector<std::function<bool(Element&, int)>> crits;
+        auto result = _solver().mesh().plan_adaptation(_ref_crit("final_refine_if"),
+                                                       _ref_crit("final_unrefine_if"), true);
+        if (result.changed) _solver().mesh().execute_adaptation();
+        _solver().calc_jacobian();
+        if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
+        printers::info("done. Mesh has " + to_string(_solver().mesh().n_elements()) + " elements. ");
+        _input.inter.variables->assign("flow_time", double(i_ref));
+        if (_vari("vis_initial_meshing")) _input.visualize("_final_ref_sweep" + to_string(i_ref));
+        else printers::info("\n");
+        if (!result.changed) break;
+      }
+      _input.inter.variables->assign("hexed_mesh_init", 1);
+      printers::info("Meshing complete with " + to_string(_solver().mesh().n_elements()) + " elements.\n", true);
+      _solver().update_preti_iters();
+      _solver().print_preti_iters();
     }
-    refine_isotropic("geom", "Geometry", true, true);
-    _input.inter.variables->assign("flow_time", 0.);
-    if (_vari("capture_shocks")) {
-      _solver().init_wall_dist();
-      _solver().update_wall_dist(_vari("wall_dist_iters_initial"));
-    }
-    for (int i_ref = 0; i_ref < _vari("max_final_refine_iters"); ++i_ref) {
-      printers::info("  Final refinement sweep " + to_string(i_ref) + "... ");
-      std::vector<std::string> crit_names {"_refine_if", "_unrefine_if"};
-      std::vector<std::function<bool(Element&, int)>> crits;
-      auto result = _solver().mesh().plan_adaptation(_ref_crit("final_refine_if"),
-                                                     _ref_crit("final_unrefine_if"), true);
-      if (result.changed) _solver().mesh().execute_adaptation();
-      _solver().calc_jacobian();
-      if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
-      printers::info("done. Mesh has " + to_string(_solver().mesh().n_elements()) + " elements. ("
-                     + to_string(result.n_refine) + " new " + to_string(result.n_coarsen) + " lost)");
-      _input.inter.variables->assign("flow_time", double(i_ref));
-      _input.visualize("_final_ref_sweep" + to_string(i_ref));
-      if (!result.changed) break;
-    }
-    _input.inter.variables->assign("hexed_mesh_init", 1);
-    printers::info("Meshing complete with " + to_string(_solver().mesh().n_elements()) + " elements.\n", true);
-    _solver().update_preti_iters();
-    _solver().print_preti_iters();
+    _cheap_barrier();
     return "";
-  });
-
-  _create_heisenberg<int>("refine", false, [this]() {
-    std::vector<std::string> crit_code;
-    crit_code.push_back("return = " + _vars("refine_if"));
-    crit_code.push_back("return = " + _vars("unrefine_if"));
-    std::vector<std::function<bool(Element&)>> crits;
-    for (std::string code : crit_code) {
-      crits.emplace_back([this, code](Element& elem) {
-        auto sub = _input.inter.make_sub();
-        vis_variables::element(*sub.variables, elem);
-        sub.exec(code);
-        return sub.variables->get<int>("return");
-      });
-    }
-    bool changed = _solver().mesh().update(crits[0], crits[1]);
-    _solver().calc_jacobian();
-    _input.visualize("_ref_sweep" + to_string(_vari("i_refinement") + 1));
-    return changed;
   });
 
   _create_heisenberg<std::string>("adapt", false, [this]() {
@@ -359,8 +348,10 @@ void hexed::Case::_create_heisenbergs() {
       _solver().mesh().execute_adaptation();
     }
     _solver().calc_jacobian();
-    if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
-    _input.inter.variables->assign<int>("adapt_changed", result.changed);
+    if (allow_ref) {
+      _input.inter.variables->assign<int>("n_refined", result.n_refine);
+      if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
+    }
     _solver().compute_residual(false);
     printers::info(" done. Mesh now has " + to_string(_solver().mesh().n_elements()) + " elements.\n");
     _solver().update_preti_iters();
@@ -533,7 +524,6 @@ void hexed::Case::_create_heisenbergs() {
   /*" Writes visualization files. "*/
   _create_heisenberg<std::string>("visualize", true, [this]() {
     _input.visualize("_" + _input.iteration_suffix());
-    if (world_rank() == 0) printers::info("Current wall clock time: " + to_string(_vard("wall_time")) + "\n");
     return "";
   });
 
@@ -569,37 +559,8 @@ void hexed::Case::_create_heisenbergs() {
    * Also updates the spectral uncertainty in each element.
   "*/
   _create_heisenberg<std::string>("compute_residuals", true, [this]() {
-    auto compute_res = [&](bool unsteady_implicit, std::string prefix) {
-      _solver().compute_residual(unsteady_implicit);
-      std::string residual_expr =
-        "res_momentum_sq = residual_momentum0^2 + residual_momentum1^2 + residual_momentum2^2;"
-        "res_density_sq = residual_density^2;"
-        "res_energy_sq = residual_energy^2;"
-      ;
-      if (_vars("turbulence_model") == "k-omega") {
-        residual_expr +=
-          "res_turbulent_kinetic_energy_sq = residual_turbulent_kinetic_energy^2;"
-          "res_turbulent_dissipation_bassi_sq = residual_turbulent_dissipation_bassi^2;"
-        ;
-      }
-      _solver().integrate_field(residual_expr);
-      if (world_rank() == 0) {
-        _input.inter.variables->assign<double>(prefix + "residual_momentum",
-                                               std::sqrt(_vard("integral_field_res_momentum_sq")));
-        _input.inter.variables->assign<double>(prefix + "residual_density",
-                                               std::sqrt(_vard("integral_field_res_density_sq")));
-        _input.inter.variables->assign<double>(prefix + "residual_energy",
-                                               std::sqrt(_vard("integral_field_res_energy_sq")));
-        if (_vars("turbulence_model") == "k-omega") {
-          _input.inter.variables->assign<double>(prefix + "residual_turbulent_kinetic_energy",
-                                                 std::sqrt(_vard("integral_field_res_turbulent_kinetic_energy_sq")));
-          _input.inter.variables->assign<double>(prefix + "residual_turbulent_dissipation_bassi",
-                                                 std::sqrt(_vard("integral_field_res_turbulent_dissipation_bassi_sq")));
-        }
-      }
-    };
-    compute_res(false, "");
-    if (!_vari("steady") && _vari("implicit")) compute_res(true, "unsteady_");
+    _solver().compute_residual(false);
+    if (!_vari("steady") && _vari("implicit")) _solver().compute_residual(true);
     if (_vari("iteration") > 0) _solver().compute_spectral_uncertainty();
     return "";
   });
@@ -622,16 +583,17 @@ void hexed::Case::_create_heisenbergs() {
       }
     }
     report.erase(report.end() - 2, report.end());
-    _solver().reset_counters();
     return report;
   });
 
   _create_heisenberg<int>("monitors_converged", false, [this]() {
     bool converged = _monitor_vars.size();
     double trend_tol = _vard("trend_tol")*_vard("general_tolerance");
+    double curvature_tol = _vard("curvature_tol")*_vard("general_tolerance");
     double noise_tol = _vard("noise_tol")*_vard("general_tolerance");
     for (unsigned i_monitor = 0; i_monitor < _monitor_vars.size() && converged; ++i_monitor) {
-      converged = converged && _monitors[i_monitor].converged({.rel=trend_tol}, {.rel=noise_tol});
+      converged = converged && _monitors[i_monitor].converged({.rel=trend_tol}, {.rel=curvature_tol},
+                                                              {.rel=noise_tol});
     }
     return converged;
   });
@@ -677,7 +639,11 @@ void hexed::Case::_create_heisenbergs() {
     return "";
   });
 
+  /*"
+   * Number of elements in the mesh.
+  "*/
   _create_heisenberg<int>("n_elements", false, [this]() {
+    //! \todo distribute this
     return _solver().mesh().n_elements();
   });
 

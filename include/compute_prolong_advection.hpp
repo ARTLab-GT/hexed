@@ -5,7 +5,7 @@
 
 namespace hexed {
 
-void compute_prolong_advection(Kernel_mesh);
+void compute_prolong_advection(Kernel_mesh&);
 
 }
 #endif

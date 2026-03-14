@@ -33,7 +33,6 @@ class Solver {
   Storage_params params;
   std::unique_ptr<Accessible_mesh> acc_mesh;
   Gauss_legendre basis;
-  Iteration_status status;
   Stopwatch_tree stopwatch;
   bool use_art_visc;
   bool fix_nonphys;
@@ -41,23 +40,23 @@ class Solver {
   Transport_model visc;
   Transport_model therm_cond;
   Turbulence_model turb;
-  int last_fix_vis_iter = std::numeric_limits<int>::min();
+  int _last_fix_vis_iter = std::numeric_limits<int>::min();
   std::shared_ptr<Namespace> _namespace;
   bool _implicit;
   std::vector<std::unique_ptr<Accessible_mesh::Masked_mesh>> _preti_masks;
   int _preti_level;
   Time_scheme _time_scheme;
-  Int _iter;
 
   Kernel_mesh& _kernel_mesh();
   void _put_cache(); // copies the flow state to the residual cache
   void _get_cache(); // copies the residual cache to the flow state
+  void _synch_timing(); // may invoke and time an MPI barrier depending on build options
 
   void share_vertex_data(std::function<double&(Element&, int i_vertex)>, bool minmax);
   void share_vertex_data(std::function<double(Element&, int i_vertex)> get,
                          std::function<double&(Element&, int i_vertex)> set, bool minmax);
 
-  bool fix_nonphysical(double stability_ratio, int inner_iter);
+  bool fix_nonphysical();
   void apply_state_bcs();
   void apply_flux_bcs();
   void apply_avc_diff_bcs();
@@ -66,13 +65,14 @@ class Solver {
   void diffuse_art_visc(double diff_time);
   void fta(double dt, int i_stage);
   bool use_ldg();
-  double max_dt(double max_safety_conv, double max_safety_diff);
+  double max_dt(double max_safety_conv, double max_safety_diff, double stke_amb, double std_amb, Stopwatch_tree&);
   void _init_face_state();
   Interpreter _interpreter();
   void _init_stage_storage(int stage);
   void _update_recursive(int level, double safety);
   Int _effective_preti_iters(int level);
   double _max_roughness();
+  std::vector<std::string> _state_var_names();
 
   //! \brief linearizes the steady state equations by finite difference
   class Linearized : public Linear_equation {
@@ -196,7 +196,6 @@ class Solver {
   //!\}
 
   //! \name time marching
-  void smooth_init_cond(Int n_iter);
   //!\{
   /*! \details March the simulation forward by a time step equal to `time_step` or
    * `max_safety` times the estimated maximum stable time step, whichever is smaller.
@@ -231,16 +230,6 @@ class Solver {
    * Use `Solver::update_art_visc_smoothness`, which was developed to supplant this type of approach.
    */
   void update_art_visc_elwise(double width, bool pde_based = false);
-  /*! \brief an object providing all available information about the status of the time marching iteration.
-   * \details The `Iteration_status::start_time` member will refer to when the `Solver` object was created
-   * (specifically at the start of the `Solver::Solver` body).
-   */
-  Iteration_status iteration_status();
-  /*!
-   * reset any variables in `iteration_status()` that count something since the last call to `reset_counters()`
-   * (e.g. number of artificial viscosity iterations)
-   */
-  void reset_counters();
   //!\}
 
   //! \name output

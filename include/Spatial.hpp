@@ -285,92 +285,36 @@ class Spatial {
   };
 
   template <int n_dim, int row_size>
-  class Transfer_face_data : public Kernel<std::array<std::vector<double*>, 2>&> {
+  class Transfer_face_data : public Kernel<Kernel_remote_face> {
     static constexpr int _n_var = std::max(Pde_templ<n_dim, row_size>::n_extrap, Pde_templ<n_dim, row_size>::n_update);
     bool _direction;
     bool _offset;
     int _n_var_storage;
+    Window_t _window;
 
     public:
-    Transfer_face_data(bool direction, bool offset, int n_var_storage)
-    : _direction{direction}, _offset{offset}, _n_var_storage{n_var_storage}
+    Transfer_face_data(bool direction, bool offset, int n_var_storage, Window_t window)
+    : _direction{direction}, _offset{offset}, _n_var_storage{n_var_storage}, _window{window}
     {}
 
-    virtual void operator()(Sequence<std::array<std::vector<double*>, 2>&>& remote_faces) {
+    virtual void operator()(Sequence<Kernel_remote_face>& remote_faces) {
       #if HEXED_USE_MPI
       constexpr int nfq = math::pow(row_size, n_dim - 1);
-      const int wr = world_rank();
-      const int ws = world_size();
-      constexpr Int buf_sz = 1000;
-      constexpr Int buf_faces = buf_sz/(_n_var*nfq);
-      double send_buffer[buf_sz] {};
-      double recv_buffer[buf_sz] {};
-      #if 0
-      for (int i_rank = 1; i_rank < ws; ++i_rank) {
-        const int send_rank = (wr + i_rank)%ws;
-        const int recv_rank = (wr + ws - i_rank)%ws;
-        const Int n_send_faces = remote_faces[send_rank][_direction].size();
-        const Int n_recv_faces = remote_faces[recv_rank][!_direction].size();
-        const Int n_transfer = (std::max(n_send_faces, n_recv_faces) + buf_faces - 1)/buf_faces;
-        for (Int i_transfer = 0; i_transfer < n_transfer; ++i_transfer) {
-          const Int n_send = std::min(buf_faces, n_send_faces - i_transfer*buf_faces);
-          const Int n_recv = std::min(buf_faces, n_recv_faces - i_transfer*buf_faces);
-          MPI_Request requests [2];
-          if (n_recv > 0) {
-            MPI_Irecv(recv_buffer, _n_var*nfq*n_recv, MPI_DOUBLE, recv_rank, 0, MPI_COMM_WORLD, &requests[0]);
-          }
-          for (Int i_face = 0; i_face < n_send; ++i_face) {
-            double* data = remote_faces[send_rank][_direction][i_face + i_transfer*buf_faces]
-                           + _offset*_n_var_storage*nfq;
-            std::memcpy(send_buffer + i_face*_n_var*nfq, data, _n_var*nfq*sizeof(double));
-          }
-          if (n_send > 0) {
-            MPI_Isend(send_buffer, _n_var*nfq*n_send, MPI_DOUBLE, send_rank, 0, MPI_COMM_WORLD, &requests[n_recv > 0]);
-          }
-          // Using Waitall might allow for more concurrent communication than Wait
-          MPI_Waitall((n_send > 0) + (n_recv > 0), requests, MPI_STATUSES_IGNORE);
-          for (Int i_face = 0; i_face < n_recv; ++i_face) {
-            double* data = remote_faces[recv_rank][!_direction][i_face + i_transfer*buf_faces]
-                           + _offset*_n_var_storage*nfq;
-            std::memcpy(data, recv_buffer + i_face*_n_var*nfq, _n_var*nfq*sizeof(double));
-          }
+      int assertion = MPI_MODE_NOPRECEDE;
+      if (_direction) assertion |= MPI_MODE_NOPUT;
+      MPI_Win_fence(assertion, _window);
+      for (int i_rf = 0; i_rf < remote_faces.size(); ++i_rf) {
+        Kernel_remote_face rf = remote_faces[i_rf];
+        Int disp = rf.displacement + _offset*_n_var_storage*nfq;
+        double* data = rf.data + _offset*_n_var_storage*nfq;
+        int sz = _n_var*nfq;
+        if (_direction) {
+          MPI_Get(data, sz, MPI_DOUBLE, rf.rank, disp, sz, MPI_DOUBLE, _window);
+        } else {
+          MPI_Put(data, sz, MPI_DOUBLE, rf.rank, disp, sz, MPI_DOUBLE, _window);
         }
       }
-      #else
-      for (Int i_transfer = 0, done = false; !done; ++i_transfer) {
-        done = true;
-        for (int i_rank = 1; i_rank < ws; ++i_rank) {
-          const int send_rank = (wr + i_rank)%ws;
-          const int recv_rank = (wr + ws - i_rank)%ws;
-          const Int n_send_faces = remote_faces[send_rank][_direction].size();
-          const Int n_recv_faces = remote_faces[recv_rank][!_direction].size();
-          const Int n_transfer = (std::max(n_send_faces, n_recv_faces) + buf_faces - 1)/buf_faces;
-          const Int n_send = std::min(buf_faces, n_send_faces - i_transfer*buf_faces);
-          const Int n_recv = std::min(buf_faces, n_recv_faces - i_transfer*buf_faces);
-          if ((n_send <= 0) && (n_recv <= 0)) continue;
-          done = false;
-          MPI_Request requests [2];
-          if (n_recv > 0) {
-            MPI_Irecv(recv_buffer, _n_var*nfq*n_recv, MPI_DOUBLE, recv_rank, 0, MPI_COMM_WORLD, &requests[0]);
-          }
-          for (Int i_face = 0; i_face < n_send; ++i_face) {
-            double* data = remote_faces[send_rank][_direction][i_face + i_transfer*buf_faces]
-                           + _offset*_n_var_storage*nfq;
-            std::memcpy(send_buffer + i_face*_n_var*nfq, data, _n_var*nfq*sizeof(double));
-          }
-          if (n_send > 0) {
-            MPI_Isend(send_buffer, _n_var*nfq*n_send, MPI_DOUBLE, send_rank, 0, MPI_COMM_WORLD, &requests[n_recv > 0]);
-          }
-          // Using Waitall might allow for more concurrent communication than Wait
-          MPI_Waitall((n_send > 0) + (n_recv > 0), requests, MPI_STATUSES_IGNORE);
-          for (Int i_face = 0; i_face < n_recv; ++i_face) {
-            double* data = remote_faces[recv_rank][!_direction][i_face + i_transfer*buf_faces]
-                           + _offset*_n_var_storage*nfq;
-            std::memcpy(data, recv_buffer + i_face*_n_var*nfq, _n_var*nfq*sizeof(double));
-          }
-        }
-      }
-      #endif
+      MPI_Win_fence(MPI_MODE_NOSUCCEED | MPI_MODE_NOSTORE, _window);
       #endif
     }
   };

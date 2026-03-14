@@ -6,7 +6,7 @@
 
 namespace hexed {
 
-void compute_eikonal(Kernel_mesh, Kernel_options, double convective_safety, double diffusive_safety,
+void compute_eikonal(Kernel_mesh&, Kernel_options, double convective_safety, double diffusive_safety,
                      std::function<void()> state_bc, std::function<void()> flux_bc, double smoothing,
                      double gradient_smoothing, double base_diffusion);
 

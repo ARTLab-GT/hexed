@@ -4,7 +4,7 @@
 
 namespace hexed {
 
-void compute_prolong_advection(Kernel_mesh mesh) {
+void compute_prolong_advection(Kernel_mesh& mesh) {
   Vector_view<std::vector<Kernel_face_refinement>&, std::vector<Kernel_face_refinement>>
     face_refs(mesh.face_refinements);
   (*kernel_factory<Spatial<Advection, false>::Prolong_refined>(mesh.n_dim, mesh.row_size, mesh.basis,

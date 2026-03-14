@@ -19,16 +19,25 @@ class Stopwatch_tree {
     Starter(Stopwatch_tree&);
     Starter(const Starter&) = delete;
     Starter(Starter&&) = default;
-    inline ~Starter() {_tree.stopwatch.pause();}
+    inline ~Starter() {_tree.pause();}
     private:
     Stopwatch_tree& _tree;
     std::unique_ptr<Starter> _parent;
   };
 
-  Stopwatch stopwatch;
   int work_units_completed = 0;
   std::string work_unit_name;
-  Stopwatch_tree(std::string work_unit_name_arg, std::map<std::string, Stopwatch_tree> init_children = {});
+  Stopwatch_tree(std::string work_unit_name_arg, std::map<std::string, Stopwatch_tree> init_children = {},
+                 bool include_wall_time = true);
+  //! \brief Total number of work units completed on all ranks.
+  //! \details Includes MPI collectives, so it must be called on all ranks or the process will hang.
+  int total_work_units() const;
+  //! \brief Wall clock time on this rank.
+  //! \details Does not include MPI collectives, so it can be called on any rank at any time.
+  double wall_time() const;
+  //! \brief Total number of CPU ticks on all ranks.
+  //! \details Includes MPI collectives, so it must be called on all ranks or the process will hang.
+  double total_cpu_time() const;
   //! \brief returns a string with a human-readable summary of the timing data
   std::string report() const;
   //! \brief shortcut to access the child named `name`
@@ -37,9 +46,15 @@ class Stopwatch_tree {
    * \details Child must not already exist.
    * Returns a reference to the constructed child.
    */
-  Stopwatch_tree& emplace(std::string name, std::string work_unit);
+  Stopwatch_tree& emplace(std::string name, std::string work_unit, bool include_wall_time = true);
+  void start(); //!< \brief Starts the `Stopwatch`.
+  void pause(); //!< \brief Pauses the `Stopwatch`.
+  Stopwatch::Operator oper(); //!< \brief Returns a `Stopwatch::Operator` for the underlying `Stopwatch`.
 
   private:
+  std::string _path();
+  std::string _time_string(int denom) const;
+  Stopwatch _stopwatch;
   std::map<std::string, Stopwatch_tree> _children;
   Stopwatch_tree* _parent;
   std::string _indented_report(std::string indent) const;

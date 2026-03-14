@@ -1,6 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
+from matplotlib.patches import Rectangle
 from scipy.optimize import fsolve
 import os
 import time
@@ -146,15 +147,18 @@ def read_history(output_directory):
         col_data.append(row)
     return pd.DataFrame(data = col_data, columns = col_names)
 
-def plot_history():
-    r"""! \brief Creates a `History_plot` from the directory specified by `sys.argv[1]`.
-    \details If no arguments are specified, defaults to `hexed_out`.
-    """
+def get_working_dir():
+    r"! \brief Fetches a value of \ref working_dir passed to `sys.argv` (defaulting to `hexed_out`)."
     if (len(sys.argv) > 1):
-        wd = sys.argv[1]
+        return sys.argv[1]
     else:
-        wd = "hexed_out"
-    History_plot(wd)
+        return "hexed_out"
+
+def plot_history():
+    r"""! \brief Creates a `History_plot` from `get_working_dir()`.
+    \details Mostly used as an entry point for `hexed_plot_history`.
+    """
+    History_plot(get_working_dir())
 
 class History_plot:
     r"""! \brief creates a real-time, interactive plot of the convergence history
@@ -343,3 +347,67 @@ class History_plot:
                 mask = []
             self._iter_scatter.set_data(self._data["total_iteration"][mask], self._data["unsteady_residual"][mask])
         return self._curves
+
+class Performance_tree:
+    def __init__(self, lines=None, indent="", name=None, output_file=None, cpu_time=True):
+        self._cpu_time = cpu_time
+        if output_file:
+            with open(output_file) as report_file:
+                text = report_file.read()
+            lines = text.split("\n")
+            self.name = "simulation"
+            self.time = self._get_time(lines[0])
+            lines = lines[5:]
+            self.children = [Performance_tree(lines=lines, cpu_time=cpu_time),
+                             Performance_tree(lines=lines, cpu_time=cpu_time)]
+        else:
+            line = lines.pop(0)
+            if name is None:
+                self.name = line.strip().split(":")[0]
+            else:
+                self.name = name
+            try:
+                self.time = self._get_time(line)
+            except ValueError:
+                self.time = None
+            indent += "    "
+            self.children = []
+            while len(lines) and lines[0].startswith(indent):
+                self.children.append(Performance_tree(lines=lines, indent=indent, cpu_time=cpu_time))
+    def _get_time(self, line):
+        if self._cpu_time:
+            return float(line.split("|")[1].split("]")[0])
+        else:
+            return float(line.split("[")[1].split("|")[0])
+    def _visualize(self, depth, offset, i_color):
+        if self.time is None:
+            return depth - 1
+        colors = ["blue", "orange", "green", "red", "purple", "brown", "pink", "gray", "olive", "cyan"]
+        plt.gca().add_patch(Rectangle((offset, depth), self.time, 1., color="tab:"+colors[i_color%len(colors)]))
+        ann = f"{self.name}\n{self.time:.3e}"
+        plt.gca().annotate(ann, (offset + .5*self.time, depth), xytext=(-1., 1.), textcoords="offset fontsize", rotation=90)
+        max_depth = depth
+        for i_child in range(len(self.children)):
+            t = self.children[i_child].time
+            if t is not None and t > 1e-3*self.time:
+                max_depth = max(max_depth, self.children[i_child]._visualize(depth + 1, offset, i_child))
+                offset += t
+        return max_depth
+    def visualize(self):
+        max_depth = self._visualize(0, 0., 0)
+        plt.xlim(0., self.time)
+        plt.ylim(0., max_depth + 1)
+        if self._cpu_time:
+            plt.xlabel("CPU ticks")
+        else:
+            plt.xlabel("Wall clock time, s")
+
+def visualize_performance():
+    r"""! \brief Creates a visualization of the from `get_working_dir()/performance_report.txt`.
+    \details Mostly used as an entry point for `hexed_visualize_performance`.
+    """
+    output = f"{get_working_dir()}/performance_report.txt"
+    Performance_tree(output_file=output, cpu_time=True).visualize()
+    plt.figure()
+    Performance_tree(output_file=output, cpu_time=False).visualize()
+    plt.show()

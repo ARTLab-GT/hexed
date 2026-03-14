@@ -55,6 +55,7 @@ void Input::create_solver() {
   else if (ts_str == "crank-nicolson") ts = crank_nicolson;
   else if (ts_str == "dirk2") ts = dirk2;
   else HEXED_THROW("`" + ts_str + "` is not a supported time integration scheme.", assert::User_error)
+  inter.variables->assign("n_time_stages", n_total_stage(ts));
   _solver = std::make_unique<Solver>(inter.variables->get<int>("n_dim"), inter.variables->get<int>("row_size"), ts,
                                      transport_models[0], transport_models[1], turb_model, inter.variables);
   _solver->set_fix_nonphysical(inter.variables->get<int>("fix_nonphysical"));
@@ -177,9 +178,10 @@ void Input::visualize(std::string suffix) {
   suffix += rank_str;
   for (std::string v : vis_objects) if (inter.variables->get<int>("vis_" + strip_trailing_digits(v))) {
     for (std::string format : {"xdmf", "tecplot", "csv"}) if (inter.variables->get<int>("vis_" + format)) {
-      std::string vis_expr = inter.variables->get<std::string>("vis_" + strip_trailing_digits(v)
-                                                               + "_vars");
       for (bool edges : {false, true}) {
+        std::string vis_expr;
+        if (!edges) vis_expr = inter.variables->get<std::string>("vis_" + strip_trailing_digits(v)
+                                                                 + "_vars");
         std::string name = v;
         if (edges) name = name + "_edges";
         if (!edges || (inter.variables->get<int>("vis_edges") && inter.variables->get<int>("n_dim")
@@ -292,10 +294,9 @@ void Input::update() {
   bool avc = inter.variables->get<double>("art_visc_constant") > 0;
   bool be = !inter.variables->get<int>("steady") && inter.variables->get<int>("implicit");
   int iter = inter.variables->get<int>(be ? "pseudotime_iteration" : "iteration");
-  int print_freq = inter.variables->get<int>("print_freq");
-  int n = iter ? print_freq - iter%print_freq : 1;
+  int flow_iters = inter.variables->get<int>("flow_iters");
+  int n = std::max(1, inter.variables->get<int>("print_freq")/flow_iters);
   for (int i = 0; i < n; ++i) {
-    ++iter;
     if (inter.variables->get<int>("elementwise_art_visc")) {
       HEXED_THROW("Elementwise artificial viscosity is no longer supported.", assert::Not_implemented_error)
     } else if (avw) {
@@ -321,15 +322,27 @@ void Input::update() {
     }
     _solver->update();
   }
-  inter.variables->assign(be ? "pseudotime_iteration" : "iteration", iter);
-  inter.variables->assign("total_iteration", inter.variables->get<int>("total_iteration") + n);
+  inter.variables->assign(be ? "pseudotime_iteration" : "iteration", iter + n*flow_iters);
+  inter.variables->assign("total_iteration", inter.variables->get<int>("total_iteration") + n*flow_iters);
 }
 
 void Input::write_performance() {
   if (_solver) {
-    std::string wd = inter.variables->get<std::string>("working_dir");
-    std::ofstream report_file(str_cat(wd, "/performance_report_rank", world_rank(), ".txt"));
-    report_file << _solver->stopwatch_tree().report() << _solver->mesh().stopwatch_tree().report();
+    double cpu_time = _solver->stopwatch_tree().total_cpu_time() + _solver->mesh().stopwatch_tree().total_cpu_time();
+    if (world_rank() == 0) {
+      std::string wd = inter.variables->get<std::string>("working_dir");
+      std::ofstream report_file(str_cat(wd, "/performance_report.txt"));
+      report_file << str_cat("Total time: [", inter.variables->get<double>("wall_time"), "|", cpu_time, "]\n");
+      report_file << "Times are reported as [w|c] where:\n";
+      report_file << "- w is the wall-clock time for thread 0 of process 0 in seconds.\n";
+      report_file << "  If w is omitted, this indicates that wall-clock time was not recorded for this routine.\n";
+      report_file << "- c is the total number of CPU ticks for all threads of all process.\n";
+      report_file << "Solver: " << _solver->stopwatch_tree().report();
+      report_file << "Mesh: " << _solver->mesh().stopwatch_tree().report();
+    } else {
+      _solver->stopwatch_tree().report();
+      _solver->mesh().stopwatch_tree().report();
+    }
   }
 }
 

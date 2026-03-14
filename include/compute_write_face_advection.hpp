@@ -5,7 +5,7 @@
 
 namespace hexed {
 
-void compute_write_face_advection(Kernel_mesh, int offset);
+void compute_write_face_advection(Kernel_mesh&, int offset);
 
 }
 #endif

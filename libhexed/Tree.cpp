@@ -76,7 +76,7 @@ Tree::Tree(std::string file_name)
       ref_dims[i_dim] = child_inds[math::stride(t.n_dim, 2, i_dim)] != child_inds[0];
     }
     if (std::any_of(ref_dims.begin(), ref_dims.end(), [](bool b){return b;})) {
-      t.refine(ref_dims);
+      t._refine(ref_dims);
       for (int i_child = 0; i_child < t._n_vert(); ++i_child) {
         t._children_storage[i_child]->_total_index = child_inds[i_child];
       }
@@ -126,7 +126,12 @@ int Tree::refinement_level() const {return _ref_level.extreme(0);}
 Array<int> Tree::desired_refinement_level() const {
   Array<int> rl = _ref_level.copy();
   if (elem) {
-    for (int i_dim = 0; i_dim < n_dim; ++i_dim) rl[i_dim] += elem->desired_refinement(i_dim);
+    for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+      int d;
+      #pragma omp atomic read
+      d = elem->desired_refinement(i_dim);
+      rl[i_dim] += d;
+    }
   }
   return rl;
 }
@@ -635,7 +640,7 @@ Array<int> Tree::needs_refine(std::function<bool(Tree*)> include) {
         Array<int> desired_rl_diff = result.trans.transform(n->desired_refinement_level()) - desired_refinement_level();
         Array<int> actual_rl_diff = result.trans.transform(n->_ref_level) - _ref_level;
         for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-          needs[i_dim] = needs[i_dim] || (desired_rl_diff[i_dim] > 1 + (i_dim == i_face/2));
+          needs[i_dim] = needs[i_dim] || (desired_rl_diff[i_dim] > 1);
           check_con_neighbors = check_con_neighbors && (i_dim == i_face/2 || std::abs(actual_rl_diff[i_dim]) < 2);
         }
       }
@@ -645,7 +650,6 @@ Array<int> Tree::needs_refine(std::function<bool(Tree*)> include) {
       auto con_neighbors = find_connection_neighbors(i_face);
       Array<int> old_needs = needs.copy();
       for (Tree* n : con_neighbors.trees[!i_side]) check_neighbor(n);
-      if (!old_needs.equal(needs)) printers::info("(modifying needs ref)", true);
     }
   }
   return needs;

@@ -47,16 +47,19 @@ class Convergence_monitor {
   //! \brief Forwards to `History_stats::curvature` for the noise `History_stats`
   inline double noise_curvature() const {return _noise.curvature();}
   /*! \brief Checks whether the variable has converged to within the specified tolerances.
-   * \details `trend_tol` applies to the variation of the curve fit over the last `iteration_fraction` iterations,
-   * where the absolute value of the linear and quadratic components are taken separately
-   * so that they can't cancel out.
-   * `trend_tol.rel` is relative to `smoothed() + noise()` so that it can still be applicable to quantities
-   * that converge to zero if they do so in an oscillatory manner.
-   * `noise_tol.rel` is relative to `smoothed()`,
-   * and `trend_tol` is used to assess whether the noise has stagnated,
-   * with `trend_tol.rel` being relative to `noise()` in this case.
+   * \details `trend_tol` applies to the `trend()*iteration_fraction()*last_iter()`.
+   * `curvature_trend_tol` applies to `.5*curvature()*math::pow(iteration_fraction()*last_iter(), 2)`.
+   * `noise_tol` applies to `noise()`.
+   * The `math::Tolerance::rel` component of each tolerance parameter is relative to `smoothed()`.
+   * Convergence will be declared if the `trend()` and `curvature()` have become sufficiently small
+   * __and one of the following is true:__
+   * - `noise()` has converged according to `noise_tol()`.
+   * - `abs(noise_trend())` has converged to tolerance `trend_tol.rel*noise()`
+   *   and `noise_curvature()` has converged to tolerance `curvature_tol.rel*noise()`
+   *   (adjusted for the iteration fraction as above),
+   *   indicating that the noise level has stagnated.
    */
-  bool converged(math::Tolerance trend_tol, math::Tolerance noise_tol) const;
+  bool converged(math::Tolerance trend_tol, math::Tolerance curvature_tol, math::Tolerance noise_tol) const;
   void reset(); //!< \brief Clears the sample history.
 
   private:

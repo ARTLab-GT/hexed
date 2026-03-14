@@ -4,7 +4,7 @@
 
 namespace hexed {
 
-void compute_gradient(Kernel_mesh mesh, Kernel_options opts, std::function<void()> state_bc,
+void compute_gradient(Kernel_mesh& mesh, Kernel_options opts, std::function<void()> state_bc,
                       std::function<void()> flux_bc, int read_offset, int write_offset) {
   const int nq = math::pow(mesh.row_size, mesh.n_dim);
   #if !HEXED_USE_MPI
@@ -20,7 +20,7 @@ void compute_gradient(Kernel_mesh mesh, Kernel_options opts, std::function<void(
     (mesh.face_refinements);
   (*kernel_factory<Spatial<Gradient,  true>::Prolong_refined>(mesh.n_dim, mesh.row_size,
                                                               mesh.basis, mesh.mask_level, mesh.n_var))
-                                                             (face_refs, opts.sw_pr);
+                                                             (face_refs STOPWATCH("prolong/restrict"));
   state_bc();
   opts.dt = 1.;
   COMPUTE_DIFFUSION(Gradient, read_offset, write_offset)
