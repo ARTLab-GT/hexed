@@ -985,9 +985,9 @@ void Accessible_mesh::_fit_surface() {
   }
   if (n_failed) {
     printers::warn.print(true, false, "  Warning: ");
-    printers::warn(to_string(n_failed) + " vertices could not be snapped to their target points.");
+    printers::warn(n_failed, " vertices could not be snapped to their target points.");
     if (n_total_failure) {
-      printers::warn("  " + to_string(n_total_failure) + " vertices could not be snapped to the surface at all.");
+      printers::warn("  ", n_total_failure, " vertices could not be snapped to the surface at all.");
     }
     printers::warn("\n");
   }

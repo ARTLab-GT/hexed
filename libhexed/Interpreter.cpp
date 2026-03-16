@@ -324,7 +324,7 @@ Interpreter::Interpreter(std::vector<std::string> preload)
         p = &printers::info;
         if (print_type != "info") {
           printers::warn.print(true, false, "Warning: ");
-          printers::warn(format_str(1000, "Invalid `print_type` `{%s}`. Defaulting to `{info}`\n", print_type.c_str()));
+          printers::warn("Invalid `print_type` `{", print_type, "}`. Defaulting to `{info}`\n");
         }
       }
       p->print(variables->get<int>("print_emph"), false, s.s.value());

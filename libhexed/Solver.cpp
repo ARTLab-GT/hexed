@@ -526,7 +526,7 @@ void Solver::update_wall_dist(Int n_iter) {
   int n_inner = _namespace->get<int>("n_wall_dist_inner_iters");
   double safety = _namespace->get<double>("wall_dist_max_safety");
   for (Int i_iter = 0; i_iter < n_iter; ++i_iter) {
-    printers::info(str_cat("    Iteration ", i_iter, "\n"));
+    printers::info("    Iteration ", i_iter, "\n");
     compute_gradient(_preti_masks[0]->kernel_mesh, opts, state_bc, flux_bc,
                      Storage_params::laplacian_av_offset(params.n_var),
                      Storage_params::residual_cache_offset(params.n_var, params.row_size) + 1);
@@ -1258,7 +1258,7 @@ Int Solver::_effective_preti_iters(int level) {
 
 void Solver::print_preti_iters() {
   if (!_namespace->get<int>("preti")) return;
-  printers::info("PRETI sub-iterations (" + to_string((Int)_preti_masks.size()) + " levels total):\n");
+  printers::info("PRETI sub-iterations (", (Int)_preti_masks.size(), " levels total):\n");
   std::string line0 = "repeat?:                   ";
   std::string line1 = "total effective iterations:";
   std::string line2 = "desired iterations:        ";
@@ -1487,7 +1487,7 @@ bool Solver::fix_nonphysical() {
   Stopwatch_tree::Starter starter(stopwatch["fix nonphysical"]);
   if (is_physical()) return false;
   printers::warn.print(true, false, "Warning: ");
-  printers::warn(str_cat("Nonphysical flow state detected. Attempting to fix...\n"));
+  printers::warn("Nonphysical flow state detected. Attempting to fix...\n");
   int total_iter = _namespace->get<int>("total_iteration");
   if (_namespace->get<int>("vis_field")) {
     std::string wd = _namespace->get<std::string>("working_dir");
@@ -1507,7 +1507,7 @@ bool Solver::fix_nonphysical() {
                  assert::Numerical_exception)
     if (iter && is_physical()) n_iters = std::min(n_iters, 2*iter);
     else n_iters = std::numeric_limits<int>::max(); // need this again in case the flow was physical before
-    printers::warn(format_str("    nonphysical iteration %i\n", iter));
+    printers::warn("    nonphysical iteration ", iter, "\n");
     for (int inner = 0; inner < 100; ++inner, ++iter) {
       Kernel_options opts {
         .stopwatch = stopwatch["fix nonphysical"],
