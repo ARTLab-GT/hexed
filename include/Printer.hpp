@@ -4,6 +4,7 @@
 #include <iostream>
 #include <vector>
 #include <memory>
+#include "utils.hpp"
 
 namespace hexed {
 
@@ -15,7 +16,10 @@ class Printer {
   //! \brief Prints the arguments consisely with no emphasis or replacement.
   //! \details Converts all the arguments to a string and concatenates them,
   //! and then prints the result with `print(false, false, ...)`.
-  void operator()(std::string message, bool emph = false, bool replace = false);
+  template <typename... Args>
+  void operator()(Args... args) {
+    print(false, false, str_cat(args...));
+  }
   /*! \brief Print a message with maximal control over the output.
    * \param message what you want to print
    * \param emphasize If `true`, some form of emphasis formatting will be used, if possible.

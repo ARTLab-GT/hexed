@@ -1,11 +1,6 @@
 #include <hexed/Printer.hpp>
-#include <hexed/utils.hpp>
 
 namespace hexed {
-
-void Printer::operator()(std::string message, bool emph, bool replace) {
-  print(emph, replace, message);
-}
 
 Compound_printer::Compound_printer(std::vector<std::shared_ptr<Printer>> p) : printers{p} {}
 
