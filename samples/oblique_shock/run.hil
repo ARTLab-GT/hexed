@@ -21,5 +21,6 @@ vis_freq = 1000
 done = {normalized_residual < 1e-4}
 contour0 = {mach - 1.7}
 contour1 = {pos0 + pos1 - 1.}
+amr = false
 
 $simulate

@@ -1392,7 +1392,7 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 
 Accessible_mesh::~Accessible_mesh() {
   #if HEXED_USE_MPI
-  if (_rank_starts.size() > 0) MPI_Win_free(&_remote_face_window);
+  if (is_distributed()) MPI_Win_free(&_remote_face_window);
   #endif
 }
 
@@ -1400,6 +1400,8 @@ double Accessible_mesh::root_size() const {
   HEXED_ASSERT(tree, "`add_tree` must be called before `root_size`.")
   return tree->nominal_size();
 }
+
+bool Accessible_mesh::is_distributed() const {return _rank_starts.size();}
 
 Element& Accessible_mesh::_add_element(Tree& t, bool is_deformed, int surface_face) {
   Storage_params p = is_deformed ? _def_params : params;
@@ -1902,7 +1904,7 @@ Element& Accessible_mesh::_find_element(Int index) {
 }
 
 int Accessible_mesh::_get_rank(Int index) {
-  if (!_rank_starts.size()) return 0;
+  if (!is_distributed()) return 0;
   return std::upper_bound(_rank_starts.begin(), _rank_starts.end(), index) - _rank_starts.begin() - 1;
 }
 
@@ -1917,7 +1919,7 @@ void Accessible_mesh::connect_new() {
   const int tag_n = 1;
   const int tag_face = 2;
   const int tag_boundary_connection = 4;
-  if (_rank_starts.size() > 0) {
+  if (is_distributed()) {
     MPI_Win_allocate(win_size*sizeof(double), sizeof(double), MPI_INFO_NULL, MPI_COMM_WORLD, &_remote_face_data,
                      &_remote_face_window);
     int* model;
@@ -2055,7 +2057,7 @@ void Accessible_mesh::connect_new() {
     };
     tree->traverse(task);
     #if HEXED_USE_MPI
-    if (_rank_starts.size()) {
+    if (is_distributed()) {
       for (int rank = 1; rank < world_size(); ++rank) {
         MPI_Send(&n_cons[rank], 1, mpi_Int, rank, tag_n, MPI_COMM_WORLD);
       }
@@ -3008,6 +3010,7 @@ Accessible_mesh::Masked_mesh::Masked_mesh(Accessible_mesh& mesh, const Basis& ba
     .def_elems = _masked_def_elems.slice,
     .elems = _masked_elems.slice,
     .window = mesh._remote_face_window,
+    .is_distributed = mesh.is_distributed(),
   }
 {
   #pragma omp parallel for
@@ -3087,7 +3090,7 @@ next::Sequence<Boundary_connection&> Accessible_mesh::boundary_connections() {
 
 void Accessible_mesh::transfer_face_data(bool direction, Int start, Int stop) {
   #if HEXED_USE_MPI
-  if (_rank_starts.size()) {
+  if (is_distributed()) {
     MPI_Win_fence(0, _remote_face_window);
     for (Remote_face& rf : _remote_faces) rf.transfer(direction, start, stop, _remote_face_window);
     MPI_Win_fence(0, _remote_face_window);

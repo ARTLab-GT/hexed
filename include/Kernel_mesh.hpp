@@ -26,6 +26,7 @@ struct Kernel_mesh {
   std::vector<std::vector<Kernel_face_refinement>> face_refinements;
   std::vector<Kernel_remote_face> remote_faces;
   Window_t window;
+  bool is_distributed;
 };
 
 }
