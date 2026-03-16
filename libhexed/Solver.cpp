@@ -854,65 +854,6 @@ int Solver::next_time_stage() {
   return stage;
 }
 
-void Solver::update_art_visc_elwise(double width, bool pde_based) {
-  use_art_visc = true;
-  Mass mass;
-  set_uncertainty(Normalized_nonsmooth(mass));
-  auto& elems = acc_mesh->elements();
-  double scale = width/(basis.row_size - 1)*(_namespace->get<double>("freestream_speed") + _namespace->get<double>("freestream_sound_speed"));
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for
-  #endif
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    double& u = elems[i_elem].uncertainty;
-    u = 2*std::log(u)/std::log(10);
-    double ramp_center = -4 - 4.25*std::log(basis.row_size - 1)/std::log(10);
-    double half_width = 0.5;
-    if (!(u > ramp_center - half_width)) u = 0;
-    else if (u >= ramp_center + half_width) u = 1;
-    else u = .5*(1 + std::sin(constants::pi*(u - ramp_center)/2/half_width));
-    u *= scale;
-  }
-  if (pde_based) {
-    #if !HEXED_USE_MPI
-    #pragma omp parallel for
-    #endif
-    for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-      double elem_av = elems[i_elem].uncertainty;
-      double* av = elems[i_elem].laplacian_av_coef();
-      double* forcing = elems[i_elem].art_visc_forcing();
-      for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) {
-        forcing[i_qpoint] = elem_av;
-        forcing[params.n_qpoint() + i_qpoint] = av[i_qpoint];
-      }
-    }
-    diffuse_art_visc(_namespace->get<double>("elementwise_art_visc_diff_ratio")*width*width);
-    #if !HEXED_USE_MPI
-    #pragma omp parallel for
-    #endif
-    for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-      double* av = elems[i_elem].laplacian_av_coef();
-      double* forcing = elems[i_elem].art_visc_forcing();
-      for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) av[i_qpoint] = forcing[params.n_qpoint() + i_qpoint];
-    }
-    compute_write_face(_kernel_mesh());
-    compute_prolong(_kernel_mesh());
-  } else {
-    share_vertex_data([](Element& elem, int){return elem.uncertainty;},
-                      [](Element& elem, int i_vert)->double&{return elem.vertex_elwise_av(i_vert);},
-                      true);
-    Mat<dyn, dyn> interp = Gauss_lobatto(2).interpolate(basis.nodes());
-    #if !HEXED_USE_MPI
-    #pragma omp parallel for
-    #endif
-    for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-      Eigen::Map<Mat<>> qpoint_av(elems[i_elem].laplacian_av_coef(), params.n_qpoint());
-      Eigen::Map<Mat<>> vert_av(&elems[i_elem].vertex_elwise_av(0), params.n_vertices());
-      qpoint_av = math::hypercube_matvec(interp, vert_av);
-    }
-  }
-}
-
 void Solver::set_art_visc_row_size(int row_size) {
   HEXED_ASSERT(row_size >= 2, "`row_size` must be >= 2");
   HEXED_ASSERT(row_size <= basis.row_size, "`row_size` must be <= discretization row size");
@@ -921,26 +862,6 @@ void Solver::set_art_visc_row_size(int row_size) {
 
 void Solver::set_fix_nonphysical(bool value) {
   fix_nonphys = value;
-}
-
-void Solver::set_uncertainty(const Element_func& func) {
-  auto& elems = acc_mesh->elements();
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for
-  #endif
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    elems[i_elem].uncertainty = func(elems[i_elem], basis, _namespace->get<double>("flow_time"))[0];
-  }
-}
-
-void Solver::set_uncertainty(double value) {
-  auto& elems = acc_mesh->elements();
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for
-  #endif
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    elems[i_elem].uncertainty = value;
-  }
 }
 
 void Solver::set_uncert_surface_rep(int bc_sn) {
@@ -1873,19 +1794,6 @@ void Solver::vis_lts_constraints(std::string format, std::string name, int n_sam
   std::string expr {"lts_convective = residual_density; lts_diffusive = residual_energy;"
                     "lts_ratio = lts_diffusive/lts_convective;"};
   visualize_field(format, name, expr, n_sample);
-}
-
-Array<double> Solver::skews() {
-  auto& elems = acc_mesh->elements();
-  Array<double> s({elems.size()});
-  Equiangle_skewness equi;
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for
-  #endif
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    s[i_elem] = equi(elems[i_elem], basis, _namespace->get<double>("flow_time"))[0];
-  }
-  return s;
 }
 
 }

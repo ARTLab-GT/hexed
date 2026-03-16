@@ -1,7 +1,6 @@
 #ifndef HEXED_BOUNDARY_CONDITION_HPP_
 #define HEXED_BOUNDARY_CONDITION_HPP_
 
-#include "Surface_func.hpp"
 #include "Surface_geom.hpp"
 #include "Boundary_connection.hpp"
 #include "Interpreter.hpp"

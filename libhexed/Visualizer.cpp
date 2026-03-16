@@ -41,12 +41,4 @@ std::unique_ptr<Visualizer> Visualizer::create(std::string format, int n_dim_geo
   return visualizer;
 }
 
-std::unique_ptr<Visualizer> Visualizer::create_legacy(std::string format, int n_dim_geom, int n_dim_topo,
-                                                      std::string file_name, const Output_data& dat, double time, elem_type elem_t) {
-  int n_var = dat.n_var(n_dim_geom);
-  std::vector<std::string> variable_names;
-  for (int i_var = 0; i_var < n_var; ++i_var) variable_names.push_back(dat.variable_name(n_dim_geom, i_var));
-  return create(format, n_dim_geom, n_dim_topo, file_name, variable_names, time, elem_t);
-}
-
 }

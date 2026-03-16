@@ -1,7 +1,5 @@
 #include <hexed/Simplex_geom.hpp>
-#include <hexed/Tecplot_file.hpp>
 #include <hexed/Xdmf_wrapper.hpp>
-#include <hexed/Spacetime_func.hpp>
 
 namespace hexed {
 

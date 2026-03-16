@@ -3,8 +3,6 @@
 
 #include "config.hpp"
 #include "Gauss_legendre.hpp"
-#include "Spacetime_func.hpp"
-#include "Element_func.hpp"
 #include "Iteration_status.hpp"
 #include "Stopwatch_tree.hpp"
 #include "Transport_model.hpp"
@@ -176,14 +174,6 @@ class Solver {
   //! \brief turns on/off the nonphysical-state-fixing scheme
   //! \details increases robustness at some computational overhead
   void set_fix_nonphysical(bool);
-  /*! \brief set `Element::uncertainty` for each element according to `func`.
-   * \details Uncertainty metric can be evaluated via `sample(ref_level, is_deformed, serial_n, Uncertainty())`.
-   * This function does some additional work to enforce some conditions on the uncertainty of neighboring elements.
-   * Thus, use this function rather than just `sample(ref_level, is_deformed, serial_n, func)` directly.
-   */
-  void set_uncertainty(const Element_func& func);
-  //! \brief set `Element::uncertainty` to a uniform constant
-  void set_uncertainty(double);
   /*! \brief Set uncertainty metric based on surface representation quality.
    * \details For all deformed elements contacting the boundary specified by `bc_sn`, computes the
    * unit surface normals at the faces and compares to neighboring elements.
@@ -222,14 +212,6 @@ class Solver {
   //! \brief updates the aritificial viscosity coefficient based on smoothness of the flow variables
   //! \returns `true` iff the computed artificial viscosity is finite everywhere.
   bool update_art_visc_smoothness();
-  /*! \brief (experimental) sets artificial viscosity based on elementwise smoothness
-   * \details Based on the work of Persson et al. on artificial viscosity with elementwise smoothness indicators.
-   * Implemented primarily for evaluating the difference
-   * between grid-independent artificial viscosity and conventional methods.
-   * \warning Not recommended for use in practice.
-   * Use `Solver::update_art_visc_smoothness`, which was developed to supplant this type of approach.
-   */
-  void update_art_visc_elwise(double width, bool pde_based = false);
   //!\}
 
   //! \name output
@@ -268,7 +250,6 @@ class Solver {
   //! \brief Writes flow state to file.
   //! \details `.state.h5` will be appended to `file_name`.
   void write_state(std::string file_name);
-  Array<double> skews(); //!< \brief get a list of the Equiangle_skewness for each element
   //!\}
 
   inline Transport_model viscosity_model() const {return visc;}

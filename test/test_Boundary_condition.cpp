@@ -1,7 +1,6 @@
 #include <catch2/catch_all.hpp>
 #include <hexed/config.hpp>
 #include <hexed/Boundary_condition.hpp>
-#include <hexed/Spacetime_func.hpp>
 #include <hexed/constants.hpp>
 #include <hexed/Gauss_legendre.hpp>
 #include <hexed/Simplex_geom.hpp>

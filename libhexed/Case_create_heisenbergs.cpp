@@ -531,14 +531,6 @@ void hexed::Case::_create_heisenbergs() {
     return "";
   });
 
-  _create_heisenberg<std::string>("write_skews", false, [this]() {
-    Csv csv(_vars("working_dir") + "skews", 1);
-    Array<double> skews(_solver().skews());
-    Array<double> reshaped({skews.size(), 1}, skews.data());
-    csv.write(reshaped);
-    return "";
-  });
-
   _create_heisenberg<std::string>("header", false, [this]() {
     std::string header = "";
     auto sub = _input.inter.make_sub();
