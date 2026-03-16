@@ -10,7 +10,7 @@ void Printer::operator()(std::string message, bool emph, bool replace) {
 Compound_printer::Compound_printer(std::vector<std::shared_ptr<Printer>> p) : printers{p} {}
 
 void Compound_printer::print(bool emph, bool replace, std::string message) {
-  for (auto& printer : printers) if (printer) (*printer)(message, emph, replace);
+  for (auto& printer : printers) if (printer) printer->print(emph, replace, message);
 }
 
 const Stream_printer::Format Stream_printer::default_format;

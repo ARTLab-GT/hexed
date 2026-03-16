@@ -302,7 +302,7 @@ void Input::update() {
     } else if (avw) {
       bool art_visc_ok = _solver->update_art_visc_smoothness();
       if (!art_visc_ok) {
-        printers::warn("Warning:", true);
+        printers::warn.print(true, false, "Warning:");
         printers::warn(" artificial viscosity equations exploded. Recomputing artificial viscisity...");
         _solver->init_art_visc();
         for (int i = 0; i < inter.variables->get<int>("fix_art_visc_iters"); ++i) {
@@ -310,14 +310,14 @@ void Input::update() {
         }
         printers::warn("done\n");
         if (!art_visc_ok) {
-          printers::warn("Warning: ", true);
+          printers::warn.print(true, false, "Warning: ");
           printers::warn(" artificial viscosity equations exploded again. Continuing the simulation anyway.\n");
         }
       }
     } else if (avc) {
       _solver->set_art_visc_constant(inter.variables->get<double>("art_visc_constant"));
     } else if (_solver->using_art_visc()) {
-      printers::info("Turning off artificial viscosity.\n", true);
+      printers::info.print(true, false, "Turning off artificial viscosity.\n");
       _solver->set_art_visc_off();
     }
     _solver->update();

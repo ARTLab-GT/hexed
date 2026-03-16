@@ -411,7 +411,7 @@ void Accessible_mesh::_fit_surface() {
         }
       };
       if (!_dijkstra(start_end, cost, snap)) {
-        printers::warn("  Warning: ", true);
+        printers::warn.print(true, false, "  Warning: ");
         printers::warn("Skipping an edge because Dijkstra's algorithm failed.\n");
       }
     }
@@ -444,7 +444,7 @@ void Accessible_mesh::_fit_surface() {
           if (!_dijkstra({v, end_vert}, cost, snap)) {
             v->snapped_edge = v->snapped_endpoint = snapped_edge->snapped_edge = -1;
             v = end_vert;
-            printers::warn("  Retreating from dead end vertex (diagnostic info for developers).\n", true);
+            printers::warn.print(true, false, "  Retreating from dead end vertex (diagnostic info for developers).\n");
           } else {
             break;
           }
@@ -984,7 +984,7 @@ void Accessible_mesh::_fit_surface() {
     n_total_failure += !vert.snap_to(_get_snapping_target(vert, vert.unwarped_point()));
   }
   if (n_failed) {
-    printers::warn("  Warning: ", true);
+    printers::warn.print(true, false, "  Warning: ");
     printers::warn(to_string(n_failed) + " vertices could not be snapped to their target points.");
     if (n_total_failure) {
       printers::warn("  " + to_string(n_total_failure) + " vertices could not be snapped to the surface at all.");
@@ -1338,10 +1338,10 @@ void Accessible_mesh::_optimize(int min_pow, int max_pow, bool check_snapping) {
     );
     if (watch.time() > last_time) {
       last_time += .1;
-      printers::info(message, false, true);
+      printers::info.print(false, true, message);
     }
   }
-  printers::info(message, false, true);
+  printers::info.print(false, true, message);
   printers::info("\n");
   ++_stopwatch["update"]["fit surface"]["optimization"].work_units_completed;
 }

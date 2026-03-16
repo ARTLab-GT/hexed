@@ -296,7 +296,8 @@ void hexed::Case::_create_heisenbergs() {
         if (!result.changed) break;
       }
       _input.inter.variables->assign("hexed_mesh_init", 1);
-      printers::info("Meshing complete with " + to_string(_solver().mesh().n_elements()) + " elements.\n", true);
+      printers::info.print(true, false,
+                           "Meshing complete with " + to_string(_solver().mesh().n_elements()) + " elements.\n");
       _solver().update_preti_iters();
       _solver().print_preti_iters();
     }
@@ -310,7 +311,7 @@ void hexed::Case::_create_heisenbergs() {
     bool allow_ref = _vari("allow_refinement");
     printers::info("Performing uncertainty-based mesh adaptation (");
     if (allow_ref) {
-      printers::info("refinement allowed", true);
+      printers::info.print(true, false, "refinement allowed");
       _input.inter.variables->assign("next_refine_residual", _vard("normalized_residual")*_vard("adapt_residual_factor"));
       _input.inter.variables->assign("last_refine_iter", iter);
     } else {
@@ -325,8 +326,9 @@ void hexed::Case::_create_heisenbergs() {
         _input.inter.variables->assign("hexed_tol_factor", tol_factor);
         result = _solver().mesh().plan_adaptation(_ref_crit("adapt_refine_if"), _ref_crit("adapt_unrefine_if"), true);
         if (tol_factor*_vard("general_tolerance")*std::min(_vard("spectral_tol"), _vard("flux_tol")) > 1e3) {
-          printers::warn("\n  Only coarsening because excessive refinement could not be avoided "
-                         "without excessive tolerance.", true);
+          printers::warn.print(true, false,
+                               "\n  Only coarsening because excessive refinement could not be avoided "
+                               "without excessive tolerance.");
           result = _solver().mesh().plan_adaptation([](Element&, int){return false;},
                                                     _ref_crit("adapt_unrefine_if"), true);
           break;
@@ -335,9 +337,10 @@ void hexed::Case::_create_heisenbergs() {
           break;
         } else {
           tol_factor *= 1.2;
-          printers::warn("\n  Temporarily increasing refinement tolerance to "
-                         + to_string(tol_factor*_vard("general_tolerance"))
-                         + " to satisfy refinement constraints.", true);
+          printers::warn.print(true, false,
+                               "\n  Temporarily increasing refinement tolerance to "
+                               + to_string(tol_factor*_vard("general_tolerance"))
+                               + " to satisfy refinement constraints.");
         }
       }
     } else {
@@ -374,7 +377,7 @@ void hexed::Case::_create_heisenbergs() {
       auto result = _solver().mesh().plan_adaptation(_ref_crit("shock_refine_if"),
                                                      [](Element&, int){return false;}, false);
       if (result.n_elements > _vard("max_n_elements")) {
-        printers::error(" aborting refinement to avoid exceeding maximum number of elements!", true);
+        printers::error.print(true, false, " aborting refinement to avoid exceeding maximum number of elements!");
         break;
       }
       if (result.changed) _solver().mesh().execute_adaptation();

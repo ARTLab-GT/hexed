@@ -323,11 +323,11 @@ Interpreter::Interpreter(std::vector<std::string> preload)
       else {
         p = &printers::info;
         if (print_type != "info") {
-          printers::warn("Warning: ", true);
+          printers::warn.print(true, false, "Warning: ");
           printers::warn(format_str(1000, "Invalid `print_type` `{%s}`. Defaulting to `{info}`\n", print_type.c_str()));
         }
       }
-      (*p)(s.s.value(), variables->get<int>("print_emph"));
+      p->print(variables->get<int>("print_emph"), false, s.s.value());
       variables->assign("print_type", std::string("info"));
       variables->assign("print_emph", 0);
       return _Dynamic_value("");

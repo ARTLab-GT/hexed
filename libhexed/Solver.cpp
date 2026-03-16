@@ -1486,7 +1486,7 @@ bool Solver::fix_nonphysical() {
   if (!fix_nonphys) return false;
   Stopwatch_tree::Starter starter(stopwatch["fix nonphysical"]);
   if (is_physical()) return false;
-  printers::warn("Warning: ", true);
+  printers::warn.print(true, false, "Warning: ");
   printers::warn(str_cat("Nonphysical flow state detected. Attempting to fix...\n"));
   int total_iter = _namespace->get<int>("total_iteration");
   if (_namespace->get<int>("vis_field")) {
@@ -1845,7 +1845,7 @@ void Solver::visualize_contour(std::string format, std::string name, std::string
     }
   }
   if (!n_write) {
-    printers::warn("Warning: ", true);
+    printers::warn.print(true, false, "Warning: ");
     printers::warn("Contour is empty. You won't be able to open it in Paraview. ");
   }
   ++stopwatch["visualization"].work_units_completed;
