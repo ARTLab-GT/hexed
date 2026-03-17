@@ -19,23 +19,5 @@ shock_width_growth = 0.
 done = {normalized_residual < 1e-4}
 contour0 = {mach - 1.7}
 contour1 = {pos0 + pos1 - 1.}
-amr = false
-wall_dist_iters_initial = 1
-wall_dist_iters_update = 1
-vis_field_vars = vis_field_vars + {
-    advection0A = av_advection0
-    advection0B = av_advection1
-    advection0C = av_advection2
-    advection0D = av_advection3
-    advection0E = av_advection4
-    advection0G = av_advection5
-    advection1A = av_advection6
-    advection1B = av_advection7
-    advection1C = av_advection8
-    advection1D = av_advection9
-    advection1E = av_advection10
-    advection1G = av_advection11
-    forcing = av_forcing0
-}
 
 $simulate
