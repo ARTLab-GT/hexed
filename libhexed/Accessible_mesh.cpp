@@ -2460,7 +2460,9 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
   ++_stopwatch["adapt"].work_units_completed;
   ++_stopwatch["adapt"]["plan"].work_units_completed;
   // decide which elements to (un)refine
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
     elem.record = 0;
@@ -2470,16 +2472,18 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
       unref = unref && (set_floor || elem.tree->anisotropic_refinement_level()[i_dim]
                                      > elem.refinement_floor()[i_dim]);
       if (ref && !unref) {
-        elem.desired_refinement(i_dim) = 1;
+        elem.tree->set_desired_refinement(i_dim, 1);
       } else if (unref && !ref) {
-        elem.desired_refinement(i_dim) = -1;
+        elem.tree->set_desired_refinement(i_dim, -1);
       } else {
-        elem.desired_refinement(i_dim) = 0;
+        elem.tree->set_desired_refinement(i_dim, 0);
       }
     }
   }
   // set the desired refinement level of elements on extremal boundaries to match their inside neighbors
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
     Array<int> direction({params.n_dim});
@@ -2503,39 +2507,26 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
       Tree* n = elem.tree->find_neighbor(direction);
       if (!n) continue;
       if (!n->elem) continue;
+      Array<int> des_ref = n->elem->tree->desired_refinement_level() - elem.tree->anisotropic_refinement_level();
       for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
         if (direction[i_dim] != 0) {
-          int des_ref = n->elem->tree->anisotropic_refinement_level()[i_dim] + n->elem->desired_refinement(i_dim)
-                        - elem.tree->anisotropic_refinement_level()[i_dim];
-          elem.desired_refinement(i_dim) = std::max(-1, std::min(1, des_ref));
+          elem.tree->set_desired_refinement(i_dim, std::max(-1, std::min(1, des_ref[i_dim])));
         }
       }
     }
   }
-  double n_refine_orig = 0;
-  double n_coarsen_orig = 0;
-  #pragma omp parallel for reduction(+:n_refine_orig, n_coarsen_orig)
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    // note that no element is allowed to be refined along some dimensions and unrefined along others
-    // in the same sweep
-    int p = 0;
-    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) p += elems[i_elem].desired_refinement(i_dim);
-    if (p < 0) n_coarsen_orig -= p;
-    if (p > 0) n_refine_orig += p;
-  }
   for (bool changed = true; changed;) {
     changed = false;
-    #pragma omp parallel for
     for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
       Array<int> need_ref = elem.tree->needs_refine([](Tree* t){return t->elem.get();});
       for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+        int des_ref = elem.tree->get_desired_refinement(i_dim);
         if (need_ref[i_dim] > 0) {
-          #pragma omp atomic update
-          ++elem.desired_refinement(i_dim);
+          HEXED_ASSERT(des_ref < 1, "Element requires refinement by more than 1 level")
+          elem.tree->set_desired_refinement(i_dim, des_ref + 1);
           changed = true;
-        }
-        if (elem.desired_refinement(i_dim) < 0) {
+        } else if (des_ref < 0) {
           Tree* parent = elem.tree->parent();
           bool can_unref = parent;
           if (parent) {
@@ -2548,15 +2539,15 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
                                       && !child->has_graft_connection()
                                       // make sure we don't coarsen an element with independent vertex locations
                                       && (child->get_status() == Tree::unprocessed || !child->elem->deformed())
-                                      && child->elem->desired_refinement(i_dim) < 0;
+                                      && child->get_desired_refinement(i_dim) < 0;
                 for (int j_dim = 0; j_dim < params.n_dim; ++j_dim) {
-                  can_unref = can_unref && child->elem->desired_refinement(j_dim) <= 0;
+                  can_unref = can_unref && child->get_desired_refinement(j_dim) <= 0;
                 }
               }
             }
           }
           if (!can_unref) {
-            elem.desired_refinement(i_dim) = 0;
+            elem.tree->set_desired_refinement(i_dim, 0);
             changed = true;
           }
         }
@@ -2567,14 +2558,16 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
   double n_coarsen = 0;
   bool changed = false;
   double tot_inv_sz = 0;
+  #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(+:n_refine, n_coarsen, tot_inv_sz) reduction(||:changed)
+  #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     // note that no element is allowed to be refined along some dimensions and unrefined along others
     // in the same sweep
     int p = 0;
     double new_inv_sz = 0;
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-      int des_ref = elems[i_elem].desired_refinement(i_dim);
+      int des_ref = elems[i_elem].tree->get_desired_refinement(i_dim);
       p += des_ref;
       int arl = elems[i_elem].tree->anisotropic_refinement_level()[i_dim];
       new_inv_sz += std::pow(2., arl + des_ref);
@@ -2684,7 +2677,7 @@ void Accessible_mesh::execute_adaptation() {
         if (elem.tree && elem.record == 0) {
           std::vector<bool> coarsen_dims(params.n_dim);
           for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-            coarsen_dims[i_dim] = elem.desired_refinement(i_dim) < 0;
+            coarsen_dims[i_dim] = elem.tree->get_desired_refinement(i_dim) < 0;
           }
           if (std::any_of(coarsen_dims.begin(), coarsen_dims.end(), [](bool b){return b;})) {
             Tree* parent = elem.tree->parent();
@@ -2711,7 +2704,7 @@ void Accessible_mesh::execute_adaptation() {
         if (elem.tree && elem.record == 0) {
           std::vector<bool> ref_dims(params.n_dim);
           for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-            ref_dims[i_dim] = elem.desired_refinement(i_dim) > 0;
+            ref_dims[i_dim] = elem.tree->get_desired_refinement(i_dim) > 0;
           }
           if (std::any_of(ref_dims.begin(), ref_dims.end(), [](bool b){return b;})) {
             auto new_leaves = elem.tree->refine(ref_dims);

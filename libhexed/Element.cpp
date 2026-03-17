@@ -17,7 +17,7 @@ Element::Element(Storage_params params_arg, Tree& t, bool is_def)
 , _vertex_data({3, params.n_vertices()})
 , _mask{0}
 , _is_def{is_def}
-, _refinement_data{Array<int>::make_uniform({2, params.n_dim}, 0)}
+, _refinement_data{Array<int>::make_uniform({params.n_dim}, 0)}
 , tree(this)
 , residual{0.}
 , flux_uncert{0.}
@@ -191,9 +191,7 @@ double Element::nominal_size() const {return tree.value().nominal_size();}
 double Element::nominal_shape(int i_dim) const {return tree.value().nominal_shape()[i_dim];}
 double Element::nominal_volume() const {return tree.value().nominal_shape().prod();}
 int Element::refinement_level() {return tree.value().refinement_level();}
-int& Element::desired_refinement(int i_dim) {return _refinement_data(0)[i_dim];}
-const int& Element::desired_refinement(int i_dim) const {return _refinement_data(0)[i_dim];}
-Array<int> Element::refinement_floor() {return _refinement_data(1);}
+Array<int> Element::refinement_floor() {return _refinement_data();}
 Array<Int> Element::nominal_position() {return tree.value().coordinates();}
 
 double Element::wall_distance() const {
