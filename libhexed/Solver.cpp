@@ -1355,65 +1355,66 @@ void Solver::compute_lts_constraints() {
   _namespace->assign("min_lts_dc_ratio", min_ratio);
 }
 
-Is_physical_result Solver::is_physical() {
+bool Solver::is_physical() {
   Stopwatch_tree::Starter starter(stopwatch["fix nonphysical"]["check"]);
   auto& km = _preti_masks[_preti_level]->kernel_mesh;
   auto& elems = km.elems;
   const int nd = params.n_dim;
   const int nq = params.n_qpoint();
   const int nfq = params.n_face_qpoint();
-  Is_physical_result result;
-  double& min_density = result.min_density;
-  double& min_energy = result.min_energy;
+  int is_phys = true;
   #if !HEXED_USE_MPI
-  #pragma omp parallel for reduction(min:min_density,min_energy)
+  #pragma omp parallel for reduction(&&:is_phys)
   #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
     double* data = elem.state();
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
-      min_density = std::min(min_density, data[nd*nq + i_qpoint]);
-      min_energy = std::min(min_energy, data[(nd + 1)*nq + i_qpoint]);
+      is_phys = is_phys && data[nd*nq + i_qpoint] > 0. && data[(nd + 1)*nq + i_qpoint] > 0.;
     }
     for (int i_face = 0; i_face < 2*nd; ++i_face) {
       double* data = elem.face(i_face, false);
       for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
-        min_density = std::min(min_density, data[nd*nfq + i_qpoint]);
-        min_energy = std::min(min_energy, data[(nd + 1)*nfq + i_qpoint]);
+        is_phys = is_phys && data[nd*nfq + i_qpoint] > 0. && data[(nd + 1)*nfq + i_qpoint] > 0.;
       }
     }
   }
   #if !HEXED_USE_MPI
-  #pragma omp parallel for reduction(min:min_density,min_energy)
+  #pragma omp parallel for reduction(&&:is_phys)
   #endif
   for (auto& vec : km.face_refinements) {
     for (Kernel_face_refinement ref : vec) {
       for (int i_fine : {0, 1}) {
         double* data = ref.fine[i_fine][0];
         for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
-          min_density = std::min(min_density, data[nd*nfq + i_qpoint]);
-          min_energy = std::min(min_energy, data[(nd + 1)*nfq + i_qpoint]);
+          is_phys = is_phys && data[nd*nfq + i_qpoint] > 0. && data[(nd + 1)*nfq + i_qpoint] > 0.;
         }
       }
     }
   }
+  #if HEXED_USE_MPI
+  int send_buf = is_phys;
+  MPI_Allreduce(&send_buf, &is_phys, 1, MPI_INT, MPI_LAND, MPI_COMM_WORLD);
+  #endif
   stopwatch["fix nonphysical"]["check"].work_units_completed += elems.size();
-  return result;
+  return is_phys;
 }
 
 bool Solver::fix_nonphysical() {
   if (!fix_nonphys) return false;
   Stopwatch_tree::Starter starter(stopwatch["fix nonphysical"]);
   if (is_physical()) return false;
-  printers::warn.print(true, false, "Warning: ");
-  printers::warn("Nonphysical flow state detected. Attempting to fix...\n");
+  if (world_rank() == 0) {
+    printers::warn.print(true, false, "Warning: ");
+    printers::warn("Nonphysical flow state detected. Attempting to fix...\n");
+  }
   int total_iter = _namespace->get<int>("total_iteration");
   if (_namespace->get<int>("vis_field")) {
     std::string wd = _namespace->get<std::string>("working_dir");
     std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
-    visualize_field("default", wd + "nonphysical", vis_expr);
+    visualize_field("default", str_cat(wd, "nonphysical_rank", world_rank()), vis_expr);
     if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
-      visualize_field("default", str_cat(wd, "nonphysical_iter", total_iter), vis_expr);
+      visualize_field("default", str_cat(wd, "nonphysical_iter", total_iter, "_rank", world_rank()), vis_expr);
       _last_fix_vis_iter = total_iter;
     }
   }
@@ -1424,7 +1425,7 @@ bool Solver::fix_nonphysical() {
                  assert::Numerical_exception)
     if (iter && is_physical()) n_iters = std::min(n_iters, 2*iter);
     else n_iters = std::numeric_limits<int>::max(); // need this again in case the flow was physical before
-    printers::warn("    nonphysical iteration ", iter, "\n");
+    if (world_rank() == 0) printers::warn("    nonphysical iteration ", iter, "\n");
     for (int inner = 0; inner < 100; ++inner, ++iter) {
       Kernel_options opts {
         .stopwatch = stopwatch["fix nonphysical"],
@@ -1451,7 +1452,7 @@ bool Solver::fix_nonphysical() {
       stopwatch["fix nonphysical"].work_units_completed += acc_mesh->elements().size();
     }
   }
-  printers::warn("done\n");
+  if (world_rank() == 0) printers::warn("done\n");
   return true;
 }
 
