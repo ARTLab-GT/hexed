@@ -289,31 +289,9 @@ void Accessible_mesh::_fit_surface() {
   }
   _offset_vertices(.01, false);
   {
-    auto faces = _blocks.faces_3d();
-    #pragma omp parallel for
-    for (auto& f : faces) {
-      for (int i_edge = 0; i_edge < 4; ++i_edge) f.edge(i_edge).reset();
-    }
-    auto blocks = _blocks.boundary_sides();
-    #pragma omp parallel for
-    for (auto& b : blocks) b.reset();
-    visualize("default", "mesh_diagnostic2", 0.);
-  }
-  {
     printers::info("    Pre-edge-matching mesh optimization...\n");
     _optimize(1, 10, true);
     printers::info("    done\n");
-  }
-  {
-    auto faces = _blocks.faces_3d();
-    #pragma omp parallel for
-    for (auto& f : faces) {
-      for (int i_edge = 0; i_edge < 4; ++i_edge) f.edge(i_edge).reset();
-    }
-    auto blocks = _blocks.boundary_sides();
-    #pragma omp parallel for
-    for (auto& b : blocks) b.reset();
-    next::Block::visualize("default", "surf_pre_edge_match", _blocks.faces_3d().cast<const next::Block&>(), 0.);
   }
   #pragma omp parallel for
   for (auto& vert : all_verts) {
@@ -954,7 +932,6 @@ void Accessible_mesh::_fit_surface() {
     auto blocks = _blocks.boundary_sides();
     #pragma omp parallel for
     for (auto& b : blocks) b.reset();
-    visualize("default", "mesh_diagnostic", 0.);
   }
   {
     printers::info("    Post-edge-matching mesh optimization...\n");
@@ -1151,7 +1128,6 @@ void Accessible_mesh::_fit_surface() {
     }
   }
   _update_indices();
-  visualize("default", "fit_complete", 0.);
 }
 
 void Accessible_mesh::_optimize(int min_pow, int max_pow, bool check_snapping) {
