@@ -282,11 +282,15 @@ vis_iter = {
 
 adapt_iter = {
     case0 = {}
-    case1 = {adapt}
-    $$({case} + (amr & ($adapt_if)))
-    case0 = {}
-    case1 = {adapt_shock}
-    $$({case} + (capture_shocks & iteration > print_freq & iteration%shock_adapt_freq < print_freq))
+    case1 = {
+        case0 = {}
+        case1 = {adapt}
+        $$({case} + ($adapt_if))
+        case0 = {}
+        case1 = {adapt_shock}
+        $$({case} + (capture_shocks & iteration > print_freq & iteration%shock_adapt_freq < print_freq))
+    }
+    $$({case} + !!amr)
 }
 
 setup_io = {

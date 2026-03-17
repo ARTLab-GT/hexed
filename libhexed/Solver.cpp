@@ -228,8 +228,6 @@ double Solver::max_dt(double msc, double msd, double stke_amb, double std_amb, S
 
 void Solver::_init_face_state() {
   compute_write_face(_kernel_mesh());
-  acc_mesh->transfer_face_data(0, 0, end);
-  compute_prolong(_kernel_mesh());
   auto bc_cons {acc_mesh->boundary_connections()};
   #if !HEXED_USE_MPI
   #pragma omp parallel for
@@ -643,7 +641,6 @@ void Solver::diffuse_art_visc(double diff_time) {
   max_dt_smooth_av(_kernel_mesh(), opts, 1., diff_safety, true);
   // initialize residual to zero (will compute RMS over all real time steps)
   compute_write_face_smooth_av(_kernel_mesh());
-  compute_prolong(_kernel_mesh());
   // perform pseudotime iteration
   for (int i_iter = 0; i_iter < _namespace->get<int>("av_diff_iters"); ++i_iter) {
     HEXED_ASSERT(_preti_masks.size(), "meshing mask list is empty");
@@ -686,7 +683,6 @@ bool Solver::update_art_visc_smoothness() {
   auto& sw_adv = stopwatch["artificial viscosity equations"]["advection"];
   sw_adv.start();
   compute_write_face(_kernel_mesh());
-  compute_prolong(_kernel_mesh());
   double adv_safety = _namespace->get<double>("av_advect_max_safety");
   Kernel_options opts {
     .stopwatch = stopwatch["artificial viscosity equations"]["advection"],
@@ -701,12 +697,11 @@ bool Solver::update_art_visc_smoothness() {
   double shock_width_growth = _namespace->get<double>("shock_width_growth");
   max_dt_advection(_kernel_mesh(), opts, adv_safety, 1., true);
   for (int i_offset : {0, 1}) {
-    compute_write_face_advection(_kernel_mesh(), i_offset);
-    compute_prolong_advection(_kernel_mesh());
+    HEXED_ASSERT(_preti_masks.size(), "meshing mask list is empty");
+    Kernel_mesh& km = _kernel_mesh();
+    compute_write_face_advection(km, i_offset);
     // perform pseudotime iteration
     for (int iter = 0; iter < _namespace->get<int>("av_advect_iters"); ++iter) {
-      HEXED_ASSERT(_preti_masks.size(), "meshing mask list is empty");
-      Kernel_mesh& km = _kernel_mesh();
       // evaluate advection operator
       for (int i = 0; i < 2; ++i) {
         #if HEXED_OBSESSIVE_TIMING
@@ -778,7 +773,7 @@ bool Solver::update_art_visc_smoothness() {
   double resid = 0;
   Mat<> qpoint_weights = math::pow_outer(basis.node_weights(), nd);
   double thresh = _namespace->get<double>("shock_refinement_threshold");
-  bool is_ok = true;
+  int is_ok = true;
   #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(+:resid) reduction(&:is_ok)
   #endif
@@ -810,7 +805,10 @@ bool Solver::update_art_visc_smoothness() {
   _namespace->assign("art_visc_residual", std::sqrt(resid));
   // update the face state
   compute_write_face(_kernel_mesh());
-  compute_prolong(_kernel_mesh());
+  #if HEXED_USE_MPI
+  int send_buf = is_ok;
+  MPI_Allreduce(&send_buf, &is_ok, 1, MPI_INT, MPI_LAND, MPI_COMM_WORLD);
+  #endif
   return is_ok;
 }
 
@@ -1420,8 +1418,6 @@ bool Solver::fix_nonphysical() {
     }
   }
   compute_write_face(_kernel_mesh());
-  acc_mesh->transfer_face_data(0, 0, params.n_var);
-  compute_prolong(_kernel_mesh());
   double max_safety = _namespace->get<double>("fix_nonphysical_max_safety");
   for (Int iter = 0, n_iters = std::numeric_limits<Int>::max(); iter < n_iters;) {
     HEXED_ASSERT(iter < 100'000, format_str("failed to fix nonphysical state in %i iterations", iter),
@@ -1764,10 +1760,6 @@ void Solver::visualize_contour(std::string format, std::string name, std::string
       #pragma omp critical
       visualizer->write_unstruct(contour.elem_vert_inds, values(0, params.n_dim), values(params.n_dim, end));
     }
-  }
-  if (!n_write) {
-    printers::warn.print(true, false, "Warning: ");
-    printers::warn("Contour is empty. You won't be able to open it in Paraview. ");
   }
   ++stopwatch["visualization"].work_units_completed;
   stopwatch["visualization"]["contour"].work_units_completed += n_write;
