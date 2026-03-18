@@ -29,6 +29,26 @@ TEST_CASE("Tree") {
                                                                  hexed::math::Approx_equal()));
   }
 
+  SECTION("desired refinement level") {
+    REQUIRE(tree3.get_desired_refinement(0) == 0);
+    REQUIRE(tree3.get_desired_refinement(1) == 0);
+    REQUIRE(tree3.get_desired_refinement(2) == 0);
+    tree3.set_desired_refinement(0, -1);
+    tree3.set_desired_refinement(1,  1);
+    tree3.set_desired_refinement(2,  1);
+    REQUIRE(tree3.get_desired_refinement(0) == -1);
+    REQUIRE(tree3.get_desired_refinement(1) ==  1);
+    REQUIRE(tree3.get_desired_refinement(2) ==  1);
+    tree3.set_desired_refinement(1, -1);
+    REQUIRE(tree3.get_desired_refinement(0) == -1);
+    REQUIRE(tree3.get_desired_refinement(1) == -1);
+    REQUIRE(tree3.get_desired_refinement(2) ==  1);
+    tree3.set_desired_refinement(1, 0);
+    REQUIRE(tree3.get_desired_refinement(0) == -1);
+    REQUIRE(tree3.get_desired_refinement(1) ==  0);
+    REQUIRE(tree3.get_desired_refinement(2) ==  1);
+  }
+
   // (un)refinement
   REQUIRE(tree2.parent() == nullptr);
   REQUIRE(tree2.children().empty());

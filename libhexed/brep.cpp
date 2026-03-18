@@ -1215,7 +1215,7 @@ Geom_2d::Geom_2d(std::string file_name, Int n_div) {
     }
   }
   if (_curves.empty()) {
-    printers::warn("Warning: ", true);
+    printers::warn.print(true, false, "Warning: ");
     printers::warn("File `" + file_name + "` contains no usable geometric entities. ");
   }
 }
@@ -1309,7 +1309,7 @@ Geom_3d::Geom_3d(std::string file_name, Int n_div_min, Int n_div_max, double coi
     }
   }
   if (_surfaces.empty()) {
-    printers::warn("Warning: ", true);
+    printers::warn.print(true, false, "Warning: ");
     printers::warn("File `" + file_name + "` contains no usable geometric entities. ");
   }
   double max_diff = (bbox(all, 1) - bbox(all, 0)).maxCoeff();

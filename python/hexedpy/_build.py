@@ -75,7 +75,7 @@ class Hexed(bu.C_project):
 
     def build(self):
         #### configure
-        bu.Compiler.cpp_standard = 20
+        bu.Compiler.cpp_standard = 23
         if self.builder.options["architecture"] != "any":
             bu.Compiler.architecture = self.builder.options["architecture"]
         if self.builder.options["build_mode"] == "release":

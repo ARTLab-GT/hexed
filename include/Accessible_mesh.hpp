@@ -116,6 +116,7 @@ class Accessible_mesh : public Mesh {
   virtual ~Accessible_mesh();
   double root_size() const override;
   inline Storage_params storage_params() {return params;}
+  bool is_distributed() const;
   inline Sequence<Element&>& categorized_elements(bool is_deformed) {return _dereferenced_elems[is_deformed];}
   //! \brief access all elements, both Cartesian and deformed
   inline Sequence<Element&>& elements() {return elems;}

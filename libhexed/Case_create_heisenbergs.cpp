@@ -27,8 +27,9 @@ void hexed::Case::_create_heisenbergs() {
     if (world_rank()) return "";
     char utc [100];
     std::strftime(utc, 100, "%Y-%m-%d %H:%M:%S", std::gmtime(&_start_time));
-    printers::info(format_str(1000, "Commencing simulation with Hexed version %i.%i.%i (commit %s) at %s UTC (%i Unix Time).\n",
-                              config::version_major, config::version_minor, config::version_patch, config::commit.c_str(), utc, _start_time));
+    printers::info("Commencing simulation with Hexed version ", config::version_major, ".",
+                   config::version_minor, ".", config::version_patch, " (commit ",
+                   config::commit, ") at ", utc, " UTC (", _start_time, " Unix Time).\n");
     // setup storage parameters
     int n_dim = _input.inter.variables->get<int, assert::User_error>("n_dim", "User must define `n_dim`.");
     HEXED_ASSERT((n_dim > 0) && (n_dim <= 3), "`n_dim` must be an integer in [1, 3]", assert::User_error);
@@ -252,11 +253,11 @@ void hexed::Case::_create_heisenbergs() {
           });
         }
         for (int i_ref = 0, changed = true; i_ref < _vari("max_" + short_name + "_refine_iters") && changed; ++i_ref) {
-          printers::info("  " + long_name + " refinement sweep " + to_string(i_ref) + "..." + (newline ? "\n" : " "));
+          printers::info("  ", long_name, " refinement sweep ", i_ref, "...", newline ? "\n" : " ");
           changed = _solver().mesh().update(crits[0], crits[1]);
           _solver().calc_jacobian();
-          printers::info((newline ? "  " : "") + std::string("done. Mesh has ")
-                         + to_string(_solver().mesh().n_elements()) + " elements." + (newline ? "\n  " : " "));
+          printers::info(newline ? "  " : "", "done. Mesh has ", _solver().mesh().n_elements(),
+                         " elements.", newline ? "\n  " : " ");
           _input.inter.variables->assign("flow_time", double(i_ref));
           if (_vari("vis_initial_meshing")) _input.visualize("_" + short_name + "_ref_sweep" + to_string(i_ref));
           else printers::info("\n");
@@ -270,7 +271,7 @@ void hexed::Case::_create_heisenbergs() {
         _solver().mesh().set_surface(geom, _input.make_bc(_vars("surface_bc")),
                                      _get_vector("flood_fill_start", _vari("n_dim")));
         _solver().calc_jacobian();
-        printers::info("  done. Mesh has " + to_string(_solver().mesh().n_elements()) + " elements.\n  ");
+        printers::info("  done. Mesh has ", _solver().mesh().n_elements(), " elements.\n  ");
         _input.inter.variables->assign("flow_time", 0.);
         if (_vari("vis_initial_meshing")) _input.visualize("_init_geometry_fit");
       }
@@ -281,7 +282,7 @@ void hexed::Case::_create_heisenbergs() {
         _solver().update_wall_dist(_vari("wall_dist_iters_initial"));
       }
       for (int i_ref = 0; i_ref < _vari("max_final_refine_iters"); ++i_ref) {
-        printers::info("  Final refinement sweep " + to_string(i_ref) + "... ");
+        printers::info("  Final refinement sweep ", i_ref, "... ");
         std::vector<std::string> crit_names {"_refine_if", "_unrefine_if"};
         std::vector<std::function<bool(Element&, int)>> crits;
         auto result = _solver().mesh().plan_adaptation(_ref_crit("final_refine_if"),
@@ -289,14 +290,15 @@ void hexed::Case::_create_heisenbergs() {
         if (result.changed) _solver().mesh().execute_adaptation();
         _solver().calc_jacobian();
         if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
-        printers::info("done. Mesh has " + to_string(_solver().mesh().n_elements()) + " elements. ");
+        printers::info("done. Mesh has ", _solver().mesh().n_elements(), " elements. ");
         _input.inter.variables->assign("flow_time", double(i_ref));
         if (_vari("vis_initial_meshing")) _input.visualize("_final_ref_sweep" + to_string(i_ref));
         else printers::info("\n");
         if (!result.changed) break;
       }
       _input.inter.variables->assign("hexed_mesh_init", 1);
-      printers::info("Meshing complete with " + to_string(_solver().mesh().n_elements()) + " elements.\n", true);
+      printers::info.print(true, false,
+                           "Meshing complete with " + to_string(_solver().mesh().n_elements()) + " elements.\n");
       _solver().update_preti_iters();
       _solver().print_preti_iters();
     }
@@ -310,7 +312,7 @@ void hexed::Case::_create_heisenbergs() {
     bool allow_ref = _vari("allow_refinement");
     printers::info("Performing uncertainty-based mesh adaptation (");
     if (allow_ref) {
-      printers::info("refinement allowed", true);
+      printers::info.print(true, false, "refinement allowed");
       _input.inter.variables->assign("next_refine_residual", _vard("normalized_residual")*_vard("adapt_residual_factor"));
       _input.inter.variables->assign("last_refine_iter", iter);
     } else {
@@ -325,8 +327,9 @@ void hexed::Case::_create_heisenbergs() {
         _input.inter.variables->assign("hexed_tol_factor", tol_factor);
         result = _solver().mesh().plan_adaptation(_ref_crit("adapt_refine_if"), _ref_crit("adapt_unrefine_if"), true);
         if (tol_factor*_vard("general_tolerance")*std::min(_vard("spectral_tol"), _vard("flux_tol")) > 1e3) {
-          printers::warn("\n  Only coarsening because excessive refinement could not be avoided "
-                         "without excessive tolerance.", true);
+          printers::warn.print(true, false,
+                               "\n  Only coarsening because excessive refinement could not be avoided "
+                               "without excessive tolerance.");
           result = _solver().mesh().plan_adaptation([](Element&, int){return false;},
                                                     _ref_crit("adapt_unrefine_if"), true);
           break;
@@ -335,9 +338,10 @@ void hexed::Case::_create_heisenbergs() {
           break;
         } else {
           tol_factor *= 1.2;
-          printers::warn("\n  Temporarily increasing refinement tolerance to "
-                         + to_string(tol_factor*_vard("general_tolerance"))
-                         + " to satisfy refinement constraints.", true);
+          printers::warn.print(true, false,
+                               "\n  Temporarily increasing refinement tolerance to "
+                               + to_string(tol_factor*_vard("general_tolerance"))
+                               + " to satisfy refinement constraints.");
         }
       }
     } else {
@@ -353,7 +357,7 @@ void hexed::Case::_create_heisenbergs() {
       if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
     }
     _solver().compute_residual(false);
-    printers::info(" done. Mesh now has " + to_string(_solver().mesh().n_elements()) + " elements.\n");
+    printers::info(" done. Mesh now has ", _solver().mesh().n_elements(), " elements.\n");
     _solver().update_preti_iters();
     _solver().print_preti_iters();
     return "";
@@ -362,23 +366,23 @@ void hexed::Case::_create_heisenbergs() {
   _create_heisenberg<std::string>("adapt_shock", false, [this]() {
     printers::info("Performing quick-response adaptation (artificial viscosity-based)...\n");
     for (Int sweep = 0; sweep < _vari("shock_refine_iters"); ++sweep) {
-      printers::info("  coarsening sweep " + to_string(sweep) + ":");
+      printers::info("  coarsening sweep ", sweep, ":");
       auto result = _solver().mesh().plan_adaptation([](Element&, int){return false;},
                                                      _ref_crit("shock_unrefine_if"), false);
       if (result.changed) _solver().mesh().execute_adaptation();
-      printers::info(" " + to_string(_solver().mesh().n_elements()) + " elements\n");
+      printers::info(" ", _solver().mesh().n_elements(), " elements\n");
       if (!result.changed) break;
     }
     for (Int sweep = 0; sweep < _vari("shock_refine_iters"); ++sweep) {
-      printers::info("  refinement sweep " + to_string(sweep) + ":");
+      printers::info("  refinement sweep ", sweep, ":");
       auto result = _solver().mesh().plan_adaptation(_ref_crit("shock_refine_if"),
                                                      [](Element&, int){return false;}, false);
       if (result.n_elements > _vard("max_n_elements")) {
-        printers::error(" aborting refinement to avoid exceeding maximum number of elements!", true);
+        printers::error.print(true, false, " aborting refinement to avoid exceeding maximum number of elements!");
         break;
       }
       if (result.changed) _solver().mesh().execute_adaptation();
-      printers::info(" " + to_string(_solver().mesh().n_elements()) + " elements\n");
+      printers::info(" ", _solver().mesh().n_elements(), " elements\n");
       if (!result.changed) break;
     }
     _solver().calc_jacobian();
@@ -524,14 +528,6 @@ void hexed::Case::_create_heisenbergs() {
   /*" Writes visualization files. "*/
   _create_heisenberg<std::string>("visualize", true, [this]() {
     _input.visualize("_" + _input.iteration_suffix());
-    return "";
-  });
-
-  _create_heisenberg<std::string>("write_skews", false, [this]() {
-    Csv csv(_vars("working_dir") + "skews", 1);
-    Array<double> skews(_solver().skews());
-    Array<double> reshaped({skews.size(), 1}, skews.data());
-    csv.write(reshaped);
     return "";
   });
 

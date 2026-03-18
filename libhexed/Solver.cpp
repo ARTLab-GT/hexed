@@ -228,8 +228,6 @@ double Solver::max_dt(double msc, double msd, double stke_amb, double std_amb, S
 
 void Solver::_init_face_state() {
   compute_write_face(_kernel_mesh());
-  acc_mesh->transfer_face_data(0, 0, end);
-  compute_prolong(_kernel_mesh());
   auto bc_cons {acc_mesh->boundary_connections()};
   #if !HEXED_USE_MPI
   #pragma omp parallel for
@@ -526,7 +524,7 @@ void Solver::update_wall_dist(Int n_iter) {
   int n_inner = _namespace->get<int>("n_wall_dist_inner_iters");
   double safety = _namespace->get<double>("wall_dist_max_safety");
   for (Int i_iter = 0; i_iter < n_iter; ++i_iter) {
-    printers::info(str_cat("    Iteration ", i_iter, "\n"));
+    printers::info("    Iteration ", i_iter, "\n");
     compute_gradient(_preti_masks[0]->kernel_mesh, opts, state_bc, flux_bc,
                      Storage_params::laplacian_av_offset(params.n_var),
                      Storage_params::residual_cache_offset(params.n_var, params.row_size) + 1);
@@ -643,7 +641,6 @@ void Solver::diffuse_art_visc(double diff_time) {
   max_dt_smooth_av(_kernel_mesh(), opts, 1., diff_safety, true);
   // initialize residual to zero (will compute RMS over all real time steps)
   compute_write_face_smooth_av(_kernel_mesh());
-  compute_prolong(_kernel_mesh());
   // perform pseudotime iteration
   for (int i_iter = 0; i_iter < _namespace->get<int>("av_diff_iters"); ++i_iter) {
     HEXED_ASSERT(_preti_masks.size(), "meshing mask list is empty");
@@ -686,7 +683,6 @@ bool Solver::update_art_visc_smoothness() {
   auto& sw_adv = stopwatch["artificial viscosity equations"]["advection"];
   sw_adv.start();
   compute_write_face(_kernel_mesh());
-  compute_prolong(_kernel_mesh());
   double adv_safety = _namespace->get<double>("av_advect_max_safety");
   Kernel_options opts {
     .stopwatch = stopwatch["artificial viscosity equations"]["advection"],
@@ -701,12 +697,11 @@ bool Solver::update_art_visc_smoothness() {
   double shock_width_growth = _namespace->get<double>("shock_width_growth");
   max_dt_advection(_kernel_mesh(), opts, adv_safety, 1., true);
   for (int i_offset : {0, 1}) {
-    compute_write_face_advection(_kernel_mesh(), i_offset);
-    compute_prolong_advection(_kernel_mesh());
+    HEXED_ASSERT(_preti_masks.size(), "meshing mask list is empty");
+    Kernel_mesh& km = _kernel_mesh();
+    compute_write_face_advection(km, i_offset);
     // perform pseudotime iteration
     for (int iter = 0; iter < _namespace->get<int>("av_advect_iters"); ++iter) {
-      HEXED_ASSERT(_preti_masks.size(), "meshing mask list is empty");
-      Kernel_mesh& km = _kernel_mesh();
       // evaluate advection operator
       for (int i = 0; i < 2; ++i) {
         #if HEXED_OBSESSIVE_TIMING
@@ -778,7 +773,7 @@ bool Solver::update_art_visc_smoothness() {
   double resid = 0;
   Mat<> qpoint_weights = math::pow_outer(basis.node_weights(), nd);
   double thresh = _namespace->get<double>("shock_refinement_threshold");
-  bool is_ok = true;
+  int is_ok = true;
   #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(+:resid) reduction(&:is_ok)
   #endif
@@ -810,7 +805,10 @@ bool Solver::update_art_visc_smoothness() {
   _namespace->assign("art_visc_residual", std::sqrt(resid));
   // update the face state
   compute_write_face(_kernel_mesh());
-  compute_prolong(_kernel_mesh());
+  #if HEXED_USE_MPI
+  int send_buf = is_ok;
+  MPI_Allreduce(&send_buf, &is_ok, 1, MPI_INT, MPI_LAND, MPI_COMM_WORLD);
+  #endif
   return is_ok;
 }
 
@@ -854,65 +852,6 @@ int Solver::next_time_stage() {
   return stage;
 }
 
-void Solver::update_art_visc_elwise(double width, bool pde_based) {
-  use_art_visc = true;
-  Mass mass;
-  set_uncertainty(Normalized_nonsmooth(mass));
-  auto& elems = acc_mesh->elements();
-  double scale = width/(basis.row_size - 1)*(_namespace->get<double>("freestream_speed") + _namespace->get<double>("freestream_sound_speed"));
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for
-  #endif
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    double& u = elems[i_elem].uncertainty;
-    u = 2*std::log(u)/std::log(10);
-    double ramp_center = -4 - 4.25*std::log(basis.row_size - 1)/std::log(10);
-    double half_width = 0.5;
-    if (!(u > ramp_center - half_width)) u = 0;
-    else if (u >= ramp_center + half_width) u = 1;
-    else u = .5*(1 + std::sin(constants::pi*(u - ramp_center)/2/half_width));
-    u *= scale;
-  }
-  if (pde_based) {
-    #if !HEXED_USE_MPI
-    #pragma omp parallel for
-    #endif
-    for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-      double elem_av = elems[i_elem].uncertainty;
-      double* av = elems[i_elem].laplacian_av_coef();
-      double* forcing = elems[i_elem].art_visc_forcing();
-      for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) {
-        forcing[i_qpoint] = elem_av;
-        forcing[params.n_qpoint() + i_qpoint] = av[i_qpoint];
-      }
-    }
-    diffuse_art_visc(_namespace->get<double>("elementwise_art_visc_diff_ratio")*width*width);
-    #if !HEXED_USE_MPI
-    #pragma omp parallel for
-    #endif
-    for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-      double* av = elems[i_elem].laplacian_av_coef();
-      double* forcing = elems[i_elem].art_visc_forcing();
-      for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) av[i_qpoint] = forcing[params.n_qpoint() + i_qpoint];
-    }
-    compute_write_face(_kernel_mesh());
-    compute_prolong(_kernel_mesh());
-  } else {
-    share_vertex_data([](Element& elem, int){return elem.uncertainty;},
-                      [](Element& elem, int i_vert)->double&{return elem.vertex_elwise_av(i_vert);},
-                      true);
-    Mat<dyn, dyn> interp = Gauss_lobatto(2).interpolate(basis.nodes());
-    #if !HEXED_USE_MPI
-    #pragma omp parallel for
-    #endif
-    for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-      Eigen::Map<Mat<>> qpoint_av(elems[i_elem].laplacian_av_coef(), params.n_qpoint());
-      Eigen::Map<Mat<>> vert_av(&elems[i_elem].vertex_elwise_av(0), params.n_vertices());
-      qpoint_av = math::hypercube_matvec(interp, vert_av);
-    }
-  }
-}
-
 void Solver::set_art_visc_row_size(int row_size) {
   HEXED_ASSERT(row_size >= 2, "`row_size` must be >= 2");
   HEXED_ASSERT(row_size <= basis.row_size, "`row_size` must be <= discretization row size");
@@ -921,26 +860,6 @@ void Solver::set_art_visc_row_size(int row_size) {
 
 void Solver::set_fix_nonphysical(bool value) {
   fix_nonphys = value;
-}
-
-void Solver::set_uncertainty(const Element_func& func) {
-  auto& elems = acc_mesh->elements();
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for
-  #endif
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    elems[i_elem].uncertainty = func(elems[i_elem], basis, _namespace->get<double>("flow_time"))[0];
-  }
-}
-
-void Solver::set_uncertainty(double value) {
-  auto& elems = acc_mesh->elements();
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for
-  #endif
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    elems[i_elem].uncertainty = value;
-  }
 }
 
 void Solver::set_uncert_surface_rep(int bc_sn) {
@@ -1258,7 +1177,7 @@ Int Solver::_effective_preti_iters(int level) {
 
 void Solver::print_preti_iters() {
   if (!_namespace->get<int>("preti")) return;
-  printers::info("PRETI sub-iterations (" + to_string((Int)_preti_masks.size()) + " levels total):\n");
+  printers::info("PRETI sub-iterations (", (Int)_preti_masks.size(), " levels total):\n");
   std::string line0 = "repeat?:                   ";
   std::string line1 = "total effective iterations:";
   std::string line2 = "desired iterations:        ";
@@ -1436,78 +1355,77 @@ void Solver::compute_lts_constraints() {
   _namespace->assign("min_lts_dc_ratio", min_ratio);
 }
 
-Is_physical_result Solver::is_physical() {
+bool Solver::is_physical() {
   Stopwatch_tree::Starter starter(stopwatch["fix nonphysical"]["check"]);
   auto& km = _preti_masks[_preti_level]->kernel_mesh;
   auto& elems = km.elems;
   const int nd = params.n_dim;
   const int nq = params.n_qpoint();
   const int nfq = params.n_face_qpoint();
-  Is_physical_result result;
-  double& min_density = result.min_density;
-  double& min_energy = result.min_energy;
+  int is_phys = true;
   #if !HEXED_USE_MPI
-  #pragma omp parallel for reduction(min:min_density,min_energy)
+  #pragma omp parallel for reduction(&&:is_phys)
   #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
     double* data = elem.state();
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
-      min_density = std::min(min_density, data[nd*nq + i_qpoint]);
-      min_energy = std::min(min_energy, data[(nd + 1)*nq + i_qpoint]);
+      is_phys = is_phys && data[nd*nq + i_qpoint] > 0. && data[(nd + 1)*nq + i_qpoint] > 0.;
     }
     for (int i_face = 0; i_face < 2*nd; ++i_face) {
       double* data = elem.face(i_face, false);
       for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
-        min_density = std::min(min_density, data[nd*nfq + i_qpoint]);
-        min_energy = std::min(min_energy, data[(nd + 1)*nfq + i_qpoint]);
+        is_phys = is_phys && data[nd*nfq + i_qpoint] > 0. && data[(nd + 1)*nfq + i_qpoint] > 0.;
       }
     }
   }
   #if !HEXED_USE_MPI
-  #pragma omp parallel for reduction(min:min_density,min_energy)
+  #pragma omp parallel for reduction(&&:is_phys)
   #endif
   for (auto& vec : km.face_refinements) {
     for (Kernel_face_refinement ref : vec) {
       for (int i_fine : {0, 1}) {
         double* data = ref.fine[i_fine][0];
         for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
-          min_density = std::min(min_density, data[nd*nfq + i_qpoint]);
-          min_energy = std::min(min_energy, data[(nd + 1)*nfq + i_qpoint]);
+          is_phys = is_phys && data[nd*nfq + i_qpoint] > 0. && data[(nd + 1)*nfq + i_qpoint] > 0.;
         }
       }
     }
   }
+  #if HEXED_USE_MPI
+  int send_buf = is_phys;
+  MPI_Allreduce(&send_buf, &is_phys, 1, MPI_INT, MPI_LAND, MPI_COMM_WORLD);
+  #endif
   stopwatch["fix nonphysical"]["check"].work_units_completed += elems.size();
-  return result;
+  return is_phys;
 }
 
 bool Solver::fix_nonphysical() {
   if (!fix_nonphys) return false;
   Stopwatch_tree::Starter starter(stopwatch["fix nonphysical"]);
   if (is_physical()) return false;
-  printers::warn("Warning: ", true);
-  printers::warn(str_cat("Nonphysical flow state detected. Attempting to fix...\n"));
+  if (world_rank() == 0) {
+    printers::warn.print(true, false, "Warning: ");
+    printers::warn("Nonphysical flow state detected. Attempting to fix...\n");
+  }
   int total_iter = _namespace->get<int>("total_iteration");
   if (_namespace->get<int>("vis_field")) {
     std::string wd = _namespace->get<std::string>("working_dir");
     std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
-    visualize_field("default", wd + "nonphysical", vis_expr);
+    visualize_field("default", str_cat(wd, "nonphysical_rank", world_rank()), vis_expr);
     if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
-      visualize_field("default", str_cat(wd, "nonphysical_iter", total_iter), vis_expr);
+      visualize_field("default", str_cat(wd, "nonphysical_iter", total_iter, "_rank", world_rank()), vis_expr);
       _last_fix_vis_iter = total_iter;
     }
   }
   compute_write_face(_kernel_mesh());
-  acc_mesh->transfer_face_data(0, 0, params.n_var);
-  compute_prolong(_kernel_mesh());
   double max_safety = _namespace->get<double>("fix_nonphysical_max_safety");
   for (Int iter = 0, n_iters = std::numeric_limits<Int>::max(); iter < n_iters;) {
     HEXED_ASSERT(iter < 100'000, format_str("failed to fix nonphysical state in %i iterations", iter),
                  assert::Numerical_exception)
     if (iter && is_physical()) n_iters = std::min(n_iters, 2*iter);
     else n_iters = std::numeric_limits<int>::max(); // need this again in case the flow was physical before
-    printers::warn(format_str("    nonphysical iteration %i\n", iter));
+    if (world_rank() == 0) printers::warn("    nonphysical iteration ", iter, "\n");
     for (int inner = 0; inner < 100; ++inner, ++iter) {
       Kernel_options opts {
         .stopwatch = stopwatch["fix nonphysical"],
@@ -1534,7 +1452,7 @@ bool Solver::fix_nonphysical() {
       stopwatch["fix nonphysical"].work_units_completed += acc_mesh->elements().size();
     }
   }
-  printers::warn("done\n");
+  if (world_rank() == 0) printers::warn("done\n");
   return true;
 }
 
@@ -1844,10 +1762,6 @@ void Solver::visualize_contour(std::string format, std::string name, std::string
       visualizer->write_unstruct(contour.elem_vert_inds, values(0, params.n_dim), values(params.n_dim, end));
     }
   }
-  if (!n_write) {
-    printers::warn("Warning: ", true);
-    printers::warn("Contour is empty. You won't be able to open it in Paraview. ");
-  }
   ++stopwatch["visualization"].work_units_completed;
   stopwatch["visualization"]["contour"].work_units_completed += n_write;
 }
@@ -1873,19 +1787,6 @@ void Solver::vis_lts_constraints(std::string format, std::string name, int n_sam
   std::string expr {"lts_convective = residual_density; lts_diffusive = residual_energy;"
                     "lts_ratio = lts_diffusive/lts_convective;"};
   visualize_field(format, name, expr, n_sample);
-}
-
-Array<double> Solver::skews() {
-  auto& elems = acc_mesh->elements();
-  Array<double> s({elems.size()});
-  Equiangle_skewness equi;
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for
-  #endif
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    s[i_elem] = equi(elems[i_elem], basis, _namespace->get<double>("flow_time"))[0];
-  }
-  return s;
 }
 
 }

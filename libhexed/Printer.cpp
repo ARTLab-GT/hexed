@@ -1,12 +1,11 @@
 #include <hexed/Printer.hpp>
-#include <hexed/utils.hpp>
 
 namespace hexed {
 
 Compound_printer::Compound_printer(std::vector<std::shared_ptr<Printer>> p) : printers{p} {}
 
-void Compound_printer::operator()(std::string message, bool emph, bool replace) {
-  for (auto& printer : printers) if (printer) (*printer)(message, emph, replace);
+void Compound_printer::print(bool emph, bool replace, std::string message) {
+  for (auto& printer : printers) if (printer) printer->print(emph, replace, message);
 }
 
 const Stream_printer::Format Stream_printer::default_format;
@@ -24,7 +23,7 @@ Stream_printer::Stream_printer(std::ostream& stream, bool use_escape_codes, Form
   }
 }
 
-void Stream_printer::operator()(std::string message, bool emph, bool replace) {
+void Stream_printer::print(bool emph, bool replace, std::string message) {
   #pragma omp critical
   {
     if (replace) _stream << _replace_code;

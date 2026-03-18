@@ -43,6 +43,7 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
 , _fake_parents(2*n_dim, nullptr)
 , _status{unprocessed}
 , _is_graft{false}
+, _desired_refinement{0}
 {
   HEXED_ASSERT(origin.size() >= n_dim, "`origin` is too small");
   _orig = origin(Eigen::seqN(0, n_dim));
@@ -125,14 +126,7 @@ int Tree::refinement_level() const {return _ref_level.extreme(0);}
 
 Array<int> Tree::desired_refinement_level() const {
   Array<int> rl = _ref_level.copy();
-  if (elem) {
-    for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-      int d;
-      #pragma omp atomic read
-      d = elem->desired_refinement(i_dim);
-      rl[i_dim] += d;
-    }
-  }
+  for (int i_dim = 0; i_dim < n_dim; ++i_dim) rl[i_dim] += get_desired_refinement(i_dim);
   return rl;
 }
 
@@ -161,6 +155,17 @@ Int Tree::leaf_index() const {return _leaf_index;}
 Int Tree::total_index() const {return _total_index;}
 Int Tree::n_leaves() const {return _n_leaves;}
 Int Tree::n_total() const {return _n_total;}
+
+int Tree::get_desired_refinement(int i_dim) const {
+  int i = _desired_refinement/math::pow(3, i_dim)%3;
+  return i == 2 ? -1 : i;
+}
+
+void Tree::set_desired_refinement(int i_dim, int value) {
+  HEXED_ASSERT(value >= -1 && value <= 1, "invalid `value`")
+  int orig = _desired_refinement/math::pow(3, i_dim)%3;
+  _desired_refinement += ((value == -1 ? 2 : value) - orig)*math::pow(3, i_dim);
+}
 
 Tree* Tree::parent() {return _par;}
 Tree* Tree::graft_parent() {return _graft_par.get();}

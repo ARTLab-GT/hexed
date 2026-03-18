@@ -289,31 +289,9 @@ void Accessible_mesh::_fit_surface() {
   }
   _offset_vertices(.01, false);
   {
-    auto faces = _blocks.faces_3d();
-    #pragma omp parallel for
-    for (auto& f : faces) {
-      for (int i_edge = 0; i_edge < 4; ++i_edge) f.edge(i_edge).reset();
-    }
-    auto blocks = _blocks.boundary_sides();
-    #pragma omp parallel for
-    for (auto& b : blocks) b.reset();
-    visualize("default", "mesh_diagnostic2", 0.);
-  }
-  {
     printers::info("    Pre-edge-matching mesh optimization...\n");
     _optimize(1, 10, true);
     printers::info("    done\n");
-  }
-  {
-    auto faces = _blocks.faces_3d();
-    #pragma omp parallel for
-    for (auto& f : faces) {
-      for (int i_edge = 0; i_edge < 4; ++i_edge) f.edge(i_edge).reset();
-    }
-    auto blocks = _blocks.boundary_sides();
-    #pragma omp parallel for
-    for (auto& b : blocks) b.reset();
-    next::Block::visualize("default", "surf_pre_edge_match", _blocks.faces_3d().cast<const next::Block&>(), 0.);
   }
   #pragma omp parallel for
   for (auto& vert : all_verts) {
@@ -411,7 +389,7 @@ void Accessible_mesh::_fit_surface() {
         }
       };
       if (!_dijkstra(start_end, cost, snap)) {
-        printers::warn("  Warning: ", true);
+        printers::warn.print(true, false, "  Warning: ");
         printers::warn("Skipping an edge because Dijkstra's algorithm failed.\n");
       }
     }
@@ -444,7 +422,7 @@ void Accessible_mesh::_fit_surface() {
           if (!_dijkstra({v, end_vert}, cost, snap)) {
             v->snapped_edge = v->snapped_endpoint = snapped_edge->snapped_edge = -1;
             v = end_vert;
-            printers::warn("  Retreating from dead end vertex (diagnostic info for developers).\n", true);
+            printers::warn.print(true, false, "  Retreating from dead end vertex (diagnostic info for developers).\n");
           } else {
             break;
           }
@@ -954,7 +932,6 @@ void Accessible_mesh::_fit_surface() {
     auto blocks = _blocks.boundary_sides();
     #pragma omp parallel for
     for (auto& b : blocks) b.reset();
-    visualize("default", "mesh_diagnostic", 0.);
   }
   {
     printers::info("    Post-edge-matching mesh optimization...\n");
@@ -984,10 +961,10 @@ void Accessible_mesh::_fit_surface() {
     n_total_failure += !vert.snap_to(_get_snapping_target(vert, vert.unwarped_point()));
   }
   if (n_failed) {
-    printers::warn("  Warning: ", true);
-    printers::warn(to_string(n_failed) + " vertices could not be snapped to their target points.");
+    printers::warn.print(true, false, "  Warning: ");
+    printers::warn(n_failed, " vertices could not be snapped to their target points.");
     if (n_total_failure) {
-      printers::warn("  " + to_string(n_total_failure) + " vertices could not be snapped to the surface at all.");
+      printers::warn("  ", n_total_failure, " vertices could not be snapped to the surface at all.");
     }
     printers::warn("\n");
   }
@@ -1151,7 +1128,6 @@ void Accessible_mesh::_fit_surface() {
     }
   }
   _update_indices();
-  visualize("default", "fit_complete", 0.);
 }
 
 void Accessible_mesh::_optimize(int min_pow, int max_pow, bool check_snapping) {
@@ -1338,10 +1314,10 @@ void Accessible_mesh::_optimize(int min_pow, int max_pow, bool check_snapping) {
     );
     if (watch.time() > last_time) {
       last_time += .1;
-      printers::info(message, false, true);
+      printers::info.print(false, true, message);
     }
   }
-  printers::info(message, false, true);
+  printers::info.print(false, true, message);
   printers::info("\n");
   ++_stopwatch["update"]["fit surface"]["optimization"].work_units_completed;
 }
@@ -1392,7 +1368,7 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 
 Accessible_mesh::~Accessible_mesh() {
   #if HEXED_USE_MPI
-  if (_rank_starts.size() > 0) MPI_Win_free(&_remote_face_window);
+  if (is_distributed()) MPI_Win_free(&_remote_face_window);
   #endif
 }
 
@@ -1400,6 +1376,8 @@ double Accessible_mesh::root_size() const {
   HEXED_ASSERT(tree, "`add_tree` must be called before `root_size`.")
   return tree->nominal_size();
 }
+
+bool Accessible_mesh::is_distributed() const {return _rank_starts.size();}
 
 Element& Accessible_mesh::_add_element(Tree& t, bool is_deformed, int surface_face) {
   Storage_params p = is_deformed ? _def_params : params;
@@ -1902,7 +1880,7 @@ Element& Accessible_mesh::_find_element(Int index) {
 }
 
 int Accessible_mesh::_get_rank(Int index) {
-  if (!_rank_starts.size()) return 0;
+  if (!is_distributed()) return 0;
   return std::upper_bound(_rank_starts.begin(), _rank_starts.end(), index) - _rank_starts.begin() - 1;
 }
 
@@ -1917,7 +1895,7 @@ void Accessible_mesh::connect_new() {
   const int tag_n = 1;
   const int tag_face = 2;
   const int tag_boundary_connection = 4;
-  if (_rank_starts.size() > 0) {
+  if (is_distributed()) {
     MPI_Win_allocate(win_size*sizeof(double), sizeof(double), MPI_INFO_NULL, MPI_COMM_WORLD, &_remote_face_data,
                      &_remote_face_window);
     int* model;
@@ -2055,7 +2033,7 @@ void Accessible_mesh::connect_new() {
     };
     tree->traverse(task);
     #if HEXED_USE_MPI
-    if (_rank_starts.size()) {
+    if (is_distributed()) {
       for (int rank = 1; rank < world_size(); ++rank) {
         MPI_Send(&n_cons[rank], 1, mpi_Int, rank, tag_n, MPI_COMM_WORLD);
       }
@@ -2458,7 +2436,9 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
   ++_stopwatch["adapt"].work_units_completed;
   ++_stopwatch["adapt"]["plan"].work_units_completed;
   // decide which elements to (un)refine
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
     elem.record = 0;
@@ -2468,16 +2448,18 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
       unref = unref && (set_floor || elem.tree->anisotropic_refinement_level()[i_dim]
                                      > elem.refinement_floor()[i_dim]);
       if (ref && !unref) {
-        elem.desired_refinement(i_dim) = 1;
+        elem.tree->set_desired_refinement(i_dim, 1);
       } else if (unref && !ref) {
-        elem.desired_refinement(i_dim) = -1;
+        elem.tree->set_desired_refinement(i_dim, -1);
       } else {
-        elem.desired_refinement(i_dim) = 0;
+        elem.tree->set_desired_refinement(i_dim, 0);
       }
     }
   }
   // set the desired refinement level of elements on extremal boundaries to match their inside neighbors
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
     Array<int> direction({params.n_dim});
@@ -2501,39 +2483,26 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
       Tree* n = elem.tree->find_neighbor(direction);
       if (!n) continue;
       if (!n->elem) continue;
+      Array<int> des_ref = n->elem->tree->desired_refinement_level() - elem.tree->anisotropic_refinement_level();
       for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
         if (direction[i_dim] != 0) {
-          int des_ref = n->elem->tree->anisotropic_refinement_level()[i_dim] + n->elem->desired_refinement(i_dim)
-                        - elem.tree->anisotropic_refinement_level()[i_dim];
-          elem.desired_refinement(i_dim) = std::max(-1, std::min(1, des_ref));
+          elem.tree->set_desired_refinement(i_dim, std::max(-1, std::min(1, des_ref[i_dim])));
         }
       }
     }
   }
-  double n_refine_orig = 0;
-  double n_coarsen_orig = 0;
-  #pragma omp parallel for reduction(+:n_refine_orig, n_coarsen_orig)
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    // note that no element is allowed to be refined along some dimensions and unrefined along others
-    // in the same sweep
-    int p = 0;
-    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) p += elems[i_elem].desired_refinement(i_dim);
-    if (p < 0) n_coarsen_orig -= p;
-    if (p > 0) n_refine_orig += p;
-  }
   for (bool changed = true; changed;) {
     changed = false;
-    #pragma omp parallel for
     for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
       Array<int> need_ref = elem.tree->needs_refine([](Tree* t){return t->elem.get();});
       for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+        int des_ref = elem.tree->get_desired_refinement(i_dim);
         if (need_ref[i_dim] > 0) {
-          #pragma omp atomic update
-          ++elem.desired_refinement(i_dim);
+          HEXED_ASSERT(des_ref < 1, "Element requires refinement by more than 1 level")
+          elem.tree->set_desired_refinement(i_dim, des_ref + 1);
           changed = true;
-        }
-        if (elem.desired_refinement(i_dim) < 0) {
+        } else if (des_ref < 0) {
           Tree* parent = elem.tree->parent();
           bool can_unref = parent;
           if (parent) {
@@ -2546,15 +2515,15 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
                                       && !child->has_graft_connection()
                                       // make sure we don't coarsen an element with independent vertex locations
                                       && (child->get_status() == Tree::unprocessed || !child->elem->deformed())
-                                      && child->elem->desired_refinement(i_dim) < 0;
+                                      && child->get_desired_refinement(i_dim) < 0;
                 for (int j_dim = 0; j_dim < params.n_dim; ++j_dim) {
-                  can_unref = can_unref && child->elem->desired_refinement(j_dim) <= 0;
+                  can_unref = can_unref && child->get_desired_refinement(j_dim) <= 0;
                 }
               }
             }
           }
           if (!can_unref) {
-            elem.desired_refinement(i_dim) = 0;
+            elem.tree->set_desired_refinement(i_dim, 0);
             changed = true;
           }
         }
@@ -2565,14 +2534,16 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
   double n_coarsen = 0;
   bool changed = false;
   double tot_inv_sz = 0;
+  #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(+:n_refine, n_coarsen, tot_inv_sz) reduction(||:changed)
+  #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     // note that no element is allowed to be refined along some dimensions and unrefined along others
     // in the same sweep
     int p = 0;
     double new_inv_sz = 0;
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-      int des_ref = elems[i_elem].desired_refinement(i_dim);
+      int des_ref = elems[i_elem].tree->get_desired_refinement(i_dim);
       p += des_ref;
       int arl = elems[i_elem].tree->anisotropic_refinement_level()[i_dim];
       new_inv_sz += std::pow(2., arl + des_ref);
@@ -2682,7 +2653,7 @@ void Accessible_mesh::execute_adaptation() {
         if (elem.tree && elem.record == 0) {
           std::vector<bool> coarsen_dims(params.n_dim);
           for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-            coarsen_dims[i_dim] = elem.desired_refinement(i_dim) < 0;
+            coarsen_dims[i_dim] = elem.tree->get_desired_refinement(i_dim) < 0;
           }
           if (std::any_of(coarsen_dims.begin(), coarsen_dims.end(), [](bool b){return b;})) {
             Tree* parent = elem.tree->parent();
@@ -2709,7 +2680,7 @@ void Accessible_mesh::execute_adaptation() {
         if (elem.tree && elem.record == 0) {
           std::vector<bool> ref_dims(params.n_dim);
           for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-            ref_dims[i_dim] = elem.desired_refinement(i_dim) > 0;
+            ref_dims[i_dim] = elem.tree->get_desired_refinement(i_dim) > 0;
           }
           if (std::any_of(ref_dims.begin(), ref_dims.end(), [](bool b){return b;})) {
             auto new_leaves = elem.tree->refine(ref_dims);
@@ -3008,6 +2979,7 @@ Accessible_mesh::Masked_mesh::Masked_mesh(Accessible_mesh& mesh, const Basis& ba
     .def_elems = _masked_def_elems.slice,
     .elems = _masked_elems.slice,
     .window = mesh._remote_face_window,
+    .is_distributed = mesh.is_distributed(),
   }
 {
   #pragma omp parallel for
@@ -3087,7 +3059,7 @@ next::Sequence<Boundary_connection&> Accessible_mesh::boundary_connections() {
 
 void Accessible_mesh::transfer_face_data(bool direction, Int start, Int stop) {
   #if HEXED_USE_MPI
-  if (_rank_starts.size()) {
+  if (is_distributed()) {
     MPI_Win_fence(0, _remote_face_window);
     for (Remote_face& rf : _remote_faces) rf.transfer(direction, start, stop, _remote_face_window);
     MPI_Win_fence(0, _remote_face_window);

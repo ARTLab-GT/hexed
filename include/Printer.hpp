@@ -4,21 +4,29 @@
 #include <iostream>
 #include <vector>
 #include <memory>
+#include "utils.hpp"
 
 namespace hexed {
 
-//! \brief abstract base class for handling different variations of printing things for user
-//! \details basically a slightly higher-level version of output streams
+//! \brief Abstract base class for handling different variations of printing things for user.
+//! \details Basically a slightly higher-level version of output streams.
 class Printer {
   public:
   virtual ~Printer() = default;
-  /*!
+  //! \brief Prints the arguments consisely with no emphasis or replacement.
+  //! \details Converts all the arguments to a string and concatenates them,
+  //! and then prints the result with `print(false, false, ...)`.
+  template <typename... Args>
+  void operator()(Args... args) {
+    print(false, false, str_cat(args...));
+  }
+  /*! \brief Print a message with maximal control over the output.
    * \param message what you want to print
-   * \param emph If `true`, some form of emphasis formatting will be used, if possible.
+   * \param emphasize If `true`, some form of emphasis formatting will be used, if possible.
    * \param replace If `true`, `message` will *replace* the current line of text on the screen,
    *                rather than be appended to it.
    */
-  virtual void operator()(std::string message, bool emph = false, bool replace = false) = 0;
+  virtual void print(bool emphasize, bool replace, std::string message) = 0;
 };
 
 //! \brief `Printer` which is just a combination of other printers.
@@ -28,7 +36,7 @@ class Compound_printer : public Printer {
   std::vector<std::shared_ptr<Printer>> printers; //!< \brief list of printers---feel free to modify
   Compound_printer() = default;
   Compound_printer(std::vector<std::shared_ptr<Printer>>);
-  void operator()(std::string message, bool emph = false, bool replace = false) override;
+  void print(bool emphasize, bool replace, std::string message) override;
 };
 
 //! \brief prints to a `std::ostream`.
@@ -94,7 +102,7 @@ class Stream_printer : public Printer {
    */
   Stream_printer(std::ostream& stream = std::cout, bool use_escape_codes = false, Format emph_format = default_format);
 
-  void operator()(std::string, bool emph = false, bool replace = false) override;
+  void print(bool emphasize, bool replace, std::string message) override;
 };
 
 /*! \brief Global `Printer` objects that any function can use to print messages.

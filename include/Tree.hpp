@@ -82,7 +82,6 @@ class Tree : public Mortal {
   int refinement_level() const;
   Array<int> anisotropic_refinement_level() const;
   //! \brief Total desired refinement level.
-  //! \details `anisotropic_refinement_level()` plus `elem->desired_refinement()`, if `elem` is not null.
   Array<int> desired_refinement_level() const;
   /*! \brief coordinates of vertex 0 of this element relative to `origin` in multiples of the cell size
    * \details Combined with the `refinement_level`,
@@ -143,6 +142,12 @@ class Tree : public Mortal {
   //! but modifications to any of the descendents of `this` will cause it to be inaccurate until `update_indices()`
   //! is called again.
   Int n_total() const;
+  //! \brief Gets the desired refinement for dimension `i_dim` relative to current refinement level.
+  //! \details -1 means unrefine, 0 means do nothing, 1 means refine.
+  int get_desired_refinement(int i_dim) const;
+  //! \brief Sets the desired refinement for dimension `i_dim` relative to current refinement level.
+  //! \details `value` must be either -1 (unrefine), 0 (do nothing), or 1 (refine).
+  void set_desired_refinement(int i_dim, int value);
   //!\}
 
   //! \name parent/child status
@@ -395,6 +400,7 @@ class Tree : public Mortal {
   std::vector<Tree*> _fake_parents;
   int _status;
   bool _is_graft;
+  unsigned char _desired_refinement;
 };
 
 }

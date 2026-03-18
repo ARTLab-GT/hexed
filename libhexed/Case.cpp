@@ -186,7 +186,7 @@ void Case::_exec_orders() {
 }
 
 void Case::_handle_exception(const assert::Exception& except) {
-  printers::error("\n" + except.name() + ": ", true);
+  printers::error.print(true, false, "\n" + except.name() + ": ");
   printers::error(except.message() + "\n");
   #if HEXED_USE_MPI
   MPI_Abort(MPI_COMM_WORLD, 1);
@@ -209,7 +209,7 @@ Case::Case(std::string input_script)
       _send_orders("hexed_mpi_done");
       _input.write_performance();
     } catch (const assert::Numerical_exception& except) {
-      printers::error("\nTerminating simulation due to numerical exception.\n", true);
+      printers::error.print(true, false, "\nTerminating simulation due to numerical exception.\n");
       _input.inter.exec("write_mesh; write_state; write_status; visualize;");
       _input.write_performance();
       _input.inter.variables->assign("hexed_failed", 1);
