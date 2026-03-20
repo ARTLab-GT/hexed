@@ -34,8 +34,6 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
 , _total_index{-1}
 , _n_total{0}
 , _par{nullptr}
-, _graft_par{this}
-, _graft_children{this}
 , _children_storage()
 , _face_connections(2*n_dim, nullptr)
 , _fake_parents(2*n_dim, nullptr)
@@ -163,8 +161,9 @@ void Tree::set_desired_refinement(int i_dim, int value) {
   _desired_refinement += ((value == -1 ? 2 : value) - orig)*math::pow(3, i_dim);
 }
 
-Tree* Tree::parent() {return _par;}
-Tree* Tree::graft_parent() {return _graft_par.get();}
+Tree* Tree::parent() {return _is_graft ? nullptr : _par;}
+Tree* Tree::graft_parent() {return _is_graft ? _par : nullptr;}
+Tree* Tree::any_parent() {return _par;}
 
 std::vector<Tree*> Tree::children() {
   std::vector<Tree*> c;
@@ -183,11 +182,11 @@ std::vector<Tree*> Tree::unique_children() {
 
 Tree* Tree::root(bool graft) {
   Tree* r = this;
-  while (!r->is_root(graft)) r = r->graft_parent() ? r->graft_parent() : r->parent();
+  while (!r->is_root(graft)) r = r->_par;
   return r;
 }
 
-bool Tree::is_root(bool graft) {return !_par && (graft || !_graft_par);}
+bool Tree::is_root(bool graft) {return (graft && _is_graft) || !_par;}
 bool Tree::is_graft() {return root()->_is_graft;}
 bool Tree::is_leaf() {return _children_storage.empty();}
 
@@ -241,17 +240,19 @@ void Tree::force_unrefine() {_children_storage.clear();}
 Tree* Tree::graft(Array<int> ref_level, Array<Int> coords) {
   HEXED_ASSERT(coords.size() == n_dim, "`coords` has wrong number of entries.")
   HEXED_ASSERT(ref_level.size() == n_dim, "`ref_level` has wrong number of entries.")
-  Tree* r = root(false);
-  r->_grafts.emplace_back(std::make_unique<Tree>(n_dim, _root_sz, _orig, ref_level, coords));
-  Tree* g = r->_grafts.back().get();
+  _grafts.push_back(std::make_shared<Tree>(n_dim, _root_sz, _orig, ref_level, coords));
+  Tree* g = _grafts.back().get();
   g->_is_graft = true;
-  g->_graft_par.pair(_graft_children);
+  g->_par = this;
   return g;
 }
 
 void Tree::delete_grafts() {
-  traverse([](Tree& t){for (_Connection*& c : t._face_connections) c = nullptr;}, true);
-  _grafts.clear();
+  auto task = [](Tree& t) {
+    for (_Connection*& c : t._face_connections) c = nullptr;
+    t._grafts.clear();
+  };
+  traverse(task, true);
   _connections.clear();
 }
 
@@ -264,23 +265,17 @@ void Tree::traverse(std::function<void(Tree&)> task, bool include_fake) {
   if (!include_fake && _is_fake()) return;
   task(*this);
   for (Tree* child : unique_children()) child->traverse(task, include_fake);
-  for (Tree* child : _graft_children.theirs()) child->traverse(task, include_fake);
+  for (std::shared_ptr<Tree>& child : _grafts) child->traverse(task, include_fake);
 }
 
 void Tree::_update_inds() {
   if (_is_fake()) return;
-  Tree* p = _graft_par ? _graft_par.get() : _par;
-  if (p) {
-    _total_index = p->_total_index + p->_n_total;
-  } else {
-    _total_index = 0;
-  }
+  _total_index = 0;
+  if (_par) _total_index = _par->_total_index + _par->_n_total;
   _n_total = 1;
   for (Tree* child : unique_children()) child->_update_inds();
-  for (Tree* child : _graft_children.theirs()) child->_update_inds();
-  if (p) {
-    p->_n_total += _n_total;
-  }
+  for (std::shared_ptr<Tree>& child : _grafts) child->_update_inds();
+  if (_par) _par->_n_total += _n_total;
 }
 
 bool Tree::_is_fake() const {
@@ -337,22 +332,14 @@ void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction
       fake_root->_children_storage.resize(_n_vert());
       for (Row_index ind(n_dim, 2, dir.i_dim[i_side]); ind; ++ind) {
         Tree* t = trees[i_side][ind.i_face_qpoint()];
+        HEXED_ASSERT(t->_par, "The root cannot have a hanging node.")
         std::shared_ptr<Tree> child;
-        if (t->_par) {
-          for (std::shared_ptr<Tree>& c : t->_par->_children_storage) if (c.get() == t) child = c;
+        if (t->_is_graft) {
+          for (std::shared_ptr<Tree>& c : t->_par->_grafts) if (c.get() == t) child = c;
         } else {
-          for (Tree* p : t->_fake_parents) if (p) {
-            for (std::shared_ptr<Tree>& c : p->_children_storage) if (c.get() == t) child = c;
-            HEXED_ASSERT(child.use_count(), "Fake parent/child relationship is not reciprocal.")
-          }
+          for (std::shared_ptr<Tree>& c : t->_par->_children_storage) if (c.get() == t) child = c;
         }
-        // obtain a shared pointer to `t`
-        // without creating any ownership conflicts with existing child or graft pointers
-        if (!child.use_count()) {
-          for (std::unique_ptr<Tree>& g : _grafts) if (g.get() == t) g.release();
-          child.reset(t);
-        }
-        HEXED_ASSERT(child, "Failed to obtain a shared pointer to `t`.")
+        HEXED_ASSERT(child.use_count(), "Failed to obtain a shared pointer to `t`.")
         t->_fake_parents[dir.i_face(i_side)] = fake_root;
         // reroute graft parenthood through `fake_root`
         // assign the appropriate children of `fake_root` to point to `t`
@@ -443,7 +430,7 @@ void Tree::write(std::string file_name) {
   dims[1] = _n_vert() + 1;
   auto child_dset = file.createDataSet("/children", hdf5_utils::type<Int>(), H5::DataSpace(2, dims));
   dims[0] = 0;
-  traverse([&dims](Tree& t){dims[0] += t._graft_par;});
+  traverse([&dims](Tree& t){dims[0] += t._is_graft;});
   dims[1] = 2 + 2*n_dim;
   // The following `DataSet` contains the ref levels and coordinates of grafted `Tree`s
   // in order of increasing `total_index`.
@@ -457,9 +444,9 @@ void Tree::write(std::string file_name) {
       hdf5_utils::write<Int>(child_dset, t.total_index(), i_child, -1);
     }
     hdf5_utils::write<Int>(child_dset, t.total_index(), t._n_vert(), t.get_status());
-    if (t._graft_par) {
+    if (t._is_graft) {
       hdf5_utils::write(graft_dset, graft_row, 0, t.total_index());
-      hdf5_utils::write(graft_dset, graft_row, 1, t._graft_par->total_index());
+      hdf5_utils::write(graft_dset, graft_row, 1, t._par->total_index());
       for (int i_dim = 0; i_dim < t.n_dim; ++i_dim) {
         hdf5_utils::write<Int>(graft_dset, graft_row, 2 + i_dim, t._ref_level[i_dim]);
         hdf5_utils::write(graft_dset, graft_row, 2 + t.n_dim + i_dim, t._coords[i_dim]);
@@ -505,10 +492,10 @@ int Tree::_compare_ref_level(Tree* tree0, Tree* tree1, Tree::_Transformation tra
 }
 
 Tree* Tree::_find_parent(int i_face) {
-  if (_par) return _par;
   if (i_face >= 0) {
     if (_fake_parents[i_face]) return _fake_parents[i_face];
   }
+  if (_par) return _par;
   HEXED_THROW("No (real or fake) parents.") throw;
 }
 
@@ -616,7 +603,7 @@ Tree* Tree::find_index(Int index) {
     Tree* result = c->find_index(index);
     if (result) return result;
   }
-  for (Tree* c : _graft_children.theirs()) {
+  for (std::shared_ptr<Tree>& c : _grafts) {
     Tree* result = c->find_index(index);
     if (result) return result;
   }

@@ -139,6 +139,7 @@ class Tree : public Mortal {
   //! If it is the root, then this is `nullptr`.
   Tree* parent();
   Tree* graft_parent(); //!< \brief If grafted, the tree `this` was created from. Otherwise `nullptr`.
+  Tree* any_parent(); //!< \brief Either `parent()` or `graft_parent()`, whichever (if either) is not null.
   //! \details If this cell has been refined, then this vector contains pointers to its children.
   //! If it has not, the vector is empty.
   std::vector<Tree*> children();
@@ -370,10 +371,8 @@ class Tree : public Mortal {
   Int _total_index;
   Int _n_total;
   Tree* _par;
-  Reciprocal_ptr<Tree, Tree> _graft_par;
-  Reciprocal_list<Tree, Tree> _graft_children;
   std::vector<std::shared_ptr<Tree>> _children_storage;
-  std::vector<std::unique_ptr<Tree>> _grafts;
+  std::vector<std::shared_ptr<Tree>> _grafts;
   std::vector<std::unique_ptr<_Connection>> _connections;
   std::vector<_Connection*> _face_connections;
   std::vector<Tree*> _fake_parents;
