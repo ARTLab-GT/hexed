@@ -31,9 +31,7 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
 , _root_sz{root_size}
 , _ref_level{root_ref_level(0, n_dim).copy()}
 , _coords{root_coords(0, n_dim).copy()}
-, _leaf_index{-1}
 , _total_index{-1}
-, _n_leaves{0}
 , _n_total{0}
 , _par{nullptr}
 , _graft_par{this}
@@ -151,9 +149,7 @@ Mat<> Tree::nominal_position() const {
 
 Mat<> Tree::center() const {return nominal_position() + .5*nominal_shape();}
 
-Int Tree::leaf_index() const {return _leaf_index;}
 Int Tree::total_index() const {return _total_index;}
-Int Tree::n_leaves() const {return _n_leaves;}
 Int Tree::n_total() const {return _n_total;}
 
 int Tree::get_desired_refinement(int i_dim) const {
@@ -275,18 +271,14 @@ void Tree::_update_inds() {
   if (_is_fake()) return;
   Tree* p = _graft_par ? _graft_par.get() : _par;
   if (p) {
-    _leaf_index = p->_leaf_index + p->_n_leaves;
     _total_index = p->_total_index + p->_n_total;
   } else {
-    _leaf_index = 0;
     _total_index = 0;
   }
   _n_total = 1;
-  _n_leaves = is_leaf();
   for (Tree* child : unique_children()) child->_update_inds();
   for (Tree* child : _graft_children.theirs()) child->_update_inds();
   if (p) {
-    p->_n_leaves += _n_leaves;
     p->_n_total += _n_total;
   }
 }
@@ -615,17 +607,17 @@ Tree::Connection_neighbors Tree::find_connection_neighbors(int i_face) {
   return neighbors;
 }
 
-Tree* Tree::find_index(Int index, bool leaf) {
-  Int i = leaf ? _leaf_index : _total_index;
-  Int n = leaf ? _n_leaves : _n_total;
+Tree* Tree::find_index(Int index) {
+  Int i = _total_index;
+  Int n = _n_total;
   if (index < i || index >= i + n) return nullptr;
   if (index == i) return this;
   for (Tree* c : unique_children()) {
-    Tree* result = c->find_index(index, leaf);
+    Tree* result = c->find_index(index);
     if (result) return result;
   }
   for (Tree* c : _graft_children.theirs()) {
-    Tree* result = c->find_index(index, leaf);
+    Tree* result = c->find_index(index);
     if (result) return result;
   }
   HEXED_THROW("corrupted index") throw;

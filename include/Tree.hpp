@@ -104,19 +104,6 @@ class Tree : public Mortal {
    */
   Mat<> nominal_position() const;
   Mat<> center() const; //!< return the center of this tree element
-  //! \brief Lowest index of the leaves of this tree in a global ordering.
-  //! \details Every leaf is assigned an index that uniquely identifies it in the global tree (starting with 0).
-  //! If `this` is a leaf, then `leaf_index()` returns that index.
-  //! If `this` is not a leaf, then `leaf_index()` returns the lowest index of all the leaves descended from `this`.
-  //! New elements created by refinement/coarsening will have an index of -1 until `update_indices()` is called
-  //! to recompute the indices of the entire tree.
-  //! All leaves descended from `this` will have consecutive indices,
-  //! implying that the difference between the lowest and highest indices is equal to `n_leaves() - 1`.
-  //! \warning
-  //! Any modifications to the tree (refinement, unrefinement, grafting)
-  //! will invalidate the indices of any leaves that formerly had higher indices than the modified leaves.
-  //! Indices will not be accurate again until `update_indices()` is called on the root.
-  Int leaf_index() const;
   //! \brief An index that uniquely identifies this branch in the whole tree (not just the leaves).
   //! \details All `Tree` instances are assigned indices that uniquely and consecutively identify them
   //! among all `Tree`s descended from the same root.
@@ -129,12 +116,6 @@ class Tree : public Mortal {
   //! will invalidate the indices of any leaves that formerly had higher indices than the modified leaves.
   //! Indices will not be accurate again until `update_indices()` is called on the root.
   Int total_index() const;
-  //! \brief The number of leaves descended from `this`.
-  //! \warning This count is computed by `update_indices()`.
-  //! As a result, `n_leaves()` is inexpensive to call,
-  //! but modifications to any of the descendents of `this` will cause it to be inaccurate until `update_indices()`
-  //! is called again.
-  Int n_leaves() const;
   //! \brief Returns the total number of trees descended from `this`.
   //! \details Includes leaves, non-leavs, grafts, and `this` itself.
   //! \warning This count is computed by `update_indices()`.
@@ -296,7 +277,7 @@ class Tree : public Mortal {
   //! \details If `leaf` is true, finds a tree with the specified leaf index.
   //! Otherwise, finds a tree with the specified total index.
   //! If there is not tree with the specified index descended from `this`, returns `nullptr`.
-  Tree* find_index(Int index, bool leaf = false);
+  Tree* find_index(Int index);
   Array<int> needs_refine(std::function<bool(Tree*)> include);
   void visualize(std::string format, std::string name);
   //!\}
@@ -386,9 +367,7 @@ class Tree : public Mortal {
   double _root_sz;
   Array<int> _ref_level;
   Array<Int> _coords;
-  Int _leaf_index;
   Int _total_index;
-  Int _n_leaves;
   Int _n_total;
   Tree* _par;
   Reciprocal_ptr<Tree, Tree> _graft_par;
