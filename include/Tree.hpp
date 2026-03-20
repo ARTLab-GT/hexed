@@ -373,8 +373,7 @@ class Tree : public Mortal {
   Tree* _par;
   std::vector<std::shared_ptr<Tree>> _children_storage;
   std::vector<std::shared_ptr<Tree>> _grafts;
-  std::vector<std::unique_ptr<_Connection>> _connections;
-  std::vector<_Connection*> _face_connections;
+  std::vector<std::shared_ptr<_Connection>> _face_connections;
   std::vector<Tree*> _fake_parents;
   int _status;
   bool _is_graft;

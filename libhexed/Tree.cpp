@@ -196,7 +196,8 @@ bool Tree::is_refined(int i_dim) {
 }
 
 bool Tree::has_graft_connection() {
-  return std::any_of(_face_connections.begin(), _face_connections.end(), [](_Connection* c)->bool{return c;});
+  auto pred = [](std::shared_ptr<_Connection>& c)->bool{return c.use_count();};
+  return std::any_of(_face_connections.begin(), _face_connections.end(), pred);
 }
 
 std::vector<Tree*> Tree::refine(std::vector<bool> dims) {
@@ -249,11 +250,10 @@ Tree* Tree::graft(Array<int> ref_level, Array<Int> coords) {
 
 void Tree::delete_grafts() {
   auto task = [](Tree& t) {
-    for (_Connection*& c : t._face_connections) c = nullptr;
+    for (std::shared_ptr<_Connection>& c : t._face_connections) c.reset();
     t._grafts.clear();
   };
   traverse(task, true);
-  _connections.clear();
 }
 
 void Tree::update_indices() {
@@ -290,8 +290,7 @@ void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction
   for (int i_side = 0; i_side < 2; ++i_side) {
     HEXED_ASSERT((Int)trees[i_side].size() == math::pow(2, n_dim - 1), "Wrong number of trees provided for connection.")
   }
-  _connections.emplace_back(std::make_unique<_Connection>(std::array<Tree*, 2>{trees[0][0], trees[1][0]}, dir));
-  auto con = _connections.back().get();
+  auto con = std::make_shared<_Connection>(std::array<Tree*, 2>{trees[0][0], trees[1][0]}, dir);
   for (int i_side = 0; i_side < 2; ++i_side) {
     auto predicate = [&con, i_side](Tree* t){return t == con->trees[i_side];};
     if (!std::all_of(trees[i_side].begin(), trees[i_side].end(), predicate)) {
@@ -455,22 +454,35 @@ void Tree::write(std::string file_name) {
     }
   };
   traverse(task);
-  dims[0] = _connections.size();
+  auto count_cons = [&dims](Tree& t) {
+    for (int i_face = 0; i_face < 2*t.n_dim; ++i_face) {
+      if (t._face_connections[i_face].use_count()) ++dims[0];
+    }
+  };
+  traverse(count_cons, true);
+  dims[0] /= 2; // all connections should be counted twice, once for each participating Tree
   dims[1] = _n_vert() + 7;
   auto connection_dset = file.createDataSet("/connections", hdf5_utils::type<Int>(), H5::DataSpace(2, dims));
-  for (int i_con = 0; i_con < (Int)_connections.size(); ++i_con) {
-    auto& con = *_connections[i_con];
-    for (int i_side = 0; i_side < 2; ++i_side) {
-      for (Row_index ind(n_dim, 2, con.direction.i_dim[i_side]); ind; ++ind) {
-        Tree* tree = con.trees[i_side];
-        if (tree->_is_fake()) tree = tree->_children_storage[ind.i_qpoint(con.direction.face_sign[i_side])].get();
-        hdf5_utils::write(connection_dset, i_con, i_side*_n_vert()/2 + ind.i_face_qpoint(), tree->total_index());
+  Int i_con = 0;
+  auto write_cons = [&](Tree& t) {
+    for (int i_face = 0; i_face < 2*n_dim; ++i_face) if (t._face_connections[i_face].use_count()) {
+      auto& con = *t._face_connections[i_face];
+      if (con.trees[0] == &t) {
+        for (int i_side = 0; i_side < 2; ++i_side) {
+          for (Row_index ind(n_dim, 2, con.direction.i_dim[i_side]); ind; ++ind) {
+            Tree* tree = con.trees[i_side];
+            if (tree->_is_fake()) tree = tree->_children_storage[ind.i_qpoint(con.direction.face_sign[i_side])].get();
+            hdf5_utils::write(connection_dset, i_con, i_side*_n_vert()/2 + ind.i_face_qpoint(), tree->total_index());
+          }
+          hdf5_utils::write<Int>(connection_dset, i_con, i_side + _n_vert(), con.direction.i_dim[i_side]);
+          hdf5_utils::write<Int>(connection_dset, i_con, i_side + _n_vert() + 2, con.direction.face_sign[i_side]);
+        }
+        hdf5_utils::write<Int>(connection_dset, i_con, _n_vert() + 4, con.direction.rotate);
+        ++i_con;
       }
-      hdf5_utils::write<Int>(connection_dset, i_con, i_side + _n_vert(), con.direction.i_dim[i_side]);
-      hdf5_utils::write<Int>(connection_dset, i_con, i_side + _n_vert() + 2, con.direction.face_sign[i_side]);
     }
-    hdf5_utils::write<Int>(connection_dset, i_con, _n_vert() + 4, con.direction.rotate);
-  }
+  };
+  traverse(write_cons, true);
 }
 
 // the return value can be 0, 1, or 2, indicating the following:
@@ -792,7 +804,7 @@ void Tree::_interchange_aniso_ref() {
   std::vector<bool> all_refined(n_dim, true);
   bool allowed = true;
   for (auto& child : _children_storage) {
-    for (_Connection* c : child->_face_connections) allowed = allowed && !c;
+    for (std::shared_ptr<_Connection>& c : child->_face_connections) allowed = allowed && !c;
     for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
       bool ref = child->is_refined(i_dim);
       any_refined[i_dim] = any_refined[i_dim] || ref;
@@ -839,7 +851,7 @@ void Tree::_collapse_aniso_ref() {
   while (collapse) {
     for (auto& child : _children_storage) {
       collapse = collapse && !child->is_leaf();
-      for (_Connection* c : child->_face_connections) collapse = collapse && !c;
+      for (std::shared_ptr<_Connection>& c : child->_face_connections) collapse = collapse && !c;
       for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
         collapse = collapse && !(child->is_refined(i_dim) && is_refined(i_dim));
       }
