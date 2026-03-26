@@ -20,6 +20,14 @@ Tree::Info Tree::Address::info() {
   return i;
 }
 
+Tree::Connectivity Tree::Address::connectivity() {
+  HEXED_ASSERT(_tree, "null address")
+  Connectivity con;
+  for (Tree* p : _tree->_fake_parents) con.fake_parents.emplace_back(p);
+  for (std::shared_ptr<Connection>& c : _tree->_face_connections) if (c.use_count()) con.connections.push_back(*c);
+  return con;
+}
+
 Tree::Address::operator bool() const {
   return _tree;
 }
