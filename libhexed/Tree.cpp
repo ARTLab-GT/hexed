@@ -6,6 +6,28 @@
 
 namespace hexed {
 
+Tree::Address::Address(Tree* t) : _tree{t} {}
+
+Tree::Info Tree::Address::info() {
+  HEXED_ASSERT(_tree, "null address")
+  Info i {
+    .element_index = _tree->element_index,
+    .ref_level = _tree->_ref_level.copy(),
+    .coords = _tree->_coords.copy(),
+    .parent = _tree->parent(),
+  };
+  for (Tree* c : _tree->children()) i.children.emplace_back(c);
+  return i;
+}
+
+Tree::Address::operator bool() const {
+  return _tree;
+}
+
+bool operator==(Tree::Address addr0, Tree::Address addr1) {
+  return addr0._tree == addr1._tree;
+}
+
 std::array<std::vector<Element*>, 2> Tree::Connection_neighbors::elements() {
   std::array<std::vector<Element*>, 2> elems;
   for (int i_side = 0; i_side < 2; ++i_side) {
@@ -196,7 +218,7 @@ bool Tree::is_refined(int i_dim) {
 }
 
 bool Tree::has_graft_connection() {
-  auto pred = [](std::shared_ptr<_Connection>& c)->bool{return c.use_count();};
+  auto pred = [](std::shared_ptr<Connection>& c)->bool{return c.use_count();};
   return std::any_of(_face_connections.begin(), _face_connections.end(), pred);
 }
 
@@ -250,7 +272,7 @@ Tree* Tree::graft(Array<int> ref_level, Array<Int> coords) {
 
 void Tree::delete_grafts() {
   auto task = [](Tree& t) {
-    for (std::shared_ptr<_Connection>& c : t._face_connections) c.reset();
+    for (std::shared_ptr<Connection>& c : t._face_connections) c.reset();
     t._grafts.clear();
   };
   traverse(task, true);
@@ -290,7 +312,7 @@ void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction
   for (int i_side = 0; i_side < 2; ++i_side) {
     HEXED_ASSERT((Int)trees[i_side].size() == math::pow(2, n_dim - 1), "Wrong number of trees provided for connection.")
   }
-  auto con = std::make_shared<_Connection>(std::array<Tree*, 2>{trees[0][0], trees[1][0]}, dir);
+  auto con = std::make_shared<Connection>(std::array<Tree*, 2>{trees[0][0], trees[1][0]}, dir);
   for (int i_side = 0; i_side < 2; ++i_side) {
     auto predicate = [&con, i_side](Tree* t){return t == con->trees[i_side];};
     if (!std::all_of(trees[i_side].begin(), trees[i_side].end(), predicate)) {
@@ -804,7 +826,7 @@ void Tree::_interchange_aniso_ref() {
   std::vector<bool> all_refined(n_dim, true);
   bool allowed = true;
   for (auto& child : _children_storage) {
-    for (std::shared_ptr<_Connection>& c : child->_face_connections) allowed = allowed && !c;
+    for (std::shared_ptr<Connection>& c : child->_face_connections) allowed = allowed && !c;
     for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
       bool ref = child->is_refined(i_dim);
       any_refined[i_dim] = any_refined[i_dim] || ref;
@@ -851,7 +873,7 @@ void Tree::_collapse_aniso_ref() {
   while (collapse) {
     for (auto& child : _children_storage) {
       collapse = collapse && !child->is_leaf();
-      for (std::shared_ptr<_Connection>& c : child->_face_connections) collapse = collapse && !c;
+      for (std::shared_ptr<Connection>& c : child->_face_connections) collapse = collapse && !c;
       for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
         collapse = collapse && !(child->is_refined(i_dim) && is_refined(i_dim));
       }

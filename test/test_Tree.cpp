@@ -21,7 +21,6 @@ TEST_CASE("Tree") {
   REQUIRE_THAT(tree3.nominal_shape(), Catch::Matchers::RangeEquals(std::vector<double>{.8, .8, .8}, hexed::math::Approx_equal()));
   REQUIRE_THAT(tree3.nominal_position(), Catch::Matchers::RangeEquals(hexed::Mat<3>::Zero(),
                                                                       hexed::math::Approx_equal(0., 1e-16)));
-
   SECTION("root refinement level") {
     hexed::Tree t(2, .3, hexed::Mat<>::Zero(2), hexed::Array<int>::make(3, 4));
     REQUIRE_THAT(t.anisotropic_refinement_level(), Catch::Matchers::RangeEquals(std::vector<int>{3, 4}));
@@ -80,6 +79,31 @@ TEST_CASE("Tree") {
   children[1]->unrefine();
   REQUIRE(children[1]->is_leaf());
   REQUIRE(children[1]->children().empty());
+
+  SECTION("local addressing") {
+    tree2.element_index = 3;
+    hexed::Tree::Address addr0(&tree2);
+    auto info = addr0.info();
+    REQUIRE(info.element_index == 3);
+    REQUIRE_THAT(info.ref_level, Catch::Matchers::RangeEquals(std::vector<int>{0, 0}));
+    REQUIRE_THAT(info.coords, Catch::Matchers::RangeEquals(std::vector<hexed::Int>{0, 0}));
+    hexed::Tree::Address addr1(tree2.children()[0]);
+    hexed::Tree::Address addr2(&tree2);
+    hexed::Tree::Address addr3(nullptr);
+    REQUIRE(addr0);
+    REQUIRE(!addr3);
+    REQUIRE(addr0 == addr0);
+    REQUIRE(addr0 != addr1);
+    REQUIRE(addr0 == addr2);
+    REQUIRE(addr0 != addr3);
+    REQUIRE(!info.parent);
+    REQUIRE_THAT(info.children, Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>{
+      children[0], children[1], children[2], children[3],
+    }));
+    auto info1 = addr1.info();
+    REQUIRE(info1.parent == addr0);
+    REQUIRE(info1.children.empty());
+  }
 
   // traversal
   children[3]->refine();

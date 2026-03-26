@@ -37,6 +37,33 @@ namespace hexed {
  */
 class Tree : public Mortal {
   public:
+  struct Info;
+  struct Connectivity;
+  class Address {
+    public:
+    Address(Tree*);
+    Info info();
+    Connectivity connectivity();
+    operator bool() const;
+    private:
+    Tree* _tree;
+    friend bool operator==(Address, Address);
+  };
+  struct Info {
+    Int element_index;
+    Array<int> ref_level;
+    Array<Int> coords;
+    Address parent;
+    std::vector<Address> children;
+  };
+  struct Connection {
+    std::array<Tree*, 2> trees;
+    Connection_direction direction;
+  };
+  struct Connectivity {
+    std::vector<Address> fake_parents;
+    std::vector<Connection> connections;
+  };
   struct Connection_neighbors {
     std::array<std::vector<Tree*>, 2> trees;
     Connection_direction direction;
@@ -326,10 +353,6 @@ class Tree : public Mortal {
   void traverse(std::function<void(Tree&)> task, bool include_fake = false);
 
   private:
-  struct _Connection {
-    std::array<Tree*, 2> trees;
-    Connection_direction direction;
-  };
   struct _Transformation {
     bool used = false;
     Tree* this_root = nullptr;
@@ -373,12 +396,14 @@ class Tree : public Mortal {
   Tree* _par;
   std::vector<std::shared_ptr<Tree>> _children_storage;
   std::vector<std::shared_ptr<Tree>> _grafts;
-  std::vector<std::shared_ptr<_Connection>> _face_connections;
+  std::vector<std::shared_ptr<Connection>> _face_connections;
   std::vector<Tree*> _fake_parents;
   int _status;
   bool _is_graft;
   unsigned char _desired_refinement;
 };
+
+bool operator==(Tree::Address, Tree::Address);
 
 }
 #endif
