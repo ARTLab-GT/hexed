@@ -10,26 +10,67 @@ Tree::Address::Address(Tree* t) : _tree{t} {}
 
 Tree::Info Tree::Address::info() {
   HEXED_ASSERT(_tree, "null address")
-  Info i {
-    .address = *this,
-    .element_index = _tree->element_index,
-    .ref_level = _tree->_ref_level.copy(),
-    .coords = _tree->_coords.copy(),
-    .parent = _tree->parent(),
+  std::vector<Address> children;
+  std::vector<Address> fake_parents;
+  std::vector<Connection> connections;
+  for (Tree* c : _tree->children()) children.emplace_back(c);
+  for (Tree* p : _tree->_fake_parents) fake_parents.emplace_back(p);
+  for (std::shared_ptr<Connection>& c : _tree->_face_connections) if (c.use_count()) connections.push_back(*c);
+  return {
+    *this,
+    _tree->element_index,
+    _tree->_ref_level.copy(),
+    _tree->_coords.copy(),
+    _tree->parent(),
+    children,
+    fake_parents,
+    connections,
+    _tree->total_index(),
+    _tree->n_total(),
   };
-  for (Tree* c : _tree->children()) i.children.emplace_back(c);
-  for (Tree* p : _tree->_fake_parents) i.fake_parents.emplace_back(p);
-  for (std::shared_ptr<Connection>& c : _tree->_face_connections) if (c.use_count()) i.connections.push_back(*c);
-  return i;
+}
+
+Tree& Tree::Address::local() {
+  HEXED_ASSERT(_tree, "null address")
+  return *_tree;
 }
 
 Tree::Address::operator bool() const {
   return _tree;
 }
 
-bool operator==(Tree::Address addr0, Tree::Address addr1) {
-  return addr0._tree == addr1._tree;
+bool operator==(Tree::Address addr0, Tree::Address addr1) {return addr0._tree == addr1._tree;}
+bool operator==(Tree::Address addr, Tree* ptr) {return addr == Tree::Address(ptr);}
+bool operator==(Tree* ptr, Tree::Address addr) {return addr == ptr;}
+
+Array<int> Tree::get_direction(int i_face, int n_dim) {
+  Array<int> dir = Array<int>::make_uniform({n_dim}, 0);
+  dir[i_face/2] = math::sign(i_face%2);
+  return dir;
 }
+
+Tree::Address Tree::Info::find_neighbor(Array<int> direction) {
+  HEXED_ASSERT(direction.size() >= n_dim(), "`direction` has too few elements");
+  return address.local()._neighbor(direction).neighbor;
+}
+
+Tree::Address Tree::Info::find_neighbor(int i_face) {
+  return find_neighbor(get_direction(i_face, n_dim()));
+}
+
+Tree::Info::Info(Address addr, Int elem_ind, Array<int> rl, Array<Int> c, Address par, std::vector<Address> child,
+                 std::vector<Address> fake, std::vector<Connection> cons, Int tot_ind, Int n_tot)
+: address{addr}
+, element_index{elem_ind}
+, ref_level{rl}
+, coords{c}
+, parent{par}
+, children{child}
+, fake_parents{fake}
+, connections{cons}
+, _total_index{tot_ind}
+, _n_total{n_tot}
+{}
 
 std::array<std::vector<Element*>, 2> Tree::Connection_neighbors::elements() {
   std::array<std::vector<Element*>, 2> elems;
@@ -425,19 +466,12 @@ Tree* Tree::find_leaf(Mat<> nom_pos) {
   return this;
 }
 
-Tree* Tree::find_neighbor(Array<int> direction) {
-  HEXED_ASSERT(direction.size() >= n_dim, "`direction` has too few elements");
-  return _neighbor(direction).neighbor;
+Tree::Address Tree::find_neighbor(Array<int> direction) {
+  return Address(this).info().find_neighbor(direction);
 }
 
-Tree* Tree::find_neighbor(int i_face) {
-  return find_neighbor(get_direction(i_face, n_dim));
-}
-
-Array<int> Tree::get_direction(int i_face, int n_dim) {
-  Array<int> dir = Array<int>::make_uniform({n_dim}, 0);
-  dir[i_face/2] = math::sign(i_face%2);
-  return dir;
+Tree::Address Tree::find_neighbor(int i_face) {
+  return Address(this).info().find_neighbor(i_face);
 }
 
 void Tree::write(std::string file_name) {

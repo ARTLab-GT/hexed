@@ -28,6 +28,11 @@ bool exists(Tree* tree) {
   return false;
 }
 
+bool exists(Tree::Address addr) {
+  if (!addr) return false;
+  return exists(&addr.local()); //! \todo make this work for remote addresses
+}
+
 namespace dijkstra {
   struct Node {
     next::Vertex* vert;
@@ -1950,8 +1955,7 @@ void Accessible_mesh::connect_new() {
     auto task = [&n_cons, &connect_indices, this](Tree& t) {
       if (t.element_index < 0) return;
       for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
-        Tree* n = t.find_neighbor(i_face);
-        if (n) {
+        if (t.find_neighbor(i_face)) {
           Tree::Connection_neighbors neighbs;
           try {
             neighbs = t.find_connection_neighbors(i_face);
@@ -2163,10 +2167,11 @@ void Accessible_mesh::delete_bad_extrusions() {
         for (int i_face = 0; i_face < 2*nd; ++i_face) {
           // if any hanging-node face is partially covered by fine elements, delete the fine elements
           auto neighbors = elem.tree->find_neighbors(compute_direction(nd, i_face));
-          bool all_exist = neighbors.size() && std::all_of(neighbors.begin(), neighbors.end(), exists);
+          bool(*ex)(Tree*) = exists;
+          bool all_exist = neighbors.size() && std::all_of(neighbors.begin(), neighbors.end(), ex);
           exposed[i_face] = !all_exist && elem.tree->find_neighbor(compute_direction(nd, i_face));
           if (neighbors.size() > 1) {
-            if (std::any_of(neighbors.begin(), neighbors.end(), exists) && !all_exist) {
+            if (std::any_of(neighbors.begin(), neighbors.end(), ex) && !all_exist) {
               changed = true;
               for (Tree* n : neighbors) if (n->elem) {
                 #pragma omp atomic write
@@ -2215,8 +2220,8 @@ void Accessible_mesh::delete_bad_extrusions() {
               }
             } else {
               // if the edge is partially covered with fine elements, delete them
-              if (  !std::all_of(diag_neighbs.begin(), diag_neighbs.end(), exists)
-                  && std::any_of(diag_neighbs.begin(), diag_neighbs.end(), exists)) {
+              if (  !std::all_of(diag_neighbs.begin(), diag_neighbs.end(), ex)
+                  && std::any_of(diag_neighbs.begin(), diag_neighbs.end(), ex)) {
                 changed = true;
                 for (Tree* n : diag_neighbs) {
                   if (n->elem) {
@@ -2480,10 +2485,11 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
       }
     }
     if (direction.abs().extreme(1)) { // if the element is on an extremal boundary
-      Tree* n = elem.tree->find_neighbor(direction);
+      Tree::Address n = elem.tree->find_neighbor(direction);
       if (!n) continue;
-      if (!n->elem) continue;
-      Array<int> des_ref = n->elem->tree->desired_refinement_level() - elem.tree->anisotropic_refinement_level();
+      auto info = n.info();
+      if (info.element_index < 0) continue;
+      Array<int> des_ref = n.local().desired_refinement_level() - elem.tree->anisotropic_refinement_level();
       for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
         if (direction[i_dim] != 0) {
           elem.tree->set_desired_refinement(i_dim, std::max(-1, std::min(1, des_ref[i_dim])));
@@ -2854,8 +2860,9 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
         if (exists(elem.tree.get())) {
           elem.tree->set_status(1);
           for (int i_face = 0; i_face < 2*nd; ++i_face) {
-            Tree* neighbor = elem.tree->find_neighbor(compute_direction(nd, i_face));
-            if (neighbor) {
+            auto neighbor_addr = elem.tree->find_neighbor(compute_direction(nd, i_face));
+            if (neighbor_addr) {
+              Tree* neighbor = &neighbor_addr.local();
               if (!exists(neighbor)) {
                 if (neighbor->refinement_level() > elem.refinement_level()) {
                   Tree* p = neighbor->parent();
@@ -2876,8 +2883,8 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
                 } else if (neighbor->refinement_level() < elem.refinement_level()) {
                   int min_rl = std::numeric_limits<int>::max();
                   for (int j_face = 0; j_face < 2*nd; ++j_face) {
-                    Tree* n = neighbor->find_neighbor(compute_direction(nd, j_face));
-                    if (exists(n)) min_rl = std::min(min_rl, n->refinement_level());
+                    auto n = neighbor->find_neighbor(compute_direction(nd, j_face));
+                    if (exists(n)) min_rl = std::min(min_rl, n.info().ref_level.extreme(0));
                   }
                   if (neighbor->refinement_level() < min_rl) {
                     changed = true;

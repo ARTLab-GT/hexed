@@ -42,6 +42,7 @@ class Tree : public Mortal {
     public:
     Address(Tree*);
     Info info();
+    Tree& local();
     operator bool() const;
     private:
     Tree* _tree;
@@ -54,12 +55,37 @@ class Tree : public Mortal {
   struct Info {
     Address address;
     Int element_index;
+    inline int n_dim() const {return ref_level.size();}
+    inline int total_index() const {return _total_index;}
+    inline int n_total() const {return _n_total;}
     Array<int> ref_level;
     Array<Int> coords;
     Address parent;
     std::vector<Address> children;
     std::vector<Address> fake_parents;
     std::vector<Connection> connections;
+
+    /*! \brief Finds a leaf neighbor of this element in the specified direction.
+     * \details Recursively searches the entire `Tree` (all decendents of this element's root) for the nearest element
+     * which is a leaf and whose vertex 0 is in the direction specified by `direction` from this element's vertex 0.
+     * All elements of `direction` must be -1, 0, 1.
+     * If no neighbor is found, `nullptr` is returned.
+     * \note
+     * If exactly one element of `direction` is nonzero, this function finds a face neighbor.
+     * If there are multiple neighbors on the same face, the one with the lowest coordinates is returned
+     * and other neighbors can be found by locating the appropriate neighbors of that cell.
+     * If more than one element of `direction` is nonzero, then edge or vertex neighbors are returned.
+     * \todo document behavior for grafted connections
+     */
+    Address find_neighbor(Array<int> direction);
+    //! \brief Equivalent to `find_neighbor(Array<int>)` with `direction[i_face/2] == math::sign(i_face%2)`.
+    Address find_neighbor(int i_face);
+    private:
+    Info(Address, Int, Array<int>, Array<Int>, Address, std::vector<Address>, std::vector<Address>,
+         std::vector<Connection>, Int, Int);
+    Int _total_index;
+    Int _n_total;
+    friend class Address;
   };
   struct Connection_neighbors {
     std::array<std::vector<Tree*>, 2> trees;
@@ -279,9 +305,9 @@ class Tree : public Mortal {
    * If more than one element of `direction` is nonzero, then edge or vertex neighbors are returned.
    * \todo document behavior for grafted connections
    */
-  Tree* find_neighbor(Array<int> direction);
+  Address find_neighbor(Array<int> direction);
   //! \brief Equivalent to `find_neighbor(Array<int>)` with `direction[i_face/2] == math::sign(i_face%2)`.
-  Tree* find_neighbor(int i_face);
+  Address find_neighbor(int i_face);
   /*! \brief Finds all leaf neighbors of this element in a specified direction.
    * \details Finds all elements in the entire tree which border on this one in a given direction.
    * If the neighbors have the same or lower refinement level, this vector will contain one element
@@ -401,6 +427,8 @@ class Tree : public Mortal {
 };
 
 bool operator==(Tree::Address, Tree::Address);
+bool operator==(Tree::Address, Tree*);
+bool operator==(Tree*, Tree::Address);
 
 }
 #endif
