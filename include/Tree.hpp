@@ -53,17 +53,17 @@ class Tree : public Mortal {
     Connection_direction direction;
   };
   struct Info {
-    Address address;
-    Int element_index;
-    inline int n_dim() const {return ref_level.size();}
+    inline Address address() {return _address;}
+    inline Int element_index() const {return _element_index;}
+    inline int n_dim() const {return _ref_level.size();}
     inline int total_index() const {return _total_index;}
     inline int n_total() const {return _n_total;}
-    Array<int> ref_level;
-    Array<Int> coords;
-    Address parent;
-    std::vector<Address> children;
-    std::vector<Address> fake_parents;
-    std::vector<Connection> connections;
+    inline const Array<int> ref_level() const {return _ref_level();}
+    inline const Array<Int> coords() const {return _coords();}
+    inline Address parent() {return _parent;}
+    inline std::vector<Address> children() {return _children;}
+    inline std::vector<Address> fake_parents() {return _fake_parents;}
+    inline std::vector<Connection> connections() {return _connections;}
 
     /*! \brief Finds a leaf neighbor of this element in the specified direction.
      * \details Recursively searches the entire `Tree` (all decendents of this element's root) for the nearest element
@@ -83,8 +83,16 @@ class Tree : public Mortal {
     private:
     Info(Address, Int, Array<int>, Array<Int>, Address, std::vector<Address>, std::vector<Address>,
          std::vector<Connection>, Int, Int);
+    Address _address;
+    Int _element_index;
     Int _total_index;
     Int _n_total;
+    Array<int> _ref_level;
+    Array<Int> _coords;
+    Address _parent;
+    std::vector<Address> _children;
+    std::vector<Address> _fake_parents;
+    std::vector<Connection> _connections;
     friend class Address;
   };
   struct Connection_neighbors {
@@ -210,6 +218,7 @@ class Tree : public Mortal {
   bool is_leaf(); //!< \brief gives the same result as `children().empty()`
   bool is_refined(int i_dim);
   bool has_graft_connection();
+  inline Info info() {return Address(this).info();}
   //!\}
 
   //! \name modifiers
@@ -293,21 +302,6 @@ class Tree : public Mortal {
    * You are only guaranteed to get _an_ element that contains the point.
    */
   Tree* find_leaf(Mat<> nominal_position);
-  /*! \brief Finds a leaf neighbor of this element in the specified direction.
-   * \details Recursively searches the entire `Tree` (all decendents of this element's root) for the nearest element
-   * which is a leaf and whose vertex 0 is in the direction specified by `direction` from this element's vertex 0.
-   * All elements of `direction` must be -1, 0, 1.
-   * If no neighbor is found, `nullptr` is returned.
-   * \note
-   * If exactly one element of `direction` is nonzero, this function finds a face neighbor.
-   * If there are multiple neighbors on the same face, the one with the lowest coordinates is returned
-   * and other neighbors can be found by locating the appropriate neighbors of that cell.
-   * If more than one element of `direction` is nonzero, then edge or vertex neighbors are returned.
-   * \todo document behavior for grafted connections
-   */
-  Address find_neighbor(Array<int> direction);
-  //! \brief Equivalent to `find_neighbor(Array<int>)` with `direction[i_face/2] == math::sign(i_face%2)`.
-  Address find_neighbor(int i_face);
   /*! \brief Finds all leaf neighbors of this element in a specified direction.
    * \details Finds all elements in the entire tree which border on this one in a given direction.
    * If the neighbors have the same or lower refinement level, this vector will contain one element

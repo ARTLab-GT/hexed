@@ -85,10 +85,10 @@ TEST_CASE("Tree") {
     hexed::Tree::Address addr0(&tree2);
     REQUIRE(&addr0.local() == &tree2);
     auto info = addr0.info();
-    REQUIRE(info.element_index == 3);
+    REQUIRE(info.element_index() == 3);
     REQUIRE(info.n_dim() == 2);
-    REQUIRE_THAT(info.ref_level, Catch::Matchers::RangeEquals(std::vector<int>{0, 0}));
-    REQUIRE_THAT(info.coords, Catch::Matchers::RangeEquals(std::vector<hexed::Int>{0, 0}));
+    REQUIRE_THAT(info.ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{0, 0}));
+    REQUIRE_THAT(info.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{0, 0}));
     hexed::Tree::Address addr1(tree2.children()[0]);
     hexed::Tree::Address addr2(&tree2);
     hexed::Tree::Address addr3(nullptr);
@@ -99,15 +99,15 @@ TEST_CASE("Tree") {
     REQUIRE(addr0 != addr1);
     REQUIRE(addr0 == addr2);
     REQUIRE(addr0 != addr3);
-    REQUIRE(!info.parent);
-    REQUIRE_THAT(info.children, Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>{
+    REQUIRE(!info.parent());
+    REQUIRE_THAT(info.children(), Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>{
       children[0], children[1], children[2], children[3],
     }));
     auto info1 = addr1.info();
-    REQUIRE(info1.parent == addr0);
-    REQUIRE(info1.children.empty());
-    REQUIRE_THAT(info.fake_parents, Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>(4, nullptr)));
-    REQUIRE(info.connections.empty());
+    REQUIRE(info1.parent() == addr0);
+    REQUIRE(info1.children().empty());
+    REQUIRE_THAT(info.fake_parents(), Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>(4, nullptr)));
+    REQUIRE(info.connections().empty());
   }
 
   // traversal
@@ -119,14 +119,15 @@ TEST_CASE("Tree") {
   REQUIRE(tree2.find_leaf(4, hexed::Array<hexed::Int>::make(9, 9)) == children[3]->children()[0]->children()[0]);
   REQUIRE(tree2.find_leaf(4, hexed::Array<hexed::Int>::make(9, 9), hexed::Array<int>::make(1, 1))
           == children[3]->children()[0]->children()[0]);
-  REQUIRE(tree2.find_leaf(hexed::Mat<2>{.1 + 7.*(.5 + .125 + .01), .3 + 7.*(.5 + .01)}) == children[3]->children()[0]->children()[2]);
-  REQUIRE(children[1]->find_neighbor(hexed::Array<int>::make(0, 1)) == nullptr);
-  REQUIRE(children[1]->find_neighbor(hexed::Array<int>::make(0, -1)) == children[0]);
-  REQUIRE(children[1]->find_neighbor(hexed::Array<int>::make(1, -1)) == children[2]);
-  REQUIRE(children[1]->find_neighbor(hexed::Array<int>::make(1, 0)) == children[3]->children()[0]->children()[0]);
-  REQUIRE(children[3]->children()[0]->children()[0]->find_neighbor(hexed::Array<int>::make(-1, 0)) == children[1]);
-  REQUIRE(children[3]->children()[0]->children()[0]->find_neighbor(hexed::Array<int>::make(0, 1)) == children[3]->children()[0]->children()[1]);
-  REQUIRE(children[3]->children()[1]->find_neighbor(hexed::Array<int>::make(0, -1)) == children[3]->children()[0]->children()[1]);
+  REQUIRE(tree2.find_leaf(hexed::Mat<2>{.1 + 7.*(.5 + .125 + .01), .3 + 7.*(.5 + .01)})
+          == children[3]->children()[0]->children()[2]);
+  REQUIRE(children[1]->info().find_neighbor(hexed::Array<int>::make(0, 1)) == nullptr);
+  REQUIRE(children[1]->info().find_neighbor(hexed::Array<int>::make(0, -1)) == children[0]);
+  REQUIRE(children[1]->info().find_neighbor(hexed::Array<int>::make(1, -1)) == children[2]);
+  REQUIRE(children[1]->info().find_neighbor(hexed::Array<int>::make(1, 0)) == children[3]->children()[0]->children()[0]);
+  REQUIRE(children[3]->children()[0]->children()[0]->info().find_neighbor(hexed::Array<int>::make(-1, 0)) == children[1]);
+  REQUIRE(children[3]->children()[0]->children()[0]->info().find_neighbor(hexed::Array<int>::make(0, 1)) == children[3]->children()[0]->children()[1]);
+  REQUIRE(children[3]->children()[1]->info().find_neighbor(hexed::Array<int>::make(0, -1)) == children[3]->children()[0]->children()[1]);
   REQUIRE_THAT(children[3]->children()[1]->find_neighbors(hexed::Array<int>::make(-1, 0)), Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{children[1]}));
   REQUIRE_THAT(children[3]->children()[1]->find_neighbors(hexed::Array<int>::make(1, 0)), Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{children[3]->children()[3]}));
   REQUIRE(children[2]->find_neighbors(hexed::Array<int>::make(1, 0)).empty());
@@ -202,25 +203,25 @@ TEST_CASE("Tree") {
                  Catch::Matchers::RangeEquals(std::vector<double>{.7*.75 + .1, .7*.375 + .2},
                                               hexed::math::Approx_equal()));
     // center = .45, .55
-    REQUIRE(tree.children()[0]->find_neighbor(3) == tree.children()[1]);
+    REQUIRE(tree.children()[0]->info().find_neighbor(3) == tree.children()[1]);
     REQUIRE_THAT(tree.children()[0]->find_neighbors(3),
                  Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{tree.children()[1]}));
-    REQUIRE(tree.children()[0]->find_neighbor(1) == uc[0]);
+    REQUIRE(tree.children()[0]->info().find_neighbor(1) == uc[0]);
     REQUIRE_THAT(tree.children()[0]->find_neighbors(1),
                  Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{uc[0], uc[1]}));
-    REQUIRE(uc[1]->find_neighbor(0) == tree.children()[0]);
+    REQUIRE(uc[1]->info().find_neighbor(0) == tree.children()[0]);
     REQUIRE_THAT(uc[1]->find_neighbors(0),
                  Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{tree.children()[0]}));
-    REQUIRE(uc[1]->find_neighbor(3) == tree.children()[3]);
+    REQUIRE(uc[1]->info().find_neighbor(3) == tree.children()[3]);
     REQUIRE_THAT(uc[1]->find_neighbors(3),
                  Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{tree.children()[3]}));
-    REQUIRE(uc[1]->find_neighbor(2) == uc[0]);
+    REQUIRE(uc[1]->info().find_neighbor(2) == uc[0]);
     REQUIRE_THAT(uc[1]->find_neighbors(2),
                  Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{uc[0]}));
-    REQUIRE(tree.children()[3]->find_neighbor(2) == uc[1]);
+    REQUIRE(tree.children()[3]->info().find_neighbor(2) == uc[1]);
     REQUIRE_THAT(tree.children()[3]->find_neighbors(2),
                  Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{uc[1]}));
-    REQUIRE(uc[1]->find_neighbor(1) == nullptr);
+    REQUIRE(uc[1]->info().find_neighbor(1) == nullptr);
     REQUIRE_THAT(uc[1]->find_neighbors(1),
                  Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{}));
     REQUIRE(tree.find_leaf(hexed::Mat<2>{.2, .7}) == tree.unique_children()[1]);
@@ -292,7 +293,7 @@ TEST_CASE("Tree") {
         child0->refine();
         for (int j_child = 0; j_child < 4; ++j_child) child0->children()[j_child]->refine(1);
       }
-      REQUIRE(uc[1]->unique_children()[0]->unique_children()[1]->unique_children()[3]->find_neighbor(1) ==
+      REQUIRE(uc[1]->unique_children()[0]->unique_children()[1]->unique_children()[3]->info().find_neighbor(1) ==
               uc[1]->unique_children()[2]->unique_children()[1]->unique_children()[1]);
       REQUIRE_THAT(uc[1]->unique_children()[0]->unique_children()[1]->unique_children()[3]->find_neighbors(1),
                    Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{
@@ -328,13 +329,13 @@ TEST_CASE("Tree") {
       REQUIRE(tree.find_leaf(1, hexed::Array<hexed::Int>::make(2, 2, 2), hexed::Array<int>::make(1, 1, 1)) == uc[3]);
       REQUIRE(tree.find_leaf(hexed::Array<int>::make(3, 2, 4), hexed::Array<hexed::Int>::make(3, 1, 9)) == uc[1]);
       REQUIRE(tree.find_leaf(hexed::Array<int>::make(3, 2, 4), hexed::Array<hexed::Int>::make(9, 1, 9)) == nullptr);
-      REQUIRE(uc[3]->find_neighbor(hexed::Array<int>::make(-1, 0, -1)) == uc[0]->unique_children()[0]);
+      REQUIRE(uc[3]->info().find_neighbor(hexed::Array<int>::make(-1, 0, -1)) == uc[0]->unique_children()[0]);
       REQUIRE_THAT(uc[3]->find_neighbors(hexed::Array<int>::make(-1, 0, -1)),
                    Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{
                      uc[0]->unique_children()[0],
                      uc[0]->unique_children()[1],
                    }));
-      REQUIRE(uc[0]->unique_children()[0]->find_neighbor(hexed::Array<int>::make(1, 0, 1)) == uc[3]);
+      REQUIRE(uc[0]->unique_children()[0]->info().find_neighbor(hexed::Array<int>::make(1, 0, 1)) == uc[3]);
       REQUIRE_THAT(uc[0]->unique_children()[0]->find_neighbors(hexed::Array<int>::make(1, 0, 1)),
                    Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{uc[3]}));
       // test aniso ref level collapsing
@@ -369,18 +370,18 @@ TEST_CASE("Tree") {
       auto uc1 = uc[1]->unique_children();
       REQUIRE_THAT(uc1[7]->anisotropic_refinement_level(), Catch::Matchers::RangeEquals(std::vector<int>{2, 1, 1}));
       REQUIRE_THAT(uc1[5]->coordinates(), Catch::Matchers::RangeEquals(std::vector<int>{3, 0, 1}));
-      REQUIRE(uc[0]->find_neighbor(1) == uc1[0]);
+      REQUIRE(uc[0]->info().find_neighbor(1) == uc1[0]);
       REQUIRE_THAT(uc[0]->find_neighbors(1),
                    Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{
                      uc1[0], uc1[1], uc1[2], uc1[3],
                    }));
-      REQUIRE(uc1[1]->find_neighbor(3) == uc1[3]);
+      REQUIRE(uc1[1]->info().find_neighbor(3) == uc1[3]);
       REQUIRE_THAT(uc1[1]->find_neighbors(3),
                    Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{uc1[3]}));
-      REQUIRE(uc1[1]->find_neighbor(1) == uc1[5]);
-      REQUIRE(uc1[3]->find_neighbor(4) == uc1[2]);
-      REQUIRE(uc[0]->unique_children()[4]->find_neighbor(1) == uc1[0]);
-      REQUIRE(uc1[1]->find_neighbor(0) == uc[0]->unique_children()[5]);
+      REQUIRE(uc1[1]->info().find_neighbor(1) == uc1[5]);
+      REQUIRE(uc1[3]->info().find_neighbor(4) == uc1[2]);
+      REQUIRE(uc[0]->unique_children()[4]->info().find_neighbor(1) == uc1[0]);
+      REQUIRE(uc1[1]->info().find_neighbor(0) == uc[0]->unique_children()[5]);
     }
     SECTION("misleading ref levels for `find_connection_neighbors`") {
       tree.refine();
@@ -434,44 +435,46 @@ TEST_CASE("Tree") {
                   std::vector<hexed::Tree*>{&tree, &tree}}, {{0, 1}, {1, 0}});
     REQUIRE(tree.has_graft_connection());
     REQUIRE(graft0->has_graft_connection());
-    REQUIRE(graft0->find_neighbor(0) == nullptr);
-    REQUIRE(graft0->find_neighbor(1) == &tree);
-    REQUIRE(tree.find_neighbor(2) == graft0);
+    REQUIRE(graft0->info().find_neighbor(0) == nullptr);
+    REQUIRE(graft0->info().find_neighbor(1) == &tree);
+    REQUIRE(tree.info().find_neighbor(2) == graft0);
     REQUIRE_THAT(tree.find_neighbors(2), Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0}));
     auto cn = graft0->find_connection_neighbors(1);
     REQUIRE_THAT(cn.trees[0], Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0, graft0}));
     REQUIRE_THAT(cn.trees[1], Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{&tree, &tree}));
     REQUIRE(cn.direction == hexed::Connection_direction{{0, 1}, {1, 0}});
-    REQUIRE(tree.find_neighbor(3) == nullptr);
+    REQUIRE(tree.info().find_neighbor(3) == nullptr);
     REQUIRE_THROWS(graft0->find_connection_neighbors(3));
     cn = tree.find_connection_neighbors(2);
     REQUIRE_THAT(cn.trees[0], Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0, graft0}));
     REQUIRE_THAT(cn.trees[1], Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{&tree, &tree}));
     REQUIRE(cn.direction == hexed::Connection_direction{{0, 1}, {1, 0}});
-    REQUIRE(tree.find_neighbor(3) == nullptr);
+    REQUIRE(tree.info().find_neighbor(3) == nullptr);
     SECTION("graft addressing") {
       hexed::Tree::Address graft_addr(graft0);
       auto info = graft_addr.info();
-      REQUIRE(info.parent == hexed::Tree::Address(nullptr));
-      REQUIRE_THAT(info.fake_parents, Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>(4, nullptr)));
-      REQUIRE(info.connections.size() == 1);
-      REQUIRE_THAT(info.connections[0].trees, Catch::Matchers::RangeEquals(std::array<hexed::Tree*, 2>{graft0, &tree}));
-      REQUIRE(info.connections[0].direction == hexed::Connection_direction{{0, 1}, {1, 0}});
+      REQUIRE(info.parent ()== hexed::Tree::Address(nullptr));
+      REQUIRE_THAT(info.fake_parents(), Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>(4, nullptr)));
+      REQUIRE(info.connections().size() == 1);
+      REQUIRE_THAT(info.connections()[0].trees,
+                   Catch::Matchers::RangeEquals(std::array<hexed::Tree*, 2>{graft0, &tree}));
+      REQUIRE(info.connections()[0].direction == hexed::Connection_direction{{0, 1}, {1, 0}});
     }
     graft0->refine();
     REQUIRE(graft0->children()[0]->root() == graft0);
     REQUIRE(!graft0->children()[0]->is_root());
     REQUIRE(graft0->children()[0]->is_graft());
-    REQUIRE(graft0->children()[1]->find_neighbor(1) == graft0->children()[3]);
+    REQUIRE(graft0->children()[1]->info().find_neighbor(1) == graft0->children()[3]);
     REQUIRE_THAT(graft0->children()[1]->find_neighbors(1),
                  Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0->children()[3]}));
-    REQUIRE(graft0->children()[2]->find_neighbor(1) == &tree);
+    REQUIRE(graft0->children()[2]->info().find_neighbor(1) == &tree);
     REQUIRE_THAT(graft0->children()[2]->find_neighbors(1),
                  Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{&tree}));
-    REQUIRE(graft0->children()[3]->find_neighbor(1) == &tree);
-    REQUIRE(tree.find_neighbor(2) == graft0->children()[2]);
+    REQUIRE(graft0->children()[3]->info().find_neighbor(1) == &tree);
+    REQUIRE(tree.info().find_neighbor(2) == graft0->children()[2]);
     REQUIRE_THAT(tree.find_neighbors(2),
-                 Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0->children()[2], graft0->children()[3]}));
+                 Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{
+                   graft0->children()[2], graft0->children()[3]}));
     for (hexed::Tree::Connection_neighbors cn : {
       graft0->children()[2]->find_connection_neighbors(1),
       graft0->children()[3]->find_connection_neighbors(1),
@@ -482,12 +485,12 @@ TEST_CASE("Tree") {
       REQUIRE(cn.direction == hexed::Connection_direction{{0, 1}, {1, 0}});
     }
     tree.refine();
-    REQUIRE(graft0->children()[2]->find_neighbor(1) == tree.children()[2]);
+    REQUIRE(graft0->children()[2]->info().find_neighbor(1) == tree.children()[2]);
     REQUIRE_THAT(graft0->children()[2]->find_neighbors(1),
                  Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{tree.children()[2]}));
-    REQUIRE(graft0->children()[3]->find_neighbor(1) == tree.children()[0]);
-    REQUIRE(tree.children()[2]->find_neighbor(2) == graft0->children()[2]);
-    REQUIRE(tree.children()[0]->find_neighbor(2) == graft0->children()[3]);
+    REQUIRE(graft0->children()[3]->info().find_neighbor(1) == tree.children()[0]);
+    REQUIRE(tree.children()[2]->info().find_neighbor(2) == graft0->children()[2]);
+    REQUIRE(tree.children()[0]->info().find_neighbor(2) == graft0->children()[3]);
     for (hexed::Tree::Connection_neighbors cn : {
       graft0->children()[3]->find_connection_neighbors(1),
       tree.children()[0]->find_connection_neighbors(2),
@@ -498,7 +501,7 @@ TEST_CASE("Tree") {
     }
     for (int i_child : {2, 3}) graft0->children()[i_child]->refine(0);
     for (int i_child : {0, 2}) tree.children()[i_child]->refine(0);
-    REQUIRE(graft0->children()[2]->unique_children()[0]->find_neighbor(1) ==
+    REQUIRE(graft0->children()[2]->unique_children()[0]->info().find_neighbor(1) ==
             graft0->children()[2]->unique_children()[1]);
     cn = graft0->children()[3]->unique_children()[0]->find_connection_neighbors(1);
     REQUIRE_THAT(cn.trees[0], Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0->children()[3]->unique_children()[0], graft0->children()[3]->unique_children()[0]}));
@@ -507,7 +510,7 @@ TEST_CASE("Tree") {
     REQUIRE_THAT(cn.trees[0], Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{tree.children()[0]->unique_children()[1], tree.children()[0]->unique_children()[1]}));
     REQUIRE_THAT(cn.trees[1], Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{tree.children()[2]->unique_children()[0], tree.children()[2]->unique_children()[0]}));
     REQUIRE(cn.direction == hexed::Connection_direction{{0, 0}, {1, 0}});
-    REQUIRE(graft0->children()[2]->unique_children()[1]->find_neighbor(1) ==
+    REQUIRE(graft0->children()[2]->unique_children()[1]->info().find_neighbor(1) ==
             tree.children()[2]->unique_children()[0]);
     REQUIRE_THAT(graft0->children()[2]->unique_children()[1]->find_neighbors(1),
                  Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{
@@ -522,17 +525,17 @@ TEST_CASE("Tree") {
       REQUIRE_THAT(con.trees[1], Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{tree.children()[0]->unique_children()[0], tree.children()[0]->unique_children()[1]}));
       REQUIRE(con.direction == hexed::Connection_direction{{0, 1}, {1, 0}});
     }
-    REQUIRE(graft0->children()[3]->unique_children()[1]->find_neighbor(1) ==
+    REQUIRE(graft0->children()[3]->unique_children()[1]->info().find_neighbor(1) ==
             tree.children()[0]->unique_children()[0]);
-    REQUIRE(tree.children()[0]->unique_children()[1]->find_neighbor(2) ==
+    REQUIRE(tree.children()[0]->unique_children()[1]->info().find_neighbor(2) ==
             graft0->children()[3]->unique_children()[1]);
     REQUIRE_THAT(tree.children()[0]->unique_children()[0]->find_neighbors(2),
                  Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0->children()[3]->unique_children()[1]}));
     REQUIRE_THAT(tree.children()[0]->unique_children()[1]->find_neighbors(2),
                  Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0->children()[3]->unique_children()[1]}));
-    REQUIRE(tree.children()[2]->unique_children()[1]->find_neighbor(2) ==
+    REQUIRE(tree.children()[2]->unique_children()[1]->info().find_neighbor(2) ==
             graft0->children()[2]->unique_children()[1]);
-    REQUIRE(tree.children()[2]->unique_children()[0]->find_neighbor(2) ==
+    REQUIRE(tree.children()[2]->unique_children()[0]->info().find_neighbor(2) ==
             graft0->children()[2]->unique_children()[1]);
     auto graft1 = tree.graft(hexed::Array<int>::make(0, 0), hexed::Array<hexed::Int>::make(-1, 0));
     tree.connect({std::vector<hexed::Tree*>{graft1, graft1},
@@ -540,19 +543,19 @@ TEST_CASE("Tree") {
     graft1->refine();
     for (int i_child : {2, 3}) graft1->children()[i_child]->refine(1);
     tree.children()[1]->refine(0);
-    REQUIRE(graft1->children()[2]->unique_children()[0]->find_neighbor(1) ==
+    REQUIRE(graft1->children()[2]->unique_children()[0]->info().find_neighbor(1) ==
             tree.children()[0]->unique_children()[0]);
-    REQUIRE(graft1->children()[3]->unique_children()[0]->find_neighbor(1) ==
+    REQUIRE(graft1->children()[3]->unique_children()[0]->info().find_neighbor(1) ==
             tree.children()[1]->unique_children()[0]);
     REQUIRE_THAT(graft1->children()[3]->unique_children()[0]->find_neighbors(1),
                  Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{
                    tree.children()[1]->unique_children()[0],
                  }));
-    REQUIRE(graft1->children()[3]->unique_children()[1]->find_neighbor(1) ==
+    REQUIRE(graft1->children()[3]->unique_children()[1]->info().find_neighbor(1) ==
             tree.children()[1]->unique_children()[0]);
-    REQUIRE(tree.children()[0]->unique_children()[0]->find_neighbor(0) ==
+    REQUIRE(tree.children()[0]->unique_children()[0]->info().find_neighbor(0) ==
             graft1->children()[2]->unique_children()[0]);
-    REQUIRE(tree.children()[1]->unique_children()[0]->find_neighbor(0) ==
+    REQUIRE(tree.children()[1]->unique_children()[0]->info().find_neighbor(0) ==
             graft1->children()[3]->unique_children()[0]);
     REQUIRE_THAT(tree.children()[1]->unique_children()[0]->find_neighbors(0),
                  Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{
@@ -561,7 +564,7 @@ TEST_CASE("Tree") {
                  }));
     tree.delete_grafts(); // `graft0` and `graft1` now invalid
     tree.children()[1]->unrefine(0);
-    REQUIRE(tree.children()[0]->find_neighbor(2) == nullptr);
+    REQUIRE(tree.children()[0]->info().find_neighbor(2) == nullptr);
     graft0 = tree.children()[1]->graft(hexed::Array<int>::make(0, 1), hexed::Array<hexed::Int>::make(-1, 1));
     REQUIRE( graft0->is_root(true));
     REQUIRE(!graft0->is_root(false));
@@ -572,9 +575,9 @@ TEST_CASE("Tree") {
     REQUIRE(!graft0->children()[1]->is_root(false));
     REQUIRE(graft0->children()[1]->root() == graft0);
     REQUIRE(graft0->children()[1]->root(false) == &tree);
-    REQUIRE(tree.children()[1]->find_neighbor(0) == graft0->children()[0]);
-    REQUIRE(graft0->children()[0]->find_neighbor(2) == tree.children()[1]);
-    REQUIRE(graft0->children()[2]->find_neighbor(2) == tree.children()[1]);
+    REQUIRE(tree.children()[1]->info().find_neighbor(0) == graft0->children()[0]);
+    REQUIRE(graft0->children()[0]->info().find_neighbor(2) == tree.children()[1]);
+    REQUIRE(graft0->children()[2]->info().find_neighbor(2) == tree.children()[1]);
     REQUIRE_THAT(graft0->children()[0]->find_neighbors(2),
                  Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{tree.children()[1]}));
     REQUIRE_THAT(tree.children()[1]->find_neighbors(0),
@@ -590,8 +593,8 @@ TEST_CASE("Tree") {
     }
     hexed::Tree* graft2 = tree.graft(hexed::Array<int>::make(1, 1), hexed::Array<hexed::Int>::make(1, 1));
     tree.connect({graft2, tree.children()[1]}, {{0, 0}, {0, 1}});
-    REQUIRE(tree.children()[1]->find_neighbor(1) == graft2);
-    REQUIRE(graft2 == tree.children()[1]->find_neighbor(1));
+    REQUIRE(tree.children()[1]->info().find_neighbor(1) == graft2);
+    REQUIRE(graft2 == tree.children()[1]->info().find_neighbor(1));
   }
 
   SECTION("3D grafting") {
@@ -602,9 +605,9 @@ TEST_CASE("Tree") {
       tree.connect({&tree, graft0}, {{0, 0}, {1, 0}, 1});
       REQUIRE(tree.has_graft_connection());
       REQUIRE(graft0->has_graft_connection());
-      REQUIRE(graft0->find_neighbor(0) == &tree);
-      REQUIRE(graft0->find_neighbor(1) == nullptr);
-      REQUIRE(tree.find_neighbor(1) == graft0);
+      REQUIRE(graft0->info().find_neighbor(0) == &tree);
+      REQUIRE(graft0->info().find_neighbor(1) == nullptr);
+      REQUIRE(tree.info().find_neighbor(1) == graft0);
       REQUIRE_THAT(tree.find_neighbors(1), Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0}));
       REQUIRE_THAT(graft0->find_neighbors(0), Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{&tree}));
       auto cn = graft0->find_connection_neighbors(0);
@@ -612,8 +615,8 @@ TEST_CASE("Tree") {
       REQUIRE_THAT(cn.trees[1], Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>(4, graft0)));
       REQUIRE(cn.direction == hexed::Connection_direction{{0, 0}, {1, 0}, 1});
       tree.refine({0, 1, 1});
-      REQUIRE(tree.unique_children()[1]->find_neighbor(1) == graft0);
-      REQUIRE(graft0->find_neighbor(0) == tree.unique_children()[0]);
+      REQUIRE(tree.unique_children()[1]->info().find_neighbor(1) == graft0);
+      REQUIRE(graft0->info().find_neighbor(0) == tree.unique_children()[0]);
       REQUIRE_THAT(graft0->find_neighbors(0), Catch::Matchers::RangeEquals(tree.unique_children()));
       graft0->refine();
       std::vector<hexed::Tree*> trees0 = tree.unique_children();
@@ -624,8 +627,8 @@ TEST_CASE("Tree") {
         graft0->children()[2],
       };
       for (int i = 0; i < 4; ++i) {
-        REQUIRE(trees0[i]->find_neighbor(1) == trees1[i]);
-        REQUIRE(trees1[i]->find_neighbor(0) == trees0[i]);
+        REQUIRE(trees0[i]->info().find_neighbor(1) == trees1[i]);
+        REQUIRE(trees1[i]->info().find_neighbor(0) == trees0[i]);
         REQUIRE_THAT(trees0[i]->find_neighbors(1), Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{trees1[i]}));
         REQUIRE_THAT(trees1[i]->find_neighbors(0), Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{trees0[i]}));
         cn = trees0[i]->find_connection_neighbors(1);
@@ -634,8 +637,8 @@ TEST_CASE("Tree") {
       }
       tree.unrefine(2);
       SECTION("4 on 2") {
-        REQUIRE(tree.unique_children()[0]->find_neighbor(1) == graft0->unique_children()[1]);
-        REQUIRE(tree.unique_children()[1]->find_neighbor(1) == graft0->unique_children()[0]);
+        REQUIRE(tree.unique_children()[0]->info().find_neighbor(1) == graft0->unique_children()[1]);
+        REQUIRE(tree.unique_children()[1]->info().find_neighbor(1) == graft0->unique_children()[0]);
         REQUIRE_THAT(
           tree.unique_children()[0]->find_neighbors(1),
           Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{
@@ -651,12 +654,12 @@ TEST_CASE("Tree") {
           })
         );
         for (int i : {1, 3}) {
-          REQUIRE(graft0->unique_children()[i]->find_neighbor(0) == tree.unique_children()[0]);
+          REQUIRE(graft0->unique_children()[i]->info().find_neighbor(0) == tree.unique_children()[0]);
           REQUIRE_THAT(graft0->unique_children()[i]->find_neighbors(0),
                        Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{tree.unique_children()[0]}));
         }
         for (int i : {0, 2}) {
-          REQUIRE(graft0->unique_children()[i]->find_neighbor(0) == tree.unique_children()[1]);
+          REQUIRE(graft0->unique_children()[i]->info().find_neighbor(0) == tree.unique_children()[1]);
           REQUIRE_THAT(graft0->unique_children()[i]->find_neighbors(0),
                        Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{tree.unique_children()[1]}));
         }
@@ -706,8 +709,8 @@ TEST_CASE("Tree") {
       SECTION("2 on 2 conformal") {
         graft0->unrefine(1);
         for (int i = 0; i < 2; ++i) {
-          REQUIRE(tree.unique_children()[i]->find_neighbor(1) == graft0->unique_children()[!i]);
-          REQUIRE(graft0->unique_children()[i]->find_neighbor(0) == tree.unique_children()[!i]);
+          REQUIRE(tree.unique_children()[i]->info().find_neighbor(1) == graft0->unique_children()[!i]);
+          REQUIRE(graft0->unique_children()[i]->info().find_neighbor(0) == tree.unique_children()[!i]);
           REQUIRE_THAT(tree.unique_children()[i]->find_neighbors(1),
                        Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0->unique_children()[!i]}));
           REQUIRE_THAT(graft0->unique_children()[i]->find_neighbors(0),
@@ -728,10 +731,10 @@ TEST_CASE("Tree") {
           graft0->children()[3],
         };
         graft0->unrefine(2);
-        REQUIRE(tree.unique_children()[0]->find_neighbor(1) == graft0->unique_children()[0]);
-        REQUIRE(tree.unique_children()[1]->find_neighbor(1) == graft0->unique_children()[0]);
-        REQUIRE(graft0->unique_children()[0]->find_neighbor(0) == tree.unique_children()[0]);
-        REQUIRE(graft0->unique_children()[1]->find_neighbor(0) == tree.unique_children()[0]);
+        REQUIRE(tree.unique_children()[0]->info().find_neighbor(1) == graft0->unique_children()[0]);
+        REQUIRE(tree.unique_children()[1]->info().find_neighbor(1) == graft0->unique_children()[0]);
+        REQUIRE(graft0->unique_children()[0]->info().find_neighbor(0) == tree.unique_children()[0]);
+        REQUIRE(graft0->unique_children()[1]->info().find_neighbor(0) == tree.unique_children()[0]);
         std::vector<hexed::Tree*> graft_children {graft0->unique_children()[0], graft0->unique_children()[1]};
         for (hexed::Tree* t : tree.unique_children()) {
           REQUIRE_THAT(t->find_neighbors(1), Catch::Matchers::RangeEquals(graft_children));
@@ -776,18 +779,18 @@ TEST_CASE("Tree") {
         tree1.children()[3],
       };
       for (int i = 0; i < 4; ++i) {
-        REQUIRE(trees0[i]->find_neighbor(0) == trees1[i]);
-        REQUIRE(trees1[i]->find_neighbor(5) == trees0[i]);
+        REQUIRE(trees0[i]->info().find_neighbor(0) == trees1[i]);
+        REQUIRE(trees1[i]->info().find_neighbor(5) == trees0[i]);
       }
       graft1->children()[2]->refine();
-      REQUIRE(tree1.children()[7]->find_neighbor(5) == graft1->children()[2]->children()[0]);
+      REQUIRE(tree1.children()[7]->info().find_neighbor(5) == graft1->children()[2]->children()[0]);
       for (int i = 0; i < 4; ++i) {
         hexed::Tree* child = graft1->children()[2]->children()[i];
-        REQUIRE(child->find_neighbor(0) == tree1.children()[7]);
+        REQUIRE(child->info().find_neighbor(0) == tree1.children()[7]);
       }
       graft1->children()[2]->unrefine(1);
       tree1.children()[7]->refine(1);
-      REQUIRE(tree1.children()[7]->unique_children()[1]->find_neighbor(5)
+      REQUIRE(tree1.children()[7]->unique_children()[1]->info().find_neighbor(5)
               == graft1->children()[2]->unique_children()[0]);
       for (int i_child = 0; i_child < 2; ++i_child) {
         REQUIRE_THAT(tree1.children()[7]->unique_children()[i_child]->find_neighbors(5),
@@ -826,8 +829,8 @@ TEST_CASE("Tree") {
       hexed::Tree tree1(3, .9);
       hexed::Tree* graft1 = tree1.graft(hexed::Array<int>::make(1, 3, 2), hexed::Array<hexed::Int>::make(-1, 4, 4));
       tree1.connect({graft1, &tree1}, {{0, 2}, {1, 1}, 1});
-      REQUIRE(graft1->find_neighbor(1) == &tree1);
-      REQUIRE(tree1.find_neighbor(5) == graft1);
+      REQUIRE(graft1->info().find_neighbor(1) == &tree1);
+      REQUIRE(tree1.info().find_neighbor(5) == graft1);
       tree1.refine();
       graft1->refine();
       std::vector<hexed::Tree*> trees0 {
@@ -843,8 +846,8 @@ TEST_CASE("Tree") {
         tree1.children()[3],
       };
       for (int i = 0; i < 4; ++i) {
-        REQUIRE(trees0[i]->find_neighbor(1) == trees1[i]);
-        REQUIRE(trees1[i]->find_neighbor(5) == trees0[i]);
+        REQUIRE(trees0[i]->info().find_neighbor(1) == trees1[i]);
+        REQUIRE(trees1[i]->info().find_neighbor(5) == trees0[i]);
       }
       tree1.children()[3]->refine();
       graft1->children()[7]->refine(2);
@@ -863,22 +866,22 @@ TEST_CASE("Tree") {
       to_connect[0] = {graft0, graft0, graft1, graft1};
       to_connect[1].resize(4, &tree);
       tree.connect(to_connect, {{2, 1}, {1, 0}});
-      REQUIRE(tree.find_neighbor(2) == graft0);
-      REQUIRE(graft0->find_neighbor(5) == &tree);
-      REQUIRE(graft1->find_neighbor(5) == &tree);
+      REQUIRE(tree.info().find_neighbor(2) == graft0);
+      REQUIRE(graft0->info().find_neighbor(5) == &tree);
+      REQUIRE(graft1->info().find_neighbor(5) == &tree);
       REQUIRE_THAT(tree.find_neighbors(2), Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0, graft1}));
       SECTION("multiple graft addressing") {
         hexed::Tree::Address addr(graft0);
         auto info = addr.info();
-        REQUIRE(info.fake_parents[5]);
-        for (int i = 0; i < 6; ++i) if (i != 5) REQUIRE(!info.fake_parents[i]);
-        REQUIRE(info.connections.empty());
-        auto info1 = info.fake_parents[5].info();
-        REQUIRE(info1.connections.size() == 1);
-        REQUIRE(info1.connections[0].trees[1] == &tree);
-        REQUIRE_THAT(info1.connections[0].trees[0]->unique_children(),
+        REQUIRE(info.fake_parents()[5]);
+        for (int i = 0; i < 6; ++i) if (i != 5) REQUIRE(!info.fake_parents()[i]);
+        REQUIRE(info.connections().empty());
+        auto info1 = info.fake_parents()[5].info();
+        REQUIRE(info1.connections().size() == 1);
+        REQUIRE(info1.connections()[0].trees[1] == &tree);
+        REQUIRE_THAT(info1.connections()[0].trees[0]->unique_children(),
                      Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0, graft1}));
-        REQUIRE(info1.connections[0].direction == hexed::Connection_direction{{2, 1}, {1, 0}});
+        REQUIRE(info1.connections()[0].direction == hexed::Connection_direction{{2, 1}, {1, 0}});
       }
       graft1->refine();
       tree.refine();
@@ -915,8 +918,8 @@ TEST_CASE("Tree") {
               tree.connect({std::vector<hexed::Tree*>(4, &tree), std::vector<hexed::Tree*>(4, graft)}, dir);
               auto inds = hexed::vertex_inds(3, dir);
               for (int i = 0; i < 4; ++i) {
-                REQUIRE(tree.children()[inds[0][i]]->find_neighbor(dir.i_face(0)) == graft->children()[inds[1][i]]);
-                REQUIRE(graft->children()[inds[1][i]]->find_neighbor(dir.i_face(1)) == tree.children()[inds[0][i]]);
+                REQUIRE(tree.children()[inds[0][i]]->info().find_neighbor(dir.i_face(0)) == graft->children()[inds[1][i]]);
+                REQUIRE(graft->children()[inds[1][i]]->info().find_neighbor(dir.i_face(1)) == tree.children()[inds[0][i]]);
               }
             }
           }
@@ -973,10 +976,10 @@ TEST_CASE("Tree") {
     REQUIRE(graft1->root(false) == &tree);
     REQUIRE(graft2->root(false) == &tree);
     REQUIRE(graft0->is_root());
-    REQUIRE(graft2->children()[2]->find_neighbor(3) == tree.children()[3]);
-    REQUIRE(graft2->children()[3]->find_neighbor(3) == tree.children()[3]);
-    REQUIRE(graft2->children()[6]->find_neighbor(3) == tree.children()[2]);
-    REQUIRE(graft2->children()[7]->find_neighbor(3) == tree.children()[2]);
+    REQUIRE(graft2->children()[2]->info().find_neighbor(3) == tree.children()[3]);
+    REQUIRE(graft2->children()[3]->info().find_neighbor(3) == tree.children()[3]);
+    REQUIRE(graft2->children()[6]->info().find_neighbor(3) == tree.children()[2]);
+    REQUIRE(graft2->children()[7]->info().find_neighbor(3) == tree.children()[2]);
     tree.visualize("default", "original_tree");
 
     REQUIRE(tree.total_index() == 0);
@@ -1023,23 +1026,23 @@ TEST_CASE("Tree") {
     REQUIRE(tree_copy.nominal_size() == Catch::Approx(.6));
     REQUIRE_THAT(tree_copy.origin(), Catch::Matchers::RangeEquals(hexed::Mat<3>{-.1, -.2, -.3},
                                                                   hexed::math::Approx_equal()));
-    auto graft_copy0 = tree_copy.children()[1]->unique_children()[0]->find_neighbor(0);
+    auto graft_copy0 = tree_copy.children()[1]->unique_children()[0]->info().find_neighbor(0);
     REQUIRE(graft_copy0);
     auto graft_copy1 = graft_copy0.info().find_neighbor(5);
     REQUIRE(graft_copy1);
-    auto graft_copy2 = graft_copy0.info().find_neighbor(0).info().parent;
+    auto graft_copy2 = graft_copy0.info().find_neighbor(0).info().parent();
     REQUIRE(graft_copy2);
-    REQUIRE(graft_copy0.info().ref_level.equal(graft0->anisotropic_refinement_level()));
-    REQUIRE(graft_copy1.info().ref_level.equal(graft1->anisotropic_refinement_level()));
-    REQUIRE(graft_copy2.info().ref_level.equal(graft2->anisotropic_refinement_level()));
-    REQUIRE(graft_copy0.info().coords.equal(graft0->coordinates()));
-    REQUIRE(graft_copy1.info().coords.equal(graft1->coordinates()));
-    REQUIRE(graft_copy2.info().coords.equal(graft2->coordinates()));
+    REQUIRE(graft_copy0.info().ref_level().equal(graft0->anisotropic_refinement_level()));
+    REQUIRE(graft_copy1.info().ref_level().equal(graft1->anisotropic_refinement_level()));
+    REQUIRE(graft_copy2.info().ref_level().equal(graft2->anisotropic_refinement_level()));
+    REQUIRE(graft_copy0.info().coords().equal(graft0->coordinates()));
+    REQUIRE(graft_copy1.info().coords().equal(graft1->coordinates()));
+    REQUIRE(graft_copy2.info().coords().equal(graft2->coordinates()));
     REQUIRE(graft_copy0.local().is_root());
-    REQUIRE(graft_copy2.info().children[2].info().find_neighbor(3) == tree_copy.children()[3]);
-    REQUIRE(graft_copy2.info().children[3].info().find_neighbor(3) == tree_copy.children()[3]);
-    REQUIRE(graft_copy2.info().children[6].info().find_neighbor(3) == tree_copy.children()[2]);
-    REQUIRE(graft_copy2.info().children[7].info().find_neighbor(3) == tree_copy.children()[2]);
+    REQUIRE(graft_copy2.info().children()[2].info().find_neighbor(3) == tree_copy.children()[3]);
+    REQUIRE(graft_copy2.info().children()[3].info().find_neighbor(3) == tree_copy.children()[3]);
+    REQUIRE(graft_copy2.info().children()[6].info().find_neighbor(3) == tree_copy.children()[2]);
+    REQUIRE(graft_copy2.info().children()[7].info().find_neighbor(3) == tree_copy.children()[2]);
 
     REQUIRE(tree_copy.total_index() == 0);
     REQUIRE(tree_copy.n_total() == 24);
@@ -1057,8 +1060,8 @@ TEST_CASE("Tree") {
     REQUIRE(graft_copy0.info().n_total() == 10);
     REQUIRE(graft_copy2.info().total_index() == 7);
     REQUIRE(graft_copy2.info().n_total() == 9);
-    REQUIRE(graft_copy2.info().children[5].info().total_index() == 13);
-    REQUIRE(graft_copy2.info().children[5].info().n_total() == 1);
+    REQUIRE(graft_copy2.info().children()[5].info().total_index() == 13);
+    REQUIRE(graft_copy2.info().children()[5].info().n_total() == 1);
     REQUIRE(graft_copy1.info().total_index() == 16);
     REQUIRE(graft_copy1.info().n_total() == 1);
     REQUIRE(tree_copy.children()[1]->unique_children()[1]->total_index() == 17);

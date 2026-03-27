@@ -51,7 +51,7 @@ Array<int> Tree::get_direction(int i_face, int n_dim) {
 
 Tree::Address Tree::Info::find_neighbor(Array<int> direction) {
   HEXED_ASSERT(direction.size() >= n_dim(), "`direction` has too few elements");
-  return address.local()._neighbor(direction).neighbor;
+  return address().local()._neighbor(direction).neighbor;
 }
 
 Tree::Address Tree::Info::find_neighbor(int i_face) {
@@ -60,16 +60,16 @@ Tree::Address Tree::Info::find_neighbor(int i_face) {
 
 Tree::Info::Info(Address addr, Int elem_ind, Array<int> rl, Array<Int> c, Address par, std::vector<Address> child,
                  std::vector<Address> fake, std::vector<Connection> cons, Int tot_ind, Int n_tot)
-: address{addr}
-, element_index{elem_ind}
-, ref_level{rl}
-, coords{c}
-, parent{par}
-, children{child}
-, fake_parents{fake}
-, connections{cons}
+: _address{addr}
+, _element_index{elem_ind}
 , _total_index{tot_ind}
 , _n_total{n_tot}
+, _ref_level{rl}
+, _coords{c}
+, _parent{par}
+, _children{child}
+, _fake_parents{fake}
+, _connections{cons}
 {}
 
 std::array<std::vector<Element*>, 2> Tree::Connection_neighbors::elements() {
@@ -466,14 +466,6 @@ Tree* Tree::find_leaf(Mat<> nom_pos) {
   return this;
 }
 
-Tree::Address Tree::find_neighbor(Array<int> direction) {
-  return Address(this).info().find_neighbor(direction);
-}
-
-Tree::Address Tree::find_neighbor(int i_face) {
-  return Address(this).info().find_neighbor(i_face);
-}
-
 void Tree::write(std::string file_name) {
   HEXED_ASSERT(is_root(false), "Can only write from the tree root.")
   H5::H5File file(file_name + ".tree.h5", H5F_ACC_TRUNC);
@@ -551,8 +543,8 @@ void Tree::write(std::string file_name) {
 // 2: the refinement levels are equal
 int Tree::_compare_ref_level(Tree::Info tree0, Tree::Info tree1, Tree::_Transformation trans) {
   Array<int> rl({2, n_dim});
-  rl(0) = tree0.ref_level;
-  rl(1) = tree1.ref_level;
+  rl(0) = tree0.ref_level();
+  rl(1) = tree1.ref_level();
   if (trans.used) rl(0) = trans.transform(rl(0));
   Array<int> diff = rl(0) - rl(1);
   if (trans.used) diff[trans.dir.i_dim[!trans.i_side]] = 0; //! \todo make this work for diagonal anisotropic
