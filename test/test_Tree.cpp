@@ -103,9 +103,8 @@ TEST_CASE("Tree") {
     auto info1 = addr1.info();
     REQUIRE(info1.parent == addr0);
     REQUIRE(info1.children.empty());
-    auto con = addr0.connectivity();
-    REQUIRE_THAT(con.fake_parents, Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>(4, nullptr)));
-    REQUIRE(con.connections.empty());
+    REQUIRE_THAT(info.fake_parents, Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>(4, nullptr)));
+    REQUIRE(info.connections.empty());
   }
 
   // traversal
@@ -451,11 +450,10 @@ TEST_CASE("Tree") {
       hexed::Tree::Address graft_addr(graft0);
       auto info = graft_addr.info();
       REQUIRE(info.parent == hexed::Tree::Address(nullptr));
-      auto con = graft_addr.connectivity();
-      REQUIRE_THAT(con.fake_parents, Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>(4, nullptr)));
-      REQUIRE(con.connections.size() == 1);
-      REQUIRE_THAT(con.connections[0].trees, Catch::Matchers::RangeEquals(std::array<hexed::Tree*, 2>{graft0, &tree}));
-      REQUIRE(con.connections[0].direction == hexed::Connection_direction{{0, 1}, {1, 0}});
+      REQUIRE_THAT(info.fake_parents, Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>(4, nullptr)));
+      REQUIRE(info.connections.size() == 1);
+      REQUIRE_THAT(info.connections[0].trees, Catch::Matchers::RangeEquals(std::array<hexed::Tree*, 2>{graft0, &tree}));
+      REQUIRE(info.connections[0].direction == hexed::Connection_direction{{0, 1}, {1, 0}});
     }
     graft0->refine();
     REQUIRE(graft0->children()[0]->root() == graft0);
@@ -868,16 +866,16 @@ TEST_CASE("Tree") {
       REQUIRE_THAT(tree.find_neighbors(2), Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0, graft1}));
       SECTION("multiple graft addressing") {
         hexed::Tree::Address addr(graft0);
-        auto con = addr.connectivity();
-        REQUIRE(con.fake_parents[5]);
-        for (int i = 0; i < 6; ++i) if (i != 5) REQUIRE(!con.fake_parents[i]);
-        REQUIRE(con.connections.empty());
-        auto con1 = con.fake_parents[5].connectivity();
-        REQUIRE(con1.connections.size() == 1);
-        REQUIRE(con1.connections[0].trees[1] == &tree);
-        REQUIRE_THAT(con1.connections[0].trees[0]->unique_children(),
+        auto info = addr.info();
+        REQUIRE(info.fake_parents[5]);
+        for (int i = 0; i < 6; ++i) if (i != 5) REQUIRE(!info.fake_parents[i]);
+        REQUIRE(info.connections.empty());
+        auto info1 = info.fake_parents[5].info();
+        REQUIRE(info1.connections.size() == 1);
+        REQUIRE(info1.connections[0].trees[1] == &tree);
+        REQUIRE_THAT(info1.connections[0].trees[0]->unique_children(),
                      Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0, graft1}));
-        REQUIRE(con1.connections[0].direction == hexed::Connection_direction{{2, 1}, {1, 0}});
+        REQUIRE(info1.connections[0].direction == hexed::Connection_direction{{2, 1}, {1, 0}});
       }
       graft1->refine();
       tree.refine();

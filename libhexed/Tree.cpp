@@ -11,21 +11,16 @@ Tree::Address::Address(Tree* t) : _tree{t} {}
 Tree::Info Tree::Address::info() {
   HEXED_ASSERT(_tree, "null address")
   Info i {
+    .address = *this,
     .element_index = _tree->element_index,
     .ref_level = _tree->_ref_level.copy(),
     .coords = _tree->_coords.copy(),
     .parent = _tree->parent(),
   };
   for (Tree* c : _tree->children()) i.children.emplace_back(c);
+  for (Tree* p : _tree->_fake_parents) i.fake_parents.emplace_back(p);
+  for (std::shared_ptr<Connection>& c : _tree->_face_connections) if (c.use_count()) i.connections.push_back(*c);
   return i;
-}
-
-Tree::Connectivity Tree::Address::connectivity() {
-  HEXED_ASSERT(_tree, "null address")
-  Connectivity con;
-  for (Tree* p : _tree->_fake_parents) con.fake_parents.emplace_back(p);
-  for (std::shared_ptr<Connection>& c : _tree->_face_connections) if (c.use_count()) con.connections.push_back(*c);
-  return con;
 }
 
 Tree::Address::operator bool() const {
@@ -520,11 +515,10 @@ void Tree::write(std::string file_name) {
 // 1: previous condition is false
 //    and there is at least one dimension in which `tree1` has smaller refinement level than `tree0`
 // 2: the refinement levels are equal
-int Tree::_compare_ref_level(Tree* tree0, Tree* tree1, Tree::_Transformation trans) {
-  HEXED_ASSERT(tree0 && tree1, "Tree is null.")
-  Array<int> rl({2, tree0->n_dim});
-  rl(0) = tree0->anisotropic_refinement_level();
-  rl(1) = tree1->anisotropic_refinement_level();
+int Tree::_compare_ref_level(Tree::Info tree0, Tree::Info tree1, Tree::_Transformation trans) {
+  Array<int> rl({2, n_dim});
+  rl(0) = tree0.ref_level;
+  rl(1) = tree1.ref_level;
   if (trans.used) rl(0) = trans.transform(rl(0));
   Array<int> diff = rl(0) - rl(1);
   if (trans.used) diff[trans.dir.i_dim[!trans.i_side]] = 0; //! \todo make this work for diagonal anisotropic
@@ -549,7 +543,7 @@ std::vector<Tree*> Tree::find_neighbors(Array<int> direction) {
   if (result.neighbor) {
     int i_face = (direction.abs().sum() == 1) ? result.trans.dir.i_face(!result.trans.i_side) : -1;
     // find a neighbor, not necessarily a leaf, with refinement level not exceeding that of this
-    while (_compare_ref_level(this, result.neighbor, result.trans) == 0) {
+    while (_compare_ref_level(Address(this).info(), Address(result.neighbor).info(), result.trans) == 0) {
       result.neighbor = result.neighbor->_find_parent(i_face);
     }
     HEXED_ASSERT(result.neighbor, "Root appears not to satisfy ref level bounds")
@@ -580,7 +574,8 @@ Tree::Connection_neighbors Tree::find_connection_neighbors(int i_face) {
     coords(i_side) = search_roots[i_side]->_coords;
   }
   int compare;
-  while ((compare = _compare_ref_level(search_roots[0], search_roots[1], result.trans)) != 2) {
+  while ((compare = _compare_ref_level(Address(search_roots[0]).info(), Address(search_roots[1]).info(),
+                                       result.trans)) != 2) {
     int i_fake_face = result.trans.dir.i_face(result.trans.i_side == compare);
     search_roots[!compare] = search_roots[!compare]->_find_parent(i_fake_face);
   }

@@ -38,29 +38,26 @@ namespace hexed {
 class Tree : public Mortal {
   public:
   struct Info;
-  struct Connectivity;
   class Address {
     public:
     Address(Tree*);
     Info info();
-    Connectivity connectivity();
     operator bool() const;
     private:
     Tree* _tree;
     friend bool operator==(Address, Address);
   };
+  struct Connection {
+    std::array<Tree*, 2> trees;
+    Connection_direction direction;
+  };
   struct Info {
+    Address address;
     Int element_index;
     Array<int> ref_level;
     Array<Int> coords;
     Address parent;
     std::vector<Address> children;
-  };
-  struct Connection {
-    std::array<Tree*, 2> trees;
-    Connection_direction direction;
-  };
-  struct Connectivity {
     std::vector<Address> fake_parents;
     std::vector<Connection> connections;
   };
@@ -381,7 +378,7 @@ class Tree : public Mortal {
   void _interchange_aniso_ref();
   void _simplify_aniso_ref();
   _Neighbor_result _neighbor(Array<int> direction);
-  static int _compare_ref_level(Tree*, Tree*, _Transformation);
+  int _compare_ref_level(Info, Info, _Transformation);
   inline int _n_vert() const {return math::pow(2, n_dim);}
   Tree* _find_parent(int i_face);
   void _update_inds();
