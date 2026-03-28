@@ -9,7 +9,9 @@ namespace hexed {
 Tree::Address::Address(Tree* t) : _tree{t} {}
 
 Tree::Info Tree::Address::info() {
-  HEXED_ASSERT(_tree, "null address")
+  if (!_tree) {
+    return {*this, -1, Array<int>({}), Array<Int>({}), nullptr, {}, {}, {}, -1, 0};
+  }
   std::vector<Address> children;
   std::vector<Address> fake_parents;
   std::vector<Connection> connections;
@@ -49,12 +51,12 @@ Array<int> Tree::get_direction(int i_face, int n_dim) {
   return dir;
 }
 
-Tree::Address Tree::Info::find_neighbor(Array<int> direction) {
+Tree::Info Tree::Info::find_neighbor(Array<int> direction) {
   HEXED_ASSERT(direction.size() >= n_dim(), "`direction` has too few elements");
-  return address().local()._neighbor(direction).neighbor;
+  return Address(address().local()._neighbor(direction).neighbor).info();
 }
 
-Tree::Address Tree::Info::find_neighbor(int i_face) {
+Tree::Info Tree::Info::find_neighbor(int i_face) {
   return find_neighbor(get_direction(i_face, n_dim()));
 }
 

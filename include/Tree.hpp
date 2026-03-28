@@ -13,7 +13,6 @@ namespace hexed {
  * \details Used to compute the mesh topology, i.e. which cells are connected to which and how.
  * Only knows about the nominal position and size of elements, not deformity or flow variables.
  * In other words, this structure represents the Cartesian elements before any deformation happens.
- * This structure also does not know about any extrusion (for now, anyway).
  * A few general notes about the API:
  * - Each `Tree` instance is referred to as an "element" of the tree.
  *   It's `children()`, their `children()`, etc. are referred to as its "descendents".
@@ -54,6 +53,7 @@ class Tree : public Mortal {
   };
   struct Info {
     inline Address address() {return _address;}
+    inline operator bool() {return _address;}
     inline Int element_index() const {return _element_index;}
     inline int n_dim() const {return _ref_level.size();}
     inline int total_index() const {return _total_index;}
@@ -69,7 +69,7 @@ class Tree : public Mortal {
      * \details Recursively searches the entire `Tree` (all decendents of this element's root) for the nearest element
      * which is a leaf and whose vertex 0 is in the direction specified by `direction` from this element's vertex 0.
      * All elements of `direction` must be -1, 0, 1.
-     * If no neighbor is found, `nullptr` is returned.
+     * If no neighbor is found, a null `Info` is returned.
      * \note
      * If exactly one element of `direction` is nonzero, this function finds a face neighbor.
      * If there are multiple neighbors on the same face, the one with the lowest coordinates is returned
@@ -77,9 +77,9 @@ class Tree : public Mortal {
      * If more than one element of `direction` is nonzero, then edge or vertex neighbors are returned.
      * \todo document behavior for grafted connections
      */
-    Address find_neighbor(Array<int> direction);
+    Info find_neighbor(Array<int> direction);
     //! \brief Equivalent to `find_neighbor(Array<int>)` with `direction[i_face/2] == math::sign(i_face%2)`.
-    Address find_neighbor(int i_face);
+    Info find_neighbor(int i_face);
     private:
     Info(Address, Int, Array<int>, Array<Int>, Address, std::vector<Address>, std::vector<Address>,
          std::vector<Connection>, Int, Int);
