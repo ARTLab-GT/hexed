@@ -44,8 +44,14 @@ Tree::Address::operator bool() const {
 bool operator==(Tree::Address addr0, Tree::Address addr1) {return addr0._tree == addr1._tree;}
 bool operator==(Tree::Address addr, Tree* ptr) {return addr == Tree::Address(ptr);}
 bool operator==(Tree* ptr, Tree::Address addr) {return addr == ptr;}
+bool operator==(Tree::Info info0, Tree::Info info1) {return info0.address() == info1.address();}
 bool operator==(Tree::Info info, Tree* ptr) {return info.address() == Tree::Address(ptr);}
 bool operator==(Tree* ptr, Tree::Info info) {return info == ptr;}
+
+Tree::Info::Info(const Tree::Info& that)
+: Info(that._address, that._element_index, that._ref_level.copy(), that._coords.copy(), that._parent, that._children,
+       that._fake_parents, that._connections, that._total_index, that._n_total)
+{}
 
 Array<int> Tree::get_direction(int i_face, int n_dim) {
   Array<int> dir = Array<int>::make_uniform({n_dim}, 0);
@@ -62,9 +68,9 @@ Tree::Info Tree::Info::find_neighbor(int i_face) {
   return find_neighbor(get_direction(i_face, n_dim()));
 }
 
-std::vector<Tree*> Tree::Info::find_neighbors(Array<int> direction) {
+std::vector<Tree::Info> Tree::Info::find_neighbors(Array<int> direction) {
   HEXED_ASSERT(direction.size() >= n_dim(), "`direction` has too few elements");
-  std::vector<Tree*> neighbs;
+  std::vector<Info> neighbs;
   // start by finding some leaf neighbor
   auto result = _address.local()._neighbor(direction);
   if (result.neighbor) {
@@ -79,14 +85,39 @@ std::vector<Tree*> Tree::Info::find_neighbors(Array<int> direction) {
     for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
       bias[i_dim] = result.direction[i_dim] == 0 ? -1 : result.direction[i_dim] < 0;
     }
-    result.neighbor->_add_extremal_levels(neighbs, result.ref_level, result.coords, bias);
-    if (neighbs.empty()) neighbs.push_back(result.neighbor); // if neighbor is of lower ref level, add the one neighbor
+    result.neighbor->info()._add_extremal_levels(neighbs, result.ref_level, result.coords, bias);
+    // if neighbor is of lower ref level, add the one neighbor
+    if (neighbs.empty()) neighbs.push_back(result.neighbor->info());
   }
   return neighbs;
 }
 
-std::vector<Tree*> Tree::Info::find_neighbors(int i_face) {
+std::vector<Tree::Info> Tree::Info::find_neighbors(int i_face) {
   return find_neighbors(get_direction(i_face, n_dim()));
+}
+
+void Tree::Info::_add_extremal_levels(std::vector<Tree::Info>& add_to, Array<int> rl, Array<Int> c, Array<int> bias) {
+  if (_children.empty()) add_to.emplace_back(*this);
+  else {
+    std::vector<Info> added;
+    for (int i_child = 0; i_child < math::pow(2, n_dim()); ++i_child) {
+      Info child = _children[i_child].info();
+      bool add = true;
+      for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
+        Int scale0 = math::pow<Int>(2, rl[i_dim]);
+        Int scale1 = math::pow<Int>(2, child._ref_level[i_dim]);
+        bool overlap = scale0*child._coords[i_dim] < scale1*(c[i_dim] + 1)
+                       && scale0*(child._coords[i_dim] + 1) > scale1*c[i_dim];
+        add = add && (bias[i_dim] == -1 || bias[i_dim] == math::row_coordinate(n_dim(), 2, i_dim, i_child))
+                  && (bias[i_dim] != -1 || overlap);
+      }
+      add = add && std::none_of(added.begin(), added.end(), [&child](Info t){return t == child;});
+      if (add) {
+        added.push_back(child);
+        child._add_extremal_levels(add_to, rl, c, bias);
+      }
+    }
+  }
 }
 
 Tree::Info::Info(Address addr, Int elem_ind, Array<int> rl, Array<Int> c, Address par, std::vector<Address> child,
@@ -686,7 +717,8 @@ Array<int> Tree::needs_refine(std::function<bool(Tree*)> include) {
     int i_side = result.trans.i_side;
     result.trans.reverse();
     auto neighbors = info().find_neighbors(i_face);
-    auto check_neighbor = [&](Tree* n) {
+    auto check_neighbor = [&](Info i) {
+      Tree* n = &i.address().local();
       if (include(n)) {
         Array<int> desired_rl_diff = result.trans.transform(n->desired_refinement_level()) - desired_refinement_level();
         Array<int> actual_rl_diff = result.trans.transform(n->_ref_level) - _ref_level;
@@ -696,11 +728,11 @@ Array<int> Tree::needs_refine(std::function<bool(Tree*)> include) {
         }
       }
     };
-    for (Tree* n : neighbors) check_neighbor(n);
+    for (auto n : neighbors) check_neighbor(n);
     if (check_con_neighbors && !needs.extreme(1) && neighbors.size()) {
       auto con_neighbors = find_connection_neighbors(i_face);
       Array<int> old_needs = needs.copy();
-      for (Tree* n : con_neighbors.trees[!i_side]) check_neighbor(n);
+      for (Tree* n : con_neighbors.trees[!i_side]) check_neighbor(n->info());
     }
   }
   return needs;
@@ -751,8 +783,8 @@ void Tree::flood_fill(int new_status) {
           Array<int> direct({n_dim});
           direct = 0;
           direct[i_dim] = sign;
-          for (Tree* neighb : t->info().find_neighbors(direct)) {
-            to_process.push(neighb);
+          for (Tree::Info neighb : t->info().find_neighbors(direct)) {
+            to_process.push(&neighb.address().local());
           }
         }
       }
@@ -763,30 +795,6 @@ void Tree::flood_fill(int new_status) {
 void Tree::clear_status() {
   _status = unprocessed;
   for (auto& child : _children_storage) child->clear_status();
-}
-
-void Tree::_add_extremal_levels(std::vector<Tree*>& add_to, Array<int> ref_level, Array<Int> coords, Array<int> bias) {
-  if (is_leaf()) add_to.push_back(this);
-  else {
-    std::vector<Tree*> added;
-    for (int i_child = 0; i_child < math::pow(2, n_dim); ++i_child) {
-      Tree* child = _children_storage[i_child].get();
-      bool add = true;
-      for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-        Int scale0 = math::pow<Int>(2, ref_level[i_dim]);
-        Int scale1 = math::pow<Int>(2, child->_ref_level[i_dim]);
-        bool overlap = scale0*child->_coords[i_dim] < scale1*(coords[i_dim] + 1)
-                       && scale0*(child->_coords[i_dim] + 1) > scale1*coords[i_dim];
-        add = add && (bias[i_dim] == -1 || bias[i_dim] == math::row_coordinate(n_dim, 2, i_dim, i_child))
-                  && (bias[i_dim] != -1 || overlap);
-      }
-      add = add && std::none_of(added.begin(), added.end(), [child](Tree* t){return t == child;});
-      if (add) {
-        added.push_back(child);
-        child->_add_extremal_levels(add_to, ref_level, coords, bias);
-      }
-    }
-  }
 }
 
 void Tree::_assign_leaves(std::vector<Tree*>& assign_to, Array<int> ref_level, Array<Int> coords, int i_dim, int sign) {

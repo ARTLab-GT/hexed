@@ -2114,7 +2114,7 @@ bool Accessible_mesh::needs_refine(Tree* t) {
     auto dir = compute_direction(params.n_dim, i_face);
     auto neighbors = t->info().find_neighbors(dir);
     int rl = t->refinement_level();
-    auto too_fine = [rl](Tree* ptr){return ptr->refinement_level() > rl + 1;};
+    auto too_fine = [rl](Tree::Info info){return info.ref_level().extreme(0) > rl + 1;};
     if (std::any_of(neighbors.begin(), neighbors.end(), too_fine)) return true;
     if (t->elem) {
       // also check the diagonal neighbors since they could be extrusion neighbors
@@ -2167,15 +2167,16 @@ void Accessible_mesh::delete_bad_extrusions() {
         for (int i_face = 0; i_face < 2*nd; ++i_face) {
           // if any hanging-node face is partially covered by fine elements, delete the fine elements
           auto neighbors = elem.tree->info().find_neighbors(compute_direction(nd, i_face));
-          bool(*ex)(Tree*) = exists;
+          auto ex = [](Tree::Info t){return exists(t.address());};
           bool all_exist = neighbors.size() && std::all_of(neighbors.begin(), neighbors.end(), ex);
           exposed[i_face] = !all_exist && elem.tree->info().find_neighbor(compute_direction(nd, i_face));
           if (neighbors.size() > 1) {
             if (std::any_of(neighbors.begin(), neighbors.end(), ex) && !all_exist) {
               changed = true;
-              for (Tree* n : neighbors) if (n->elem) {
+              for (Tree::Info n : neighbors) if (n.address().local().elem) {
+                auto& e = *n.address().local().elem;
                 #pragma omp atomic write
-                n->elem->record = 2;
+                e.record = 2;
               }
             }
           }
@@ -2188,15 +2189,16 @@ void Accessible_mesh::delete_bad_extrusions() {
             // if there are elements that are connected diagonally but have no mutual face neighbors,
             // delete at least one of them
             if (exposed[i_face] && exposed[j_face]) {
-              for (Tree* n : diag_neighbs) if (exists(n)) {
+              for (Tree::Info n : diag_neighbs) if (exists(n.address())) {
                 // To make results repeatable, if the elements have different refinement levels,
                 // delete the finer one(s).
                 // If they have the same refinement level, delete both
-                if (n->refinement_level() >= elem.refinement_level()) {
+                if (n.ref_level().extreme(0) >= elem.refinement_level()) {
                   changed = true;
+                  auto& e = *n.address().local().elem;
                   #pragma omp atomic write
-                  n->elem->record = 2;
-                  if (n->refinement_level() == elem.refinement_level()) {
+                  e.record = 2;
+                  if (n.ref_level().extreme(0) == elem.refinement_level()) {
                     #pragma omp atomic write
                     elem.record = 2;
                   }
@@ -2206,12 +2208,13 @@ void Accessible_mesh::delete_bad_extrusions() {
                 auto d = dir;
                 d(k_face/2) = math::sign(k_face%2);
                 auto neighbs = elem.tree->info().find_neighbors(d);
-                for (Tree* n : neighbs) if (exists(n)) {
-                  if (n->refinement_level() >= elem.refinement_level()) {
+                for (Tree::Info n : neighbs) if (exists(n.address())) {
+                  if (n.ref_level().extreme(0) >= elem.refinement_level()) {
                     changed = true;
+                    auto& e = *n.address().local().elem;
                     #pragma omp atomic write
-                    n->elem->record = 2;
-                    if (n->refinement_level() == elem.refinement_level()) {
+                    e.record = 2;
+                    if (n.ref_level().extreme(0) == elem.refinement_level()) {
                       #pragma omp atomic write
                       elem.record = 2;
                     }
@@ -2223,10 +2226,11 @@ void Accessible_mesh::delete_bad_extrusions() {
               if (  !std::all_of(diag_neighbs.begin(), diag_neighbs.end(), ex)
                   && std::any_of(diag_neighbs.begin(), diag_neighbs.end(), ex)) {
                 changed = true;
-                for (Tree* n : diag_neighbs) {
-                  if (n->elem) {
+                for (Tree::Info n : diag_neighbs) {
+                  auto& e = n.address().local().elem;
+                  if (e) {
                     #pragma omp atomic write
-                    n->elem->record = 2;
+                    e->record = 2;
                   }
                 }
               }
@@ -2335,7 +2339,7 @@ void Accessible_mesh::deform() {
         }
         auto neighb = elem.tree->info().find_neighbors(direction);
         if (!neighb.empty()) {
-          for (auto n : neighb) def = def || !exists(n);
+          for (auto n : neighb) def = def || !exists(n.address());
         }
       }
       if (def) elem.record = 3*!elem.deformed();
@@ -2353,18 +2357,20 @@ void Accessible_mesh::deform() {
           auto neighbors = elem.tree->info().find_neighbors(dir);
           bool any_deformed = false;
           bool all_deformed = true;
-          for (Tree* neighbor : neighbors) {
-            if (neighbor->elem) {
-              any_deformed = any_deformed || is_def(*neighbor->elem);
-              all_deformed = all_deformed && is_def(*neighbor->elem);
+          for (Tree::Info neighbor : neighbors) {
+            auto& e = neighbor.address().local().elem;
+            if (e) {
+              any_deformed = any_deformed || is_def(*e);
+              all_deformed = all_deformed && is_def(*e);
             }
           }
           if (any_deformed && !all_deformed) {
-            for (Tree* neighbor : neighbors) {
-              if (neighbor->elem) {
+            for (Tree::Info neighbor : neighbors) {
+              auto& e = neighbor.address().local().elem;
+              if (e) {
                 changed = true;
                 #pragma omp atomic write
-                neighbor->elem->record = 3*!neighbor->elem->deformed();
+                e->record = 3*!e->deformed();
               }
             }
           }
@@ -2903,11 +2909,12 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
           auto& elem = elem_view[i_elem];
           if (exists(elem.tree.get())) {
             for (int i_face = 0; i_face < 2*nd; ++i_face) {
-              for (Tree* neighbor : elem.tree->info().find_neighbors(compute_direction(nd, i_face))) {
-                if (!exists(neighbor)) if (!is_surface(neighbor)) {
+              for (Tree::Info neighbor : elem.tree->info().find_neighbors(compute_direction(nd, i_face))) {
+                Tree& t = neighbor.address().local();
+                if (!exists(&t)) if (!is_surface(&t)) {
                   changed = true;
-                  _add_element(*neighbor, is_deformed).record = 0;
-                  neighbor->set_status(1);
+                  _add_element(t, is_deformed).record = 0;
+                  t.set_status(1);
                 }
               }
             }

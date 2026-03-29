@@ -51,7 +51,11 @@ class Tree : public Mortal {
     std::array<Tree*, 2> trees;
     Connection_direction direction;
   };
+
   struct Info {
+    Info(const Info&);
+    Info(Info&&) = default;
+    ~Info() = default;
     inline Address address() {return _address;}
     inline operator bool() {return _address;}
     inline Int element_index() const {return _element_index;}
@@ -92,12 +96,19 @@ class Tree : public Mortal {
      * Neighbors are returned in a depth-first, row-major order
      * (in the coordinates of their own root, in the case of grafted neighbors).
      */
-    std::vector<Tree*> find_neighbors(Array<int> direction);
+    std::vector<Info> find_neighbors(Array<int> direction);
     //! \brief Equivalent to `find_neighbors(Array<int>)` with `direction[i_face/2] == math::sign(i_face%2)`.
-    std::vector<Tree*> find_neighbors(int i_face);
+    std::vector<Info> find_neighbors(int i_face);
+
     private:
     Info(Address, Int, Array<int>, Array<Int>, Address, std::vector<Address>, std::vector<Address>,
          std::vector<Connection>, Int, Int);
+    // finds leaves of this element and adds them to `add_to`.
+    // for each dimension, if the corresponding element of `bias` is 0,
+    // adds only the elements at the lower extreme of that dimension.
+    // if 1, adds only those at the upper extreme.
+    // if -1, adds all.
+    void _add_extremal_levels(std::vector<Info>& add_to, Array<int> ref_level, Array<Int> coords, Array<int> bias);
     Address _address;
     Int _element_index;
     Int _total_index;
@@ -110,6 +121,7 @@ class Tree : public Mortal {
     std::vector<Connection> _connections;
     friend class Address;
   };
+
   struct Connection_neighbors {
     std::array<std::vector<Tree*>, 2> trees;
     Connection_direction direction;
@@ -386,12 +398,6 @@ class Tree : public Mortal {
     Array<int> ref_level;
     Array<Int> coords;
   };
-  // finds leaves of this element and adds them to `add_to`.
-  // for each dimension, if the corresponding element of `bias` is 0,
-  // adds only the elements at the lower extreme of that dimension.
-  // if 1, adds only those at the upper extreme.
-  // if -1, adds all.
-  void _add_extremal_levels(std::vector<Tree*>& add_to, Array<int> ref_level, Array<Int> coords, Array<int> bias);
   void _assign_leaves(std::vector<Tree*>& assign_to, Array<int> ref_level, Array<Int> coords, int i_dim, int sign);
   std::vector<Tree*> _refine(std::vector<bool>); // performs refinement but not collapsing/interchange
   void _collapse_aniso_ref();
@@ -423,6 +429,7 @@ class Tree : public Mortal {
 bool operator==(Tree::Address, Tree::Address);
 bool operator==(Tree::Address, Tree*);
 bool operator==(Tree*, Tree::Address);
+bool operator==(Tree::Info, Tree::Info);
 bool operator==(Tree::Info, Tree*);
 bool operator==(Tree*, Tree::Info);
 
