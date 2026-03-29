@@ -80,6 +80,21 @@ class Tree : public Mortal {
     Info find_neighbor(Array<int> direction);
     //! \brief Equivalent to `find_neighbor(Array<int>)` with `direction[i_face/2] == math::sign(i_face%2)`.
     Info find_neighbor(int i_face);
+    /*! \brief Finds all leaf neighbors of this element in a specified direction.
+     * \details Finds all elements in the entire tree which border on this one in a given direction.
+     * If the neighbors have the same or lower refinement level, this vector will contain one element
+     * which is equal to `find_neighbor(direction)`.
+     * If the neighbors have a higher refinement level,
+     * it will find all of them instead of returning the one with the lowest coordinates.
+     * In particular, if exactly one element of `direction` is nonzero,
+     * you will get a vector of all the neighbors on a specific face.
+     * If no neighbors are found, the vector will be empty.
+     * Neighbors are returned in a depth-first, row-major order
+     * (in the coordinates of their own root, in the case of grafted neighbors).
+     */
+    std::vector<Tree*> find_neighbors(Array<int> direction);
+    //! \brief Equivalent to `find_neighbors(Array<int>)` with `direction[i_face/2] == math::sign(i_face%2)`.
+    std::vector<Tree*> find_neighbors(int i_face);
     private:
     Info(Address, Int, Array<int>, Array<Int>, Address, std::vector<Address>, std::vector<Address>,
          std::vector<Connection>, Int, Int);
@@ -302,21 +317,6 @@ class Tree : public Mortal {
    * You are only guaranteed to get _an_ element that contains the point.
    */
   Tree* find_leaf(Mat<> nominal_position);
-  /*! \brief Finds all leaf neighbors of this element in a specified direction.
-   * \details Finds all elements in the entire tree which border on this one in a given direction.
-   * If the neighbors have the same or lower refinement level, this vector will contain one element
-   * which is equal to `find_neighbor(direction)`.
-   * If the neighbors have a higher refinement level,
-   * it will find all of them instead of returning the one with the lowest coordinates.
-   * In particular, if exactly one element of `direction` is nonzero,
-   * you will get a vector of all the neighbors on a specific face.
-   * If no neighbors are found, the vector will be empty.
-   * Neighbors are returned in a depth-first, row-major order
-   * (in the coordinates of their own root, in the case of grafted neighbors).
-   */
-  std::vector<Tree*> find_neighbors(Array<int> direction);
-  //! \brief Equivalent to `find_neighbors(Array<int>)` with `direction[i_face/2] == math::sign(i_face%2)`.
-  std::vector<Tree*> find_neighbors(int i_face);
   Connection_neighbors find_connection_neighbors(int i_face);
   //! \brief Finds a `Tree` instance with a specific total or leaf index.
   //! \details If `leaf` is true, finds a tree with the specified leaf index.
@@ -398,7 +398,7 @@ class Tree : public Mortal {
   void _interchange_aniso_ref();
   void _simplify_aniso_ref();
   _Neighbor_result _neighbor(Array<int> direction);
-  int _compare_ref_level(Info, Info, _Transformation);
+  static int _compare_ref_level(Info, Info, _Transformation);
   inline int _n_vert() const {return math::pow(2, n_dim);}
   Tree* _find_parent(int i_face);
   void _update_inds();
@@ -423,6 +423,8 @@ class Tree : public Mortal {
 bool operator==(Tree::Address, Tree::Address);
 bool operator==(Tree::Address, Tree*);
 bool operator==(Tree*, Tree::Address);
+bool operator==(Tree::Info, Tree*);
+bool operator==(Tree*, Tree::Info);
 
 }
 #endif

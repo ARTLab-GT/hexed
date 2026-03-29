@@ -2112,7 +2112,7 @@ bool Accessible_mesh::needs_refine(Tree* t) {
   for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
     // if there is a face neighbor with ref level more than 1 greater, need to refine
     auto dir = compute_direction(params.n_dim, i_face);
-    auto neighbors = t->find_neighbors(dir);
+    auto neighbors = t->info().find_neighbors(dir);
     int rl = t->refinement_level();
     auto too_fine = [rl](Tree* ptr){return ptr->refinement_level() > rl + 1;};
     if (std::any_of(neighbors.begin(), neighbors.end(), too_fine)) return true;
@@ -2121,7 +2121,7 @@ bool Accessible_mesh::needs_refine(Tree* t) {
       for (int j_face = 0; j_face < 2*(i_face/2); ++j_face) {
         auto d = dir.copy();
         d[j_face/2] = math::sign(j_face%2);
-        neighbors = t->find_neighbors(d);
+        neighbors = t->info().find_neighbors(d);
         // again, ref level difference > 1 or partially exposed -> refine
         if (std::any_of(neighbors.begin(), neighbors.end(), too_fine)) return true;
       }
@@ -2166,7 +2166,7 @@ void Accessible_mesh::delete_bad_extrusions() {
         bool exposed [6];
         for (int i_face = 0; i_face < 2*nd; ++i_face) {
           // if any hanging-node face is partially covered by fine elements, delete the fine elements
-          auto neighbors = elem.tree->find_neighbors(compute_direction(nd, i_face));
+          auto neighbors = elem.tree->info().find_neighbors(compute_direction(nd, i_face));
           bool(*ex)(Tree*) = exists;
           bool all_exist = neighbors.size() && std::all_of(neighbors.begin(), neighbors.end(), ex);
           exposed[i_face] = !all_exist && elem.tree->info().find_neighbor(compute_direction(nd, i_face));
@@ -2184,7 +2184,7 @@ void Accessible_mesh::delete_bad_extrusions() {
           for (int j_face = 0; j_face < 2*(i_face/2); ++j_face) {
             auto dir = compute_direction(nd, i_face);
             dir(j_face/2) = math::sign(j_face%2);
-            auto diag_neighbs = elem.tree->find_neighbors(dir);
+            auto diag_neighbs = elem.tree->info().find_neighbors(dir);
             // if there are elements that are connected diagonally but have no mutual face neighbors,
             // delete at least one of them
             if (exposed[i_face] && exposed[j_face]) {
@@ -2205,7 +2205,7 @@ void Accessible_mesh::delete_bad_extrusions() {
               for (int k_face = 0; k_face < 2*(j_face/2); ++k_face) if (exposed[k_face]) {
                 auto d = dir;
                 d(k_face/2) = math::sign(k_face%2);
-                auto neighbs = elem.tree->find_neighbors(d);
+                auto neighbs = elem.tree->info().find_neighbors(d);
                 for (Tree* n : neighbs) if (exists(n)) {
                   if (n->refinement_level() >= elem.refinement_level()) {
                     changed = true;
@@ -2333,7 +2333,7 @@ void Accessible_mesh::deform() {
           int dir = i_direction/math::pow(3, i_dim)%3;
           direction[i_dim] = (dir == 2) ? -1 : dir;
         }
-        auto neighb = elem.tree->find_neighbors(direction);
+        auto neighb = elem.tree->info().find_neighbors(direction);
         if (!neighb.empty()) {
           for (auto n : neighb) def = def || !exists(n);
         }
@@ -2350,7 +2350,7 @@ void Accessible_mesh::deform() {
       auto& elem = elems[i_elem];
       if (!elem.is_extruded() && is_def(elem)) {
         auto check_direction = [&](Array<int> dir) {
-          auto neighbors = elem.tree->find_neighbors(dir);
+          auto neighbors = elem.tree->info().find_neighbors(dir);
           bool any_deformed = false;
           bool all_deformed = true;
           for (Tree* neighbor : neighbors) {
@@ -2903,7 +2903,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
           auto& elem = elem_view[i_elem];
           if (exists(elem.tree.get())) {
             for (int i_face = 0; i_face < 2*nd; ++i_face) {
-              for (Tree* neighbor : elem.tree->find_neighbors(compute_direction(nd, i_face))) {
+              for (Tree* neighbor : elem.tree->info().find_neighbors(compute_direction(nd, i_face))) {
                 if (!exists(neighbor)) if (!is_surface(neighbor)) {
                   changed = true;
                   _add_element(*neighbor, is_deformed).record = 0;
