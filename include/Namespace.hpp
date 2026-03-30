@@ -92,9 +92,9 @@ template<> std::string inline Namespace::type_name<Array<double>>() {return "arr
 template<typename T>
 void Namespace::create(std::string name, Namespace::Variable<T>* value) {
   std::unique_ptr<Variable<T>> ptr(value);
-  HEXED_ASSERT(!exists(name),
-               format_str("attempt to re-create existing variable `%s` as type `%s`", name.c_str(),
-                          type_name<T>().c_str()),
+  HEXED_ASSERT(!exists(name), str_cat("attempt to re-create existing variable `", name, "`."), Hil_exception)
+  HEXED_ASSERT(lookup<T>(name) || !exists_recursive(name),
+               str_cat("Attempt to re-assign existing variable `", name, "` to type `", type_name<T>(), "`."),
                Hil_exception)
   _get_map<T>().emplace(name, ptr.release());
 }

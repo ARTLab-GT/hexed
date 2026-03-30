@@ -141,9 +141,9 @@ solve = {
     solution_start_time = steady_time
     compute_residuals
     {compute initial residual for normalization}
-    init_residual_momentum = residual_momentum
-    init_residual_density = residual_density
-    init_residual_energy = residual_energy
+    init_residual_momentum = l2_residual_momentum
+    init_residual_density = l2_residual_density
+    init_residual_energy = l2_residual_energy
     case0 = {}
     case1 = {
         init_unsteady_residual_momentum = unsteady_residual_momentum
@@ -330,10 +330,6 @@ set_ramping = {
 momentum_expr = {momentum0 = momentum0; momentum1 = momentum1; momentum2 = momentum2;}
 density_expr = {density = density;}
 energy_expr = {energy = energy;}
-residual_momentum_expr = {residual_momentum0 = (momentum0 - prev_momentum0)/tss; residual_momentum1 = (momentum1 - prev_momentum1)/tss; residual_momentum2 = (momentum2 - prev_momentum2)/tss;}
-residual_density_expr = {residual_density = (density - prev_density)/tss;}
-residual_energy_expr = {residual_energy = (energy - prev_energy)/tss;}
-residual_expr = residual_momentum_expr + residual_density_expr + residual_energy_expr
 field_residual_expr = {
     residual_momentum0 = residual_momentum0
     residual_momentum1 = residual_momentum1
@@ -372,7 +368,7 @@ heat_flux_expr = {heat_flux = heat_flux;}
 iteration_expr = {iteration = iteration;}
 unsteady_iteration_expr = {time_stage = time_stage; pseudotime_iteration = pseudotime_iteration; total_iteration = total_iteration;}
 art_visc_residual_expr = {art_visc_residual = art_visc_residual;}
-normalized_residual_expr = {normalized_residual = (residual_momentum/init_residual_momentum + residual_density/init_residual_density + residual_energy/init_residual_energy)/3}
+normalized_residual_expr = {normalized_residual = (l2_residual_momentum/init_residual_momentum + l2_residual_density/init_residual_density + l2_residual_energy/init_residual_energy)/3}
 unsteady_residual_expr = {unsteady_residual = (unsteady_residual_momentum/init_init_unsteady_residual_momentum + unsteady_residual_density/init_init_unsteady_residual_density + unsteady_residual_energy/init_init_unsteady_residual_energy)/3;}
 flow_time_expr = {flow_time = flow_time;}
 time_step_expr = {time_step = time_step;}

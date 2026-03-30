@@ -51,7 +51,7 @@ std::string Interpreter::_debug_info() {
 void Interpreter::_substitute() {
   _pop();
   _Dynamic_value val = _eval(0);
-  HEXED_ASSERT(val.s.has_value(), "only a string can be substituted as code", Hil_exception);
+  HEXED_ASSERT(val.s.has_value(), "Only a string can be substituted as code.\n" + _debug_info(), Hil_exception)
   _text.insert(_text.begin(), val.s->begin(), val.s->end());
 }
 

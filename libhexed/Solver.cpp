@@ -1102,11 +1102,11 @@ void Solver::compute_residual(bool unsteady_implicit) {
   if (world_rank() == 0) {
     auto state_vars = _state_var_names();
     for (int i_var = 0; i_var < nv; ++i_var) {
-      std::string name = "residual_" + state_vars[i_var];
+      std::string name = "l2_residual_" + state_vars[i_var];
       if (unsteady_implicit) name = "unsteady_" + name;
       _namespace->assign(name, std::sqrt(residual_sq(i_var)));
     }
-    _namespace->assign("residual_momentum", std::sqrt(residual_sq(Eigen::seqN(0, params.n_dim), all).sum()));
+    _namespace->assign("l2_residual_momentum", std::sqrt(residual_sq(Eigen::seqN(0, params.n_dim), all).sum()));
   }
   stopwatch["residual computation"].work_units_completed += _kernel_mesh().elems.size();
 }
@@ -1507,14 +1507,14 @@ class Vis_evaluator {
         Array<double> edges {vis_dat.edges(n_sample)};
         for (int i_dim = 0; i_dim < _n_dim_topo; ++i_dim) {
           for (int i_edge = 0; i_edge < edges(i_dim).shape()[0]; ++i_edge) {
-            #pragma omp critical
+            #pragma omp critical(hexed_visualize)
             visualizer->write_block(edges(i_dim)(i_edge)(0, _n_dim),
                                     edges(i_dim)(i_edge)(_n_dim, _n_dim + _n_var));
           }
         }
       } else {
         Array<double> interior {vis_dat.interior(n_sample)};
-        #pragma omp critical
+        #pragma omp critical(hexed_visualize)
         visualizer->write_block(interior(0, _n_dim), interior(_n_dim, _n_dim + _n_var));
       }
     }

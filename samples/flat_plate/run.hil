@@ -3,7 +3,7 @@ reference_length = 1.
 geom0 = {geom.csv}
 viscosity_model = air_viscosity
 conductivity_model = air_conductivity
-min_elem_size = .01
+min_elem_size = {.01}
 
 freestream_temperature = zero_celsius
 freestream_speed = 60 ;{approx mach 0.2}
