@@ -6,30 +6,32 @@
 
 namespace hexed {
 
+Tree::Address::Address() : Address(nullptr) {}
 Tree::Address::Address(Tree* t) : _tree{t} {}
 
 Tree::Info Tree::Address::info() {
-  if (!_tree) {
-    return {*this, -1, Array<int>({}), Array<Int>({}), nullptr, {}, {}, {}, -1, 0};
+  Info i;
+  if (_tree) {
+    i._address = *this;
+    i._element_index = _tree->element_index;
+    i._total_index = _tree->total_index();
+    i._n_total = _tree->n_total();
+    i._parent = _tree->parent();
+    for (Tree* c : _tree->children()) i._children.emplace_back(c);
+    for (Tree* p : _tree->_fake_parents) i._fake_parents.emplace_back(p);
+    for (std::shared_ptr<Connection>& c : _tree->_face_connections) if (c.use_count()) i._connections.push_back(*c);
+    for (int i_dim = 0; i_dim < _tree->n_dim; ++i_dim) {
+      i._ref_level.push_back(_tree->_ref_level[i_dim]);
+      i._coords.push_back(_tree->_coords[i_dim]);
+    }
+  } else {
+    i._address = *this;
+    i._element_index = -1;
+    i._total_index = -1;
+    i._n_total = 0;
+    i._parent = nullptr;
   }
-  std::vector<Address> children;
-  std::vector<Address> fake_parents;
-  std::vector<Connection> connections;
-  for (Tree* c : _tree->children()) children.emplace_back(c);
-  for (Tree* p : _tree->_fake_parents) fake_parents.emplace_back(p);
-  for (std::shared_ptr<Connection>& c : _tree->_face_connections) if (c.use_count()) connections.push_back(*c);
-  return {
-    *this,
-    _tree->element_index,
-    _tree->_ref_level.copy(),
-    _tree->_coords.copy(),
-    _tree->parent(),
-    children,
-    fake_parents,
-    connections,
-    _tree->total_index(),
-    _tree->n_total(),
-  };
+  return i;
 }
 
 Tree& Tree::Address::local() {
@@ -48,15 +50,22 @@ bool operator==(Tree::Info info0, Tree::Info info1) {return info0.address() == i
 bool operator==(Tree::Info info, Tree* ptr) {return info.address() == Tree::Address(ptr);}
 bool operator==(Tree* ptr, Tree::Info info) {return info == ptr;}
 
-Tree::Info::Info(const Tree::Info& that)
-: Info(that._address, that._element_index, that._ref_level.copy(), that._coords.copy(), that._parent, that._children,
-       that._fake_parents, that._connections, that._total_index, that._n_total)
-{}
-
 Array<int> Tree::get_direction(int i_face, int n_dim) {
   Array<int> dir = Array<int>::make_uniform({n_dim}, 0);
   dir[i_face/2] = math::sign(i_face%2);
   return dir;
+}
+
+Array<int> Tree::Info::ref_level() const {
+  Array<int> result({n_dim()});
+  result = _ref_level.data();
+  return result;
+}
+
+Array<Int> Tree::Info::coords() const {
+  Array<Int> result({n_dim()});
+  result = _coords.data();
+  return result;
 }
 
 Tree::Info Tree::Info::find_neighbor(Array<int> direction) {
@@ -120,33 +129,19 @@ void Tree::Info::_add_extremal_levels(std::vector<Tree::Info>& add_to, Array<int
   }
 }
 
-Tree::Info::Info(Address addr, Int elem_ind, Array<int> rl, Array<Int> c, Address par, std::vector<Address> child,
-                 std::vector<Address> fake, std::vector<Connection> cons, Int tot_ind, Int n_tot)
-: _address{addr}
-, _element_index{elem_ind}
-, _total_index{tot_ind}
-, _n_total{n_tot}
-, _ref_level{rl}
-, _coords{c}
-, _parent{par}
-, _children{child}
-, _fake_parents{fake}
-, _connections{cons}
-{}
-
 std::array<std::vector<Element*>, 2> Tree::Connection_neighbors::elements() {
   std::array<std::vector<Element*>, 2> elems;
   for (int i_side = 0; i_side < 2; ++i_side) {
-    for (Tree* t : trees[i_side]) elems[i_side].push_back(t->elem.get());
+    for (Info t : trees[i_side]) elems[i_side].push_back(t.address().local().elem.get());
   }
   return elems;
 }
 
 bool Tree::Connection_neighbors::valid() {
   for (int i_side = 0; i_side < 2; ++i_side) {
-    for (Tree* t : trees[i_side]) {
+    for (Info t : trees[i_side]) {
       if (!t) return false;
-      if (!t->elem) return false;
+      if (!t.address().local().elem) return false;
     }
   }
   return true;
@@ -664,7 +659,7 @@ Tree::Connection_neighbors Tree::find_connection_neighbors(int i_face) {
     // populate neighbors
     for (int i_side = 0; i_side < 2; ++i_side) {
       neighbors.trees[i_side].clear();
-      neighbors.trees[i_side].resize(math::pow(2, n_dim - 1), nullptr);
+      neighbors.trees[i_side].resize(math::pow(2, n_dim - 1), Address(nullptr).info());
       int j_side = i_side != result.trans.i_side;
       int i_dim = result.trans.dir.i_dim[i_side];
       rl(j_side)[i_dim] = search_roots[j_side]->_ref_level[i_dim];
@@ -673,9 +668,9 @@ Tree::Connection_neighbors Tree::find_connection_neighbors(int i_face) {
                                            i_dim, result.trans.dir.face_sign[i_side]);
       // if one of the neighbors is larger than the specified refinement level,
       // we need to try again with a lower refinement level
-      for (Tree* n : neighbors.trees[i_side]) if (n) {
+      for (Info n : neighbors.trees[i_side]) if (n) {
         for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
-          if (n->_ref_level[j_dim] < rl(j_side)[j_dim]) {
+          if (n.ref_level()[j_dim] < rl(j_side)[j_dim]) {
             decrease_rl = true;
             --rl(j_side)[j_dim];
             coords(j_side)[j_dim] -= math::mod<Int>(coords(j_side)[j_dim], 2);
@@ -686,7 +681,7 @@ Tree::Connection_neighbors Tree::find_connection_neighbors(int i_face) {
     }
   }
   for (int i_side = 0; i_side < 2; ++i_side) {
-    for (Tree* n : neighbors.trees[i_side]) HEXED_ASSERT(n, "Connection neighbor is null.")
+    for (Info n : neighbors.trees[i_side]) HEXED_ASSERT(n, "Connection neighbor is null.")
   }
   neighbors.direction = result.trans.dir;
   return neighbors;
@@ -732,7 +727,7 @@ Array<int> Tree::needs_refine(std::function<bool(Tree*)> include) {
     if (check_con_neighbors && !needs.extreme(1) && neighbors.size()) {
       auto con_neighbors = find_connection_neighbors(i_face);
       Array<int> old_needs = needs.copy();
-      for (Tree* n : con_neighbors.trees[!i_side]) check_neighbor(n->info());
+      for (Info n : con_neighbors.trees[!i_side]) check_neighbor(n);
     }
   }
   return needs;
@@ -797,7 +792,8 @@ void Tree::clear_status() {
   for (auto& child : _children_storage) child->clear_status();
 }
 
-void Tree::_assign_leaves(std::vector<Tree*>& assign_to, Array<int> ref_level, Array<Int> coords, int i_dim, int sign) {
+void Tree::_assign_leaves(std::vector<Tree::Info>& assign_to, Array<int> ref_level, Array<Int> coords, int i_dim,
+                          int sign) {
   if (!is_leaf()) {
     for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
       bool any_ref = false;
@@ -820,7 +816,7 @@ void Tree::_assign_leaves(std::vector<Tree*>& assign_to, Array<int> ref_level, A
         Int scale1 = math::pow<Int>(2, _ref_level[j_dim]);
         assign = assign && ((_coords[j_dim] + row)*scale0 == (coords[j_dim] + row)*scale1);
       }
-      if (assign) assign_to[index.i_face_qpoint()] = this;
+      if (assign) assign_to[index.i_face_qpoint()] = info();
     } else {
       _children_storage[i_child]->_assign_leaves(assign_to, ref_level, coords, i_dim, sign);
     }

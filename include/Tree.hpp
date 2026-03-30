@@ -39,6 +39,7 @@ class Tree : public Mortal {
   struct Info;
   class Address {
     public:
+    Address();
     Address(Tree*);
     Info info();
     Tree& local();
@@ -53,8 +54,10 @@ class Tree : public Mortal {
   };
 
   struct Info {
-    Info(const Info&);
+    Info(const Info&) = default;
     Info(Info&&) = default;
+    constexpr Info& operator=(const Info&) = default;
+    constexpr Info& operator=(Info&&) = default;
     ~Info() = default;
     inline Address address() {return _address;}
     inline operator bool() {return _address;}
@@ -62,8 +65,8 @@ class Tree : public Mortal {
     inline int n_dim() const {return _ref_level.size();}
     inline int total_index() const {return _total_index;}
     inline int n_total() const {return _n_total;}
-    inline const Array<int> ref_level() const {return _ref_level();}
-    inline const Array<Int> coords() const {return _coords();}
+    Array<int> ref_level() const;
+    Array<Int> coords() const;
     inline Address parent() {return _parent;}
     inline std::vector<Address> children() {return _children;}
     inline std::vector<Address> fake_parents() {return _fake_parents;}
@@ -101,8 +104,7 @@ class Tree : public Mortal {
     std::vector<Info> find_neighbors(int i_face);
 
     private:
-    Info(Address, Int, Array<int>, Array<Int>, Address, std::vector<Address>, std::vector<Address>,
-         std::vector<Connection>, Int, Int);
+    Info() = default;
     // finds leaves of this element and adds them to `add_to`.
     // for each dimension, if the corresponding element of `bias` is 0,
     // adds only the elements at the lower extreme of that dimension.
@@ -113,8 +115,8 @@ class Tree : public Mortal {
     Int _element_index;
     Int _total_index;
     Int _n_total;
-    Array<int> _ref_level;
-    Array<Int> _coords;
+    std::vector<int> _ref_level;
+    std::vector<Int> _coords;
     Address _parent;
     std::vector<Address> _children;
     std::vector<Address> _fake_parents;
@@ -123,7 +125,7 @@ class Tree : public Mortal {
   };
 
   struct Connection_neighbors {
-    std::array<std::vector<Tree*>, 2> trees;
+    std::array<std::vector<Info>, 2> trees;
     Connection_direction direction;
     std::array<std::vector<Element*>, 2> elements();
     bool valid();
@@ -398,7 +400,7 @@ class Tree : public Mortal {
     Array<int> ref_level;
     Array<Int> coords;
   };
-  void _assign_leaves(std::vector<Tree*>& assign_to, Array<int> ref_level, Array<Int> coords, int i_dim, int sign);
+  void _assign_leaves(std::vector<Info>& assign_to, Array<int> ref_level, Array<Int> coords, int i_dim, int sign);
   std::vector<Tree*> _refine(std::vector<bool>); // performs refinement but not collapsing/interchange
   void _collapse_aniso_ref();
   void _interchange_aniso_ref();

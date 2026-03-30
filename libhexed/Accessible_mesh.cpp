@@ -1970,7 +1970,7 @@ void Accessible_mesh::connect_new() {
           for (int i_side = 0; i_side < 2; ++i_side) {
             for (int i = 0; i < params.n_vertices()/2; ++i) {
               if (neighbs.trees[i_side][i]) {
-                Int index = neighbs.trees[i_side][i]->element_index;
+                Int index = neighbs.trees[i_side][i].element_index();
                 valid = valid && index >= 0;
                 ranks.insert(_get_rank(index));
                 min_index = std::min(min_index, index);
@@ -1989,10 +1989,10 @@ void Accessible_mesh::connect_new() {
               std::vector<Int> data(params.n_vertices() + 5);
               for (int i_side : {0, 1}) {
                 for (int i = 0; i < params.n_vertices()/2; ++i) {
-                  Int index = neighbs.trees[i_side][i]->element_index;
+                  Int index = neighbs.trees[i_side][i].element_index();
                   Int rank = _get_rank(index);
                   bool repeat = std::any_of(neighbs.trees[i_side].begin(), neighbs.trees[i_side].begin() + i,
-                                            [index](Tree* t) { return t->element_index == index; });
+                                            [index](Tree::Info t) { return t.element_index() == index; });
                   if (rank != host_rank && !repeat) {
                     if (rank == 0) {
                       auto& elem = _find_element(index);
