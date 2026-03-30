@@ -551,7 +551,7 @@ void hexed::Case::_create_heisenbergs() {
 
   /*"
    * Evaluates the residuals and assigns them to float variables
-   * \ref residual_momentum, \ref residual_density, \ref residual_energy.
+   * \ref l2_residual_momentum, \ref l2_residual_density, \ref l2_residual_energy.
    * Also updates the spectral uncertainty in each element.
   "*/
   _create_heisenberg<std::string>("compute_residuals", true, [this]() {

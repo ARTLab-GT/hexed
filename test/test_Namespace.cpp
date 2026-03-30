@@ -1,8 +1,7 @@
 #include <catch2/catch_all.hpp>
 #include <hexed/Namespace.hpp>
 
-TEST_CASE("Namespace")
-{
+TEST_CASE("Namespace") {
   auto space = std::make_shared<hexed::Namespace>();
   // assign some variables
   space->assign<int>("number0", 4);
@@ -54,9 +53,7 @@ TEST_CASE("Namespace")
   REQUIRE(space->lookup<int>("number0").value() == 4);
   REQUIRE(!sub->exists("person"));
   REQUIRE(sub->exists_recursive("person"));
-  sub->assign<int>("person", 0);
-  REQUIRE(sub->lookup<int>("person").value() == 0);
-  REQUIRE(!sub->lookup<std::string>("person"));
+  REQUIRE_THROWS(sub->assign<int>("person", 0));
   REQUIRE(!sub->exists("unperson"));
   REQUIRE(!sub->exists_recursive("unperson"));
   // test basic array creation and lookup
