@@ -27,13 +27,15 @@ void Csv::write(Array<double> data) {
 void Csv::write_block(Array<double> pos, Array<double> vars) {
   pos.reshape({same, whatever});
   vars.reshape({same, whatever});
-  HEXED_ASSERT(pos.shape()[0] = vars.shape()[0], "`pos` and `vars` must have compatible shape")
-  HEXED_ASSERT(pos.shape()[1] + vars.shape()[1] == _cols,
+  // note that the dimensions are transposed because in the internal storage, each variable is its own row
+  // whereas in the CSV each variable is a column
+  HEXED_ASSERT(pos.shape()[1] = vars.shape()[1], "`pos` and `vars` must have compatible shape")
+  HEXED_ASSERT(pos.shape()[0] + vars.shape()[0] == _cols,
                "total number of position and state variables must equal number of columns")
-  for (int i_row = 0; i_row < pos.shape()[0]; ++i_row) {
+  for (int i_row = 0; i_row < pos.shape()[1]; ++i_row) {
     std::string text;
-    for (int col = 0; col <  pos.shape()[1]; ++col) text += format_str(30, "%.20e,", pos(i_row)[col]);
-    for (int col = 0; col < vars.shape()[1]; ++col) text += format_str(30, "%.20e,", vars(i_row)[col]);
+    for (int col = 0; col <  pos.shape()[0]; ++col) text += format_str(30, "%.20e,", pos(col)[i_row]);
+    for (int col = 0; col < vars.shape()[0]; ++col) text += format_str(30, "%.20e,", vars(col)[i_row]);
     text.pop_back();
     _file << text << "\n";
   }
