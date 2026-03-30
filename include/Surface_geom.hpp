@@ -78,13 +78,13 @@ class Surface_geom {
  */
 class Compound_geom : public Surface_geom {
   public:
-  Compound_geom(std::vector<Surface_geom*>); //!< acquires ownership
+  Compound_geom(std::vector<std::shared_ptr<Surface_geom>>);
   Nearest_point<dyn> nearest_point(Mat<> point, double max_distance = huge, double distance_guess = huge) override;
   std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_precision = true) override;
   next::Sequence<const Geom_edge&> edges() override;
   next::Sequence<Mat<3>> points() override;
   private:
-  std::vector<std::unique_ptr<Surface_geom>> _components;
+  std::vector<std::shared_ptr<Surface_geom>> _components;
 };
 
 /*! \brief Represents hypersphere in any dimensionality.

@@ -33,9 +33,9 @@ TEST_CASE("Compound_edge") {
 }
 
 TEST_CASE("Compound_geom") {
-  std::vector<hexed::Surface_geom*> geoms;
-  geoms.push_back(new hexed::Hypersphere(Eigen::Vector3d::Zero(), 1.));
-  geoms.push_back(new hexed::Hypersphere(Eigen::Vector3d::Unit(0), 1.));
+  std::vector<std::shared_ptr<hexed::Surface_geom>> geoms;
+  geoms.push_back(std::make_shared<hexed::Hypersphere>(Eigen::Vector3d::Zero(), 1.));
+  geoms.push_back(std::make_shared<hexed::Hypersphere>(Eigen::Vector3d::Unit(0), 1.));
   hexed::Compound_geom geom(geoms);
   REQUIRE_THAT(geom.nearest_point(Eigen::Vector3d{-2., 0., 0.}).point(),
                Catch::Matchers::RangeEquals(Eigen::Vector3d{-1., 0., 0.}, hexed::math::Approx_equal(0., 1e-12)));
