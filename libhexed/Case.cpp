@@ -55,12 +55,18 @@ std::shared_ptr<Surface_geom> Case::_make_geom() {
     for (char& c : ext) c = tolower(c);
     if (ext == "csv") {
       HEXED_ASSERT(nd == 2, "3D geometry in CSV format is not supported", assert::User_error);
-      Mat<dyn, dyn> data = read_csv(*geom).transpose();
-      HEXED_ASSERT(data.rows() >= nd, "CSV geometry file must have at least n_dim columns", assert::User_error);
-      Array<double> data_arr({data.cols(), 3});
-      data_arr = 0;
-      for (int row = 0; row < data.cols(); ++row) data_arr(row)(0, 2).vector() = data(all, row);
-      Tree_curve_geom* geom = new Tree_curve_geom(data_arr.copy(), 4);
+      std::optional<Array<double>> data;
+      try {
+        data.emplace(read_csv(*geom));
+      } catch (const assert::Exception& e) {
+        HEXED_THROW("Invalid CSV geometry file: " + e.message(), assert::User_error)
+      }
+      HEXED_ASSERT(data.value().shape()[1] >= nd,
+                   "CSV geometry file must have at least `n_dim` columns", assert::User_error)
+      Array<double> data_reshaped({data.value().shape()[0], 3});
+      data_reshaped = 0;
+      for (int row = 0; row < data.value().shape()[0]; ++row) data_reshaped(row)(0, 2) = data.value()(row)(0, 2);
+      Tree_curve_geom* geom = new Tree_curve_geom(std::move(data_reshaped), 4);
       geoms.emplace_back(geom);
     } else if (ext == "igs" || ext == "iges") {
       if (nd == 3) {
