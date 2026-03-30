@@ -1,5 +1,5 @@
 #include <fstream>
-#include <read_csv.hpp>
+#include <hexed/read_csv.hpp>
 
 namespace hexed {
 
@@ -13,30 +13,35 @@ Array<double> read_csv(std::string file_name) {
   Int cols = std::count(line.begin(), line.end(), ',') + 1;
   HEXED_ASSERT(cols > 0, str_cat("Nonpositive number of columns in `", file_name, "`."))
   Int rows = 0;
+  bool header = false;
   while (true) {
     auto is_space = [](char c)->bool{return std::isspace(c);};
     if (!std::all_of(line.begin(), line.end(), is_space)) {
-      ++rows;
       auto begin = line.begin();
       for (int i_col = 0; i_col < cols; ++i_col) {
         auto end = std::find(begin, line.end(), ',');
+        HEXED_ASSERT(begin < end, str_cat("Missing columns in `", file_name, "`."))
         std::string entry(begin, end);
-        HEXED_ASSERT(entry.size(), str_cat("Missing columns in `", file_name, "`."))
         std::size_t pos;
         try {
           data.push_back(std::stod(entry, &pos));
           HEXED_ASSERT(std::all_of(begin + pos, end, [](char c)->bool{return std::isspace(c);}), "")
         } catch (...) {
-          HEXED_THROW(str_cat("Could not convert `", entry, "` to `double` in `", file_name, "`."))
+          if (rows == 0) {
+            header = true;
+          } else {
+            HEXED_THROW(str_cat("Could not convert `", entry, "` to `double` in `", file_name, "`."))
+          }
         }
         begin = end + 1;
       }
+      ++rows;
       HEXED_ASSERT(std::all_of(begin, line.end(), is_space), str_cat("Extra columns in `", file_name, "`."))
     }
     if (file.eof()) break;
     std::getline(file, line);
   }
-  return Array<double>({rows, cols}, data.data()).copy();
+  return Array<double>({rows - header, cols}, data.data()).copy();
 }
 
 }
