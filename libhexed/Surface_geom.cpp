@@ -60,9 +60,7 @@ std::pair<Int, double> Compound_edge::_global_index(double param) const {
   return {edge, param};
 }
 
-Compound_geom::Compound_geom(std::vector<Surface_geom*> geoms)
-: _components(geoms.begin(), geoms.end())
-{}
+Compound_geom::Compound_geom(std::vector<std::shared_ptr<Surface_geom>> geoms) : _components{geoms} {}
 
 Nearest_point<dyn> Compound_geom::nearest_point(Mat<> point, double max_distance, double distance_guess) {
   Nearest_point nearest(point, max_distance);

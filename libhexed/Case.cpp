@@ -43,7 +43,7 @@ std::shared_ptr<Surface_geom> Case::_make_geom() {
   int nd = _vari("n_dim");
   Int n_div_min = math::pow(Int(2), _vari("min_geom_subdiv_levels"));
   Int n_div_max = math::pow(Int(2), _vari("max_geom_subdiv_levels"));
-  std::vector<Surface_geom*> geoms;
+  std::vector<std::shared_ptr<Surface_geom>> geoms;
   for (int i_geom = 0;; ++i_geom) {
     auto geom = _input.inter.variables->lookup<std::string>("geom" + std::to_string(i_geom));
     if (!geom) break;
@@ -55,16 +55,22 @@ std::shared_ptr<Surface_geom> Case::_make_geom() {
     for (char& c : ext) c = tolower(c);
     if (ext == "csv") {
       HEXED_ASSERT(nd == 2, "3D geometry in CSV format is not supported", assert::User_error);
-      Mat<dyn, dyn> data = read_csv(*geom).transpose();
-      HEXED_ASSERT(data.rows() >= nd, "CSV geometry file must have at least n_dim columns", assert::User_error);
-      Array<double> data_arr({data.cols(), 3});
-      data_arr = 0;
-      for (int row = 0; row < data.cols(); ++row) data_arr(row)(0, 2).vector() = data(all, row);
-      Tree_curve_geom* geom = new Tree_curve_geom(data_arr.copy(), 4);
-      geoms.emplace_back(geom);
+      std::optional<Array<double>> data;
+      try {
+        data.emplace(read_csv(*geom));
+      } catch (const assert::Exception& e) {
+        HEXED_THROW("Invalid CSV geometry file: " + e.message(), assert::User_error)
+      }
+      HEXED_ASSERT(data.value().shape()[1] >= nd,
+                   "CSV geometry file must have at least `n_dim` columns", assert::User_error)
+      HEXED_ASSERT(data.value().shape()[0] >= 2, "CSV geometry file must have at least 2 rows.", assert::User_error)
+      Array<double> data_reshaped({data.value().shape()[0], 3});
+      data_reshaped = 0;
+      for (int row = 0; row < data.value().shape()[0]; ++row) data_reshaped(row)(0, 2) = data.value()(row)(0, 2);
+      geoms.push_back(std::make_shared<Tree_curve_geom>(std::move(data_reshaped), 4));
     } else if (ext == "igs" || ext == "iges") {
       if (nd == 3) {
-        auto ptr = std::make_unique<brep::Geom_3d>(geom.value(), n_div_min, n_div_max, _vard("coincidence_tol_bbox"),
+        auto ptr = std::make_shared<brep::Geom_3d>(geom.value(), n_div_min, n_div_max, _vard("coincidence_tol_bbox"),
                                                    _vard("coincidence_tol_abs"), _vard("coincidence_tol_subdiv"),
                                                    _vard("tangency_tol_angle"), _vard("tangency_tol_subdiv"));
         if (_vari("vis_geom")) {
@@ -77,19 +83,21 @@ std::shared_ptr<Surface_geom> Case::_make_geom() {
           ptr->visualize("default", _vars("working_dir") + without_ext,
                          _vari("geom_vis_subdivisions"), _vari("vis_geom_distance"), bounds);
         }
-        geoms.emplace_back(ptr.release());
+        geoms.push_back(ptr);
       } else if (nd == 2) {
-        auto ptr = std::make_unique<brep::Geom_2d>(geom.value(), n_div_max);
+        auto ptr = std::make_shared<brep::Geom_2d>(geom.value(), n_div_max);
         if (_vari("vis_geom")) {
           ptr->visualize("default", _vars("working_dir") + without_ext, _vari("geom_vis_subdivisions"));
         }
-        geoms.emplace_back(ptr.release());
+        geoms.push_back(ptr);
       } else HEXED_THROW("BRep geometry must be 2 or 3D", assert::User_error)
     } else {
       HEXED_ASSERT(false, format_str(1000, "file extension `%s` not recognized", ext.c_str()), assert::User_error);
     }
   }
-  return geoms.empty() ? std::shared_ptr<Surface_geom>() : std::make_shared<Compound_geom>(geoms);
+  if (geoms.empty()) return {};
+  if (geoms.size() == 1) return geoms[0];
+  return std::make_shared<Compound_geom>(geoms);
 }
 
 std::string Case::_assignment(std::string var_name) {

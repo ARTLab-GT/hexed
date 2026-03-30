@@ -228,7 +228,7 @@ class Array {
   //! \brief Sets the entries to the entries of `list`, which must have the same size as `this`.
   Array<T>& operator=(std::initializer_list<T> list) {
     HEXED_ARRAY_ASSERT(list.size() == size(), "Initializer list for entry assignment has wrong size.")
-    const double* d = std::data(list);
+    const T* d = std::data(list);
     for (Int i = 0; i < size(); ++i) (*this)[i] = d[i];
     return *this;
   }

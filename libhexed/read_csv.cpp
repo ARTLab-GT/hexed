@@ -1,35 +1,47 @@
 #include <fstream>
-#include <read_csv.hpp>
+#include <hexed/read_csv.hpp>
 
 namespace hexed {
 
-Eigen::Matrix<double, dyn, dyn, Eigen::RowMajor> read_csv(std::string file_name) {
-  std::vector<double> data; // use a vector for accumulating the data as i suspect it may handle reallocation more efficiently
+Array<double> read_csv(std::string file_name) {
+  // use a vector for accumulating the data as i suspect it may handle reallocation more efficiently
+  std::vector<double> data;
   std::ifstream file(file_name);
-  HEXED_ASSERT(file.good(), format_str(1000, "failed to open file `%s`", file_name.c_str()));
+  HEXED_ASSERT(file.good(), str_cat("Failed to open file `", file_name, "`."))
   std::string line;
   std::getline(file, line);
-  int cols = std::count(line.begin(), line.end(), ',') + 1;
-  HEXED_ASSERT(cols > 0, "nonpositive number of columns");
-  int rows = 0;
-  while (!line.empty()) {
-    ++rows;
-    auto begin = line.begin();
-    for (int i_col = 0; i_col < cols; ++i_col) {
-      auto end = std::find(begin, line.end(), ',');
-      std::string entry(begin, end);
-      try {
-        data.push_back(std::stod(entry));
-      } catch (...) {
-        HEXED_ASSERT(false, format_str(1000, "could not convert `%s` to `double`", entry.c_str()))
+  Int cols = std::count(line.begin(), line.end(), ',') + 1;
+  HEXED_ASSERT(cols > 0, str_cat("Nonpositive number of columns in `", file_name, "`."))
+  Int rows = 0;
+  bool header = false;
+  while (true) {
+    auto is_space = [](char c)->bool{return std::isspace(c);};
+    if (!std::all_of(line.begin(), line.end(), is_space)) {
+      auto begin = line.begin();
+      for (int i_col = 0; i_col < cols; ++i_col) {
+        auto end = std::find(begin, line.end(), ',');
+        HEXED_ASSERT(begin < end, str_cat("Missing columns in `", file_name, "`."))
+        std::string entry(begin, end);
+        std::size_t pos;
+        try {
+          data.push_back(std::stod(entry, &pos));
+          HEXED_ASSERT(std::all_of(begin + pos, end, [](char c)->bool{return std::isspace(c);}), "")
+        } catch (...) {
+          if (rows == 0) {
+            header = true;
+          } else {
+            HEXED_THROW(str_cat("Could not convert `", entry, "` to `double` in `", file_name, "`."))
+          }
+        }
+        begin = end + 1;
       }
-      begin = end + 1;
+      ++rows;
+      HEXED_ASSERT(std::all_of(begin, line.end(), is_space), str_cat("Extra columns in `", file_name, "`."))
     }
+    if (file.eof()) break;
     std::getline(file, line);
   }
-  Eigen::Matrix<double, dyn, dyn, Eigen::RowMajor> mat(rows, cols);
-  for (unsigned i = 0; i < data.size(); ++i) mat(i) = data[i];
-  return mat;
+  return Array<double>({rows - header, cols}, data.data()).copy();
 }
 
 }
