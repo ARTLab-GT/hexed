@@ -1958,7 +1958,7 @@ void Accessible_mesh::connect_new() {
         if (t.info().find_neighbor(i_face)) {
           Tree::Connection_neighbors neighbs;
           try {
-            neighbs = t.find_connection_neighbors(i_face);
+            neighbs = t.info().find_connection_neighbors(i_face);
           } catch (const assert::Internal_error& except) {
             tree->visualize("default", "whole_tree");
             t.visualize("default", "bad_tree");

@@ -50,12 +50,6 @@ bool operator==(Tree::Info info0, Tree::Info info1) {return info0.address() == i
 bool operator==(Tree::Info info, Tree* ptr) {return info.address() == Tree::Address(ptr);}
 bool operator==(Tree* ptr, Tree::Info info) {return info == ptr;}
 
-Array<int> Tree::get_direction(int i_face, int n_dim) {
-  Array<int> dir = Array<int>::make_uniform({n_dim}, 0);
-  dir[i_face/2] = math::sign(i_face%2);
-  return dir;
-}
-
 Array<int> Tree::Info::ref_level() const {
   Array<int> result({n_dim()});
   result = _ref_level.data();
@@ -86,7 +80,7 @@ std::vector<Tree::Info> Tree::Info::find_neighbors(Array<int> direction) {
     int i_face = (direction.abs().sum() == 1) ? result.trans.dir.i_face(!result.trans.i_side) : -1;
     // find a neighbor, not necessarily a leaf, with refinement level not exceeding that of this
     while (_compare_ref_level(*this, Address(result.neighbor).info(), result.trans) == 0) {
-      result.neighbor = result.neighbor->_find_parent(i_face);
+      result.neighbor = &result.neighbor->info()._find_parent(i_face).address().local();
     }
     HEXED_ASSERT(result.neighbor, "Root appears not to satisfy ref level bounds")
     // find all the leaf descendents of that neighbor which are neighbors of this
@@ -103,6 +97,75 @@ std::vector<Tree::Info> Tree::Info::find_neighbors(Array<int> direction) {
 
 std::vector<Tree::Info> Tree::Info::find_neighbors(int i_face) {
   return find_neighbors(get_direction(i_face, n_dim()));
+}
+
+Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
+  Connection_neighbors neighbors;
+  auto result = address().local()._neighbor(get_direction(i_face, n_dim()));
+  HEXED_ASSERT(result.neighbor, "No neighbors on requested face.")
+  Tree::Info search_roots [2] {*this, result.neighbor->info()};
+  Array<int> rl({2, n_dim()});
+  Array<Int> c({2, n_dim()});
+  for (int i_side = 0; i_side < 2; ++i_side) {
+    rl(i_side) = search_roots[i_side].ref_level();
+    c(i_side) = search_roots[i_side].coords();
+  }
+  int compare;
+  while ((compare = _compare_ref_level(search_roots[0], search_roots[1],
+                                       result.trans)) != 2) {
+    int i_fake_face = result.trans.dir.i_face(result.trans.i_side == compare);
+    search_roots[!compare] = search_roots[!compare]._find_parent(i_fake_face);
+  }
+  for (bool decrease_rl = true; decrease_rl;) {
+    HEXED_ASSERT(rl.extreme(0) >= 0, "negative refinement level")
+    // equalize refinement levels so that they are equivalent on both sides of the connection
+    for (int i_side = 0; i_side < 2; ++i_side) {
+      _Transformation trans = result.trans;
+      Array<int> that_rl = rl(!i_side).copy();
+      if (trans.used) {
+        if (!i_side) trans.reverse();
+        that_rl = trans.transform(that_rl);
+      }
+      for (int i_dim = 0; i_dim < n_dim(); ++i_dim) if (i_dim != trans.dir.i_dim[!trans.i_side]) {
+        int diff = rl(i_side)[i_dim] - that_rl[i_dim];
+        HEXED_ASSERT(diff < 2, "Ref level difference is too large.")
+        if (diff == 1) {
+          --rl(i_side)[i_dim];
+          c(i_side)[i_dim] -= math::mod<Int>(c(i_side)[i_dim], 2);
+          c(i_side)[i_dim] /= 2;
+        }
+      }
+    }
+    decrease_rl = false;
+    // populate neighbors
+    for (int i_side = 0; i_side < 2; ++i_side) {
+      neighbors.trees[i_side].clear();
+      neighbors.trees[i_side].resize(math::pow(2, n_dim() - 1), Address(nullptr).info());
+      int j_side = i_side != result.trans.i_side;
+      int i_dim = result.trans.dir.i_dim[i_side];
+      rl(j_side)[i_dim] = search_roots[j_side]._ref_level[i_dim];
+      c(j_side)[i_dim] = search_roots[j_side]._coords[i_dim];
+      search_roots[j_side].address().local()._assign_leaves(neighbors.trees[i_side], rl(j_side), c(j_side),
+                                                            i_dim, result.trans.dir.face_sign[i_side]);
+      // if one of the neighbors is larger than the specified refinement level,
+      // we need to try again with a lower refinement level
+      for (Info n : neighbors.trees[i_side]) if (n) {
+        for (int j_dim = 0; j_dim < n_dim(); ++j_dim) {
+          if (n.ref_level()[j_dim] < rl(j_side)[j_dim]) {
+            decrease_rl = true;
+            --rl(j_side)[j_dim];
+            c(j_side)[j_dim] -= math::mod<Int>(c(j_side)[j_dim], 2);
+            c(j_side)[j_dim] /= 2;
+          }
+        }
+      }
+    }
+  }
+  for (int i_side = 0; i_side < 2; ++i_side) {
+    for (Info n : neighbors.trees[i_side]) HEXED_ASSERT(n, "Connection neighbor is null.")
+  }
+  neighbors.direction = result.trans.dir;
+  return neighbors;
 }
 
 void Tree::Info::_add_extremal_levels(std::vector<Tree::Info>& add_to, Array<int> rl, Array<Int> c, Array<int> bias) {
@@ -127,6 +190,14 @@ void Tree::Info::_add_extremal_levels(std::vector<Tree::Info>& add_to, Array<int
       }
     }
   }
+}
+
+Tree::Info Tree::Info::_find_parent(int i_face) {
+  if (i_face >= 0) {
+    if (_fake_parents[i_face]) return _fake_parents[i_face].info();
+  }
+  if (_parent) return _parent.info();
+  HEXED_THROW("No (real or fake) parents.") throw;
 }
 
 std::array<std::vector<Element*>, 2> Tree::Connection_neighbors::elements() {
@@ -524,6 +595,12 @@ Tree* Tree::find_leaf(Mat<> nom_pos) {
   return this;
 }
 
+Array<int> Tree::get_direction(int i_face, int n_dim) {
+  Array<int> dir = Array<int>::make_uniform({n_dim}, 0);
+  dir[i_face/2] = math::sign(i_face%2);
+  return dir;
+}
+
 void Tree::write(std::string file_name) {
   HEXED_ASSERT(is_root(false), "Can only write from the tree root.")
   H5::H5File file(file_name + ".tree.h5", H5F_ACC_TRUNC);
@@ -611,83 +688,6 @@ int Tree::_compare_ref_level(Tree::Info tree0, Tree::Info tree1, Tree::_Transfor
   return 2;
 }
 
-Tree* Tree::_find_parent(int i_face) {
-  if (i_face >= 0) {
-    if (_fake_parents[i_face]) return _fake_parents[i_face];
-  }
-  if (_par) return _par;
-  HEXED_THROW("No (real or fake) parents.") throw;
-}
-
-Tree::Connection_neighbors Tree::find_connection_neighbors(int i_face) {
-  Connection_neighbors neighbors;
-  auto result = _neighbor(get_direction(i_face, n_dim));
-  HEXED_ASSERT(result.neighbor, "No neighbors on requested face.")
-  Tree* search_roots [2] {this, result.neighbor};
-  Array<int> rl({2, n_dim});
-  Array<Int> coords({2, n_dim});
-  for (int i_side = 0; i_side < 2; ++i_side) {
-    rl(i_side) = search_roots[i_side]->_ref_level;
-    coords(i_side) = search_roots[i_side]->_coords;
-  }
-  int compare;
-  while ((compare = _compare_ref_level(Address(search_roots[0]).info(), Address(search_roots[1]).info(),
-                                       result.trans)) != 2) {
-    int i_fake_face = result.trans.dir.i_face(result.trans.i_side == compare);
-    search_roots[!compare] = search_roots[!compare]->_find_parent(i_fake_face);
-  }
-  for (bool decrease_rl = true; decrease_rl;) {
-    HEXED_ASSERT(rl.extreme(0) >= 0, "negative refinement level")
-    // equalize refinement levels so that they are equivalent on both sides of the connection
-    for (int i_side = 0; i_side < 2; ++i_side) {
-      _Transformation trans = result.trans;
-      Array<int> that_rl = rl(!i_side).copy();
-      if (trans.used) {
-        if (!i_side) trans.reverse();
-        that_rl = trans.transform(that_rl);
-      }
-      for (int i_dim = 0; i_dim < n_dim; ++i_dim) if (i_dim != trans.dir.i_dim[!trans.i_side]) {
-        int diff = rl(i_side)[i_dim] - that_rl[i_dim];
-        HEXED_ASSERT(diff < 2, "Ref level difference is too large.")
-        if (diff == 1) {
-          --rl(i_side)[i_dim];
-          coords(i_side)[i_dim] -= math::mod<Int>(coords(i_side)[i_dim], 2);
-          coords(i_side)[i_dim] /= 2;
-        }
-      }
-    }
-    decrease_rl = false;
-    // populate neighbors
-    for (int i_side = 0; i_side < 2; ++i_side) {
-      neighbors.trees[i_side].clear();
-      neighbors.trees[i_side].resize(math::pow(2, n_dim - 1), Address(nullptr).info());
-      int j_side = i_side != result.trans.i_side;
-      int i_dim = result.trans.dir.i_dim[i_side];
-      rl(j_side)[i_dim] = search_roots[j_side]->_ref_level[i_dim];
-      coords(j_side)[i_dim] = search_roots[j_side]->_coords[i_dim];
-      search_roots[j_side]->_assign_leaves(neighbors.trees[i_side], rl(j_side), coords(j_side),
-                                           i_dim, result.trans.dir.face_sign[i_side]);
-      // if one of the neighbors is larger than the specified refinement level,
-      // we need to try again with a lower refinement level
-      for (Info n : neighbors.trees[i_side]) if (n) {
-        for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
-          if (n.ref_level()[j_dim] < rl(j_side)[j_dim]) {
-            decrease_rl = true;
-            --rl(j_side)[j_dim];
-            coords(j_side)[j_dim] -= math::mod<Int>(coords(j_side)[j_dim], 2);
-            coords(j_side)[j_dim] /= 2;
-          }
-        }
-      }
-    }
-  }
-  for (int i_side = 0; i_side < 2; ++i_side) {
-    for (Info n : neighbors.trees[i_side]) HEXED_ASSERT(n, "Connection neighbor is null.")
-  }
-  neighbors.direction = result.trans.dir;
-  return neighbors;
-}
-
 Tree* Tree::find_index(Int index) {
   Int i = _total_index;
   Int n = _n_total;
@@ -726,7 +726,7 @@ Array<int> Tree::needs_refine(std::function<bool(Tree*)> include) {
     };
     for (auto n : neighbors) check_neighbor(n);
     if (check_con_neighbors && !needs.extreme(1) && neighbors.size()) {
-      auto con_neighbors = find_connection_neighbors(i_face);
+      auto con_neighbors = info().find_connection_neighbors(i_face);
       Array<int> old_needs = needs.copy();
       for (Info n : con_neighbors.trees[!i_side]) check_neighbor(n);
     }

@@ -52,6 +52,7 @@ class Tree : public Mortal {
     std::array<Tree*, 2> trees;
     Connection_direction direction;
   };
+  class Connection_neighbors;
 
   struct Info {
     Info(const Info&) = default;
@@ -102,6 +103,7 @@ class Tree : public Mortal {
     std::vector<Info> find_neighbors(Array<int> direction);
     //! \brief Equivalent to `find_neighbors(Array<int>)` with `direction[i_face/2] == math::sign(i_face%2)`.
     std::vector<Info> find_neighbors(int i_face);
+    Connection_neighbors find_connection_neighbors(int i_face);
 
     private:
     Info() = default;
@@ -111,6 +113,7 @@ class Tree : public Mortal {
     // if 1, adds only those at the upper extreme.
     // if -1, adds all.
     void _add_extremal_levels(std::vector<Info>& add_to, Array<int> ref_level, Array<Int> coords, Array<int> bias);
+    Info _find_parent(int i_face);
     Address _address;
     Int _element_index;
     Int _total_index;
@@ -331,7 +334,6 @@ class Tree : public Mortal {
    * You are only guaranteed to get _an_ element that contains the point.
    */
   Tree* find_leaf(Mat<> nominal_position);
-  Connection_neighbors find_connection_neighbors(int i_face);
   //! \brief Finds a `Tree` instance with a specific total or leaf index.
   //! \details If `leaf` is true, finds a tree with the specified leaf index.
   //! Otherwise, finds a tree with the specified total index.
@@ -408,7 +410,6 @@ class Tree : public Mortal {
   _Neighbor_result _neighbor(Array<int> direction);
   static int _compare_ref_level(Info, Info, _Transformation);
   inline int _n_vert() const {return math::pow(2, n_dim);}
-  Tree* _find_parent(int i_face);
   void _update_inds();
   bool _is_fake() const;
 
