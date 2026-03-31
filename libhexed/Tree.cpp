@@ -62,6 +62,11 @@ Array<Int> Tree::Info::coords() const {
   return result;
 }
 
+Tree::Info Tree::Info::root() {
+  if (_parent) return _parent.info().root();
+  return *this;
+}
+
 Tree::Info Tree::Info::find_neighbor(Array<int> direction) {
   HEXED_ASSERT(direction.size() >= n_dim(), "`direction` has too few elements");
   return address().local()._neighbor(direction).neighbor;
@@ -374,14 +379,8 @@ std::vector<Tree*> Tree::unique_children() {
   return c;
 }
 
-Tree* Tree::root(bool graft) {
-  Tree* r = this;
-  while (!r->is_root(graft)) r = r->_par;
-  return r;
-}
-
 bool Tree::is_root(bool graft) {return (graft && _is_graft) || !_par;}
-bool Tree::is_graft() {return root()->_is_graft;}
+bool Tree::is_graft() {return info().root().address().local()._is_graft;}
 bool Tree::is_leaf() {return _children_storage.empty();}
 
 bool Tree::is_refined(int i_dim) {
@@ -965,7 +964,7 @@ Tree::_Neighbor_result Tree::_neighbor(Array<int> dir_arg) {
     coords[i_dim] = _coords[i_dim] + (direction[i_dim] > 0);
     bias[i_dim] = (direction[i_dim] < 0);
   }
-  Tree* r = root();
+  Tree::Info r = info().root();
   Tree::Info n = Address().info();
   int i_face = -1;
   for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
@@ -976,8 +975,8 @@ Tree::_Neighbor_result Tree::_neighbor(Array<int> dir_arg) {
   }
   _Transformation trans {
     .used = i_face >= 0,
-    .this_root = r,
-    .that_root = r,
+    .this_root = &r.address().local(),
+    .that_root = &r.address().local(),
     .dir{{i_face/2, i_face/2}, {1, 0}},
     .i_side = !(i_face%2),
   };
@@ -1055,7 +1054,7 @@ Tree::_Neighbor_result Tree::_neighbor(Array<int> dir_arg) {
       }
     }
   }
-  if (!n) n = r->find_leaf(_ref_level, coords, bias)->info();
+  if (!n) n = r.address().local().find_leaf(_ref_level, coords, bias)->info();
   return {n, direction, trans, ref_level, search_coords};
 }
 

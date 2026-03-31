@@ -72,6 +72,12 @@ class Tree : public Mortal {
     inline std::vector<Address> children() {return _children;}
     inline std::vector<Address> fake_parents() {return _fake_parents;}
     inline std::vector<Connection> connections() {return _connections;}
+    //! \brief Fetches the root element of this tree.
+    //! \details This will be only the _graft_ root.
+    //! That is, it will traverse up the parent hierarchy,
+    //! but when it gets to the original grafted tree that was refined to create this tree,
+    //! it will stop and return that tree.
+    Tree::Info root();
 
     /*! \brief Finds a leaf neighbor of this element in the specified direction.
      * \details Recursively searches the entire `Tree` (all decendents of this element's root) for the nearest element
@@ -234,14 +240,6 @@ class Tree : public Mortal {
   //! If it has not, the vector is empty.
   std::vector<Tree*> children();
   std::vector<Tree*> unique_children();
-  //! \brief Fetches the root element of this tree.
-  //! \details If `graft == true` _and_ `this` is grafted, then this will be only the _graft_ root.
-  //! That is, it will traverse up the parent hierarchy,
-  //! but when it gets to the original grafted tree that was refined to create `this`,
-  //! it will stop and return that tree.
-  //! If `graft == false`, then it will traverse graft-parent relations as well,
-  //! so it will always return the global root of the entire tree.
-  Tree* root(bool graft = true);
   //! \brief Checks whether `this` is the root of the tree.
   //! \details Depending on `graft`, this can check for either the graft root or the global root.
   //! See `root()` for more details.

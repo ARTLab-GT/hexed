@@ -467,7 +467,7 @@ TEST_CASE("Tree") {
       REQUIRE(info.connections()[0].direction == hexed::Connection_direction{{0, 1}, {1, 0}});
     }
     graft0->refine();
-    REQUIRE(graft0->children()[0]->root() == graft0);
+    REQUIRE(graft0->children()[0]->info().root() == graft0);
     REQUIRE(!graft0->children()[0]->is_root());
     REQUIRE(graft0->children()[0]->is_graft());
     REQUIRE(graft0->children()[1]->info().find_neighbor(1).address() == graft0->children()[3]);
@@ -579,8 +579,7 @@ TEST_CASE("Tree") {
     graft0->refine();
     REQUIRE(!graft0->children()[1]->is_root(true));
     REQUIRE(!graft0->children()[1]->is_root(false));
-    REQUIRE(graft0->children()[1]->root() == graft0);
-    REQUIRE(graft0->children()[1]->root(false) == &tree);
+    REQUIRE(graft0->children()[1]->info().root() == graft0);
     REQUIRE(tree.children()[1]->info().find_neighbor(0).address() == graft0->children()[0]);
     REQUIRE(graft0->children()[0]->info().find_neighbor(2).address() == tree.children()[1]);
     REQUIRE(graft0->children()[2]->info().find_neighbor(2).address() == tree.children()[1]);
@@ -981,8 +980,6 @@ TEST_CASE("Tree") {
     trees[1] = {tree.children()[2], tree.children()[3], tree.children()[2], tree.children()[3]};
     tree.connect(trees, {{1, 0}, {1, 0}, -1});
     tree.update_indices();
-    REQUIRE(graft1->root(false) == &tree);
-    REQUIRE(graft2->root(false) == &tree);
     REQUIRE(graft0->is_root());
     REQUIRE(graft2->children()[2]->info().find_neighbor(3).address() == tree.children()[3]);
     REQUIRE(graft2->children()[3]->info().find_neighbor(3).address() == tree.children()[3]);
