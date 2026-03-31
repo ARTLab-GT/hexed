@@ -435,6 +435,14 @@ bool operator==(Tree::Info, Tree*);
 bool operator==(Tree*, Tree::Info);
 bool operator==(Tree::Address, Tree::Info);
 bool operator==(Tree::Info, Tree::Address);
+bool operator!=(Tree::Address, Tree::Address);
+bool operator!=(Tree::Address, Tree*);
+bool operator!=(Tree*, Tree::Address);
+bool operator!=(Tree::Info, Tree::Info);
+bool operator!=(Tree::Info, Tree*);
+bool operator!=(Tree*, Tree::Info);
+bool operator!=(Tree::Address, Tree::Info);
+bool operator!=(Tree::Info, Tree::Address);
 
 }
 #endif

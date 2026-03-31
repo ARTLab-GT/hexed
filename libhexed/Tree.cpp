@@ -51,6 +51,14 @@ bool operator==(Tree::Info info, Tree* ptr) {return info.address() == Tree::Addr
 bool operator==(Tree* ptr, Tree::Info info) {return info == ptr;}
 bool operator==(Tree::Info info, Tree::Address addr) {return info.address() == addr;}
 bool operator==(Tree::Address addr, Tree::Info info) {return info == addr;}
+bool operator!=(Tree::Address addr0, Tree::Address addr1) {return !(addr0 == addr1);}
+bool operator!=(Tree::Address addr, Tree* ptr) {return !(addr == ptr);}
+bool operator!=(Tree* ptr, Tree::Address addr) {return !(ptr == addr);}
+bool operator!=(Tree::Info info0, Tree::Info info1) {return !(info0 == info1);}
+bool operator!=(Tree::Info info, Tree* ptr) {return !(info == ptr);}
+bool operator!=(Tree* ptr, Tree::Info info) {return !(ptr == info);}
+bool operator!=(Tree::Info info, Tree::Address addr) {return !(info == addr);}
+bool operator!=(Tree::Address addr, Tree::Info info) {return !(addr == info);}
 
 Array<int> Tree::Info::ref_level() const {
   Array<int> result({n_dim()});
