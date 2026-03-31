@@ -35,6 +35,9 @@ namespace hexed {
  * or modifying elements and calling a traversing function concurrently may result in data races.
  */
 class Tree : public Mortal {
+  struct _Transformation;
+  struct _Neighbor_result;
+
   public:
   struct Info;
   class Address {
@@ -110,6 +113,7 @@ class Tree : public Mortal {
     //! \brief Equivalent to `find_neighbors(Array<int>)` with `direction[i_face/2] == math::sign(i_face%2)`.
     std::vector<Info> find_neighbors(int i_face);
     Connection_neighbors find_connection_neighbors(int i_face);
+    Array<int> needs_refine(std::function<bool(Tree*)> include);
 
     private:
     Info() = default;
@@ -120,6 +124,8 @@ class Tree : public Mortal {
     // if -1, adds all.
     void _add_extremal_levels(std::vector<Info>& add_to, Array<int> ref_level, Array<Int> coords, Array<int> bias);
     Info _find_parent(int i_face);
+    _Neighbor_result _neighbor(Array<int> direction);
+    static int _compare_ref_level(Info, Info, _Transformation);
     Address _address;
     Int _element_index;
     Int _total_index;
@@ -337,7 +343,6 @@ class Tree : public Mortal {
   //! Otherwise, finds a tree with the specified total index.
   //! If there is not tree with the specified index descended from `this`, returns `nullptr`.
   Tree* find_index(Int index);
-  Array<int> needs_refine(std::function<bool(Tree*)> include);
   void visualize(std::string format, std::string name);
   //!\}
 
@@ -405,8 +410,6 @@ class Tree : public Mortal {
   void _collapse_aniso_ref();
   void _interchange_aniso_ref();
   void _simplify_aniso_ref();
-  _Neighbor_result _neighbor(Array<int> direction);
-  static int _compare_ref_level(Info, Info, _Transformation);
   inline int _n_vert() const {return math::pow(2, n_dim);}
   void _update_inds();
   bool _is_fake() const;

@@ -79,7 +79,7 @@ Tree::Info Tree::Info::root() {
 
 Tree::Info Tree::Info::find_neighbor(Array<int> direction) {
   HEXED_ASSERT(direction.size() >= n_dim(), "`direction` has too few elements");
-  return address().local()._neighbor(direction).neighbor;
+  return _neighbor(direction).neighbor;
 }
 
 Tree::Info Tree::Info::find_neighbor(int i_face) {
@@ -90,7 +90,7 @@ std::vector<Tree::Info> Tree::Info::find_neighbors(Array<int> direction) {
   HEXED_ASSERT(direction.size() >= n_dim(), "`direction` has too few elements.");
   std::vector<Info> neighbs;
   // start by finding some leaf neighbor
-  auto result = _address.local()._neighbor(direction);
+  auto result = _neighbor(direction);
   if (result.neighbor) {
     int i_face = (direction.abs().sum() == 1) ? result.trans.dir.i_face(!result.trans.i_side) : -1;
     // find a neighbor, not necessarily a leaf, with refinement level not exceeding that of this
@@ -116,7 +116,7 @@ std::vector<Tree::Info> Tree::Info::find_neighbors(int i_face) {
 
 Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
   Connection_neighbors neighbors;
-  auto result = address().local()._neighbor(get_direction(i_face, n_dim()));
+  auto result = _neighbor(get_direction(i_face, n_dim()));
   HEXED_ASSERT(result.neighbor, "No neighbors on requested face.")
   Tree::Info search_roots [2] {*this, result.neighbor};
   Array<int> rl({2, n_dim()});
@@ -183,6 +183,36 @@ Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
   return neighbors;
 }
 
+Array<int> Tree::Info::needs_refine(std::function<bool(Tree*)> include) {
+  Array<int> needs({n_dim()});
+  needs = 0;
+  for (int i_face = 0; i_face < 2*n_dim(); ++i_face) {
+    bool check_con_neighbors = true;
+    auto result = _neighbor(get_direction(i_face, n_dim()));
+    int i_side = result.trans.i_side;
+    result.trans.reverse();
+    auto neighbors = find_neighbors(i_face);
+    auto check_neighbor = [&](Info i) {
+      Tree* n = &i.address().local();
+      if (include(n)) {
+        Array<int> desired_rl_diff = result.trans.transform(n->desired_refinement_level()) - address().local().desired_refinement_level();
+        Array<int> actual_rl_diff = result.trans.transform(n->_ref_level) - ref_level();
+        for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
+          needs[i_dim] = needs[i_dim] || (desired_rl_diff[i_dim] > 1);
+          check_con_neighbors = check_con_neighbors && (i_dim == i_face/2 || std::abs(actual_rl_diff[i_dim]) < 2);
+        }
+      }
+    };
+    for (auto n : neighbors) check_neighbor(n);
+    if (check_con_neighbors && !needs.extreme(1) && neighbors.size()) {
+      auto con_neighbors = find_connection_neighbors(i_face);
+      Array<int> old_needs = needs.copy();
+      for (Info n : con_neighbors.trees[!i_side]) check_neighbor(n);
+    }
+  }
+  return needs;
+}
+
 void Tree::Info::_add_extremal_levels(std::vector<Tree::Info>& add_to, Array<int> rl, Array<Int> c, Array<int> bias) {
   if (_children.empty()) add_to.emplace_back(*this);
   else {
@@ -213,6 +243,136 @@ Tree::Info Tree::Info::_find_parent(int i_face) {
   }
   if (_parent) return _parent.info();
   HEXED_THROW("No (real or fake) parents.") throw;
+}
+
+Tree::_Neighbor_result Tree::Info::_neighbor(Array<int> dir_arg) {
+  Array<int> direction = dir_arg.copy();
+  // compute the coordinates and bias which will identify the neighbor
+  Array<int> bias({n_dim()});
+  Array<Int> plain_coords({n_dim()});
+  for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
+    plain_coords[i_dim] = _coords[i_dim] + (direction[i_dim] > 0);
+    bias[i_dim] = (direction[i_dim] < 0);
+  }
+  Tree::Info r = root();
+  Tree::Info n = Address().info();
+  int i_face = -1;
+  for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
+    if (direction[i_dim]) {
+      if (i_face == -1) i_face = 2*i_dim + (direction[i_dim] > 0);
+      else i_face = -2;
+    }
+  }
+  _Transformation trans {
+    .used = i_face >= 0,
+    .this_root = r,
+    .that_root = r,
+    .dir{{i_face/2, i_face/2}, {1, 0}},
+    .i_side = !(i_face%2),
+  };
+  Array<int> search_ref_level = ref_level();
+  Array<Int> search_coords = coords();
+  if (i_face >= 0) {
+    Tree::Info this_root = *this;
+    Tree::Info search_root = Address().info();
+    Array<int> search_bias({n_dim()});
+    Array<int> search_direction({n_dim()});
+    while (this_root) {
+      Address fp_addr = this_root.fake_parents()[i_face];
+      int i_face_con = -1;
+      auto face_cons = this_root.connections();
+      for (int i_con = 0; i_con < (int)face_cons.size(); ++i_con) {
+        for (int i_side = 0; i_side < 2; ++i_side) {
+          if (face_cons[i_con].trees[i_side] == this_root && face_cons[i_con].direction.i_face(i_side) == i_face) {
+            i_face_con = i_con;
+          }
+        }
+      }
+      if (fp_addr) {
+        this_root = fp_addr.info();
+      } else if (i_face_con >= 0) {
+        Int scale = math::pow<Int>(2, _ref_level[i_face/2] - this_root.ref_level()[i_face/2]);
+        if (_coords[i_face/2] + i_face%2 != (this_root.coords()[i_face/2] + i_face%2)*scale) {
+          this_root = Address().info();
+          break;
+        }
+        auto trees = face_cons[i_face_con].trees;
+        trans.i_side = trees[1] == this_root;
+        search_root = trees[!trans.i_side].info();
+        trans.this_root = this_root;
+        trans.that_root = search_root;
+        search_coords = plain_coords;
+        for (int k_dim = 0; k_dim < n_dim(); ++k_dim) {
+          int rl_diff = _ref_level[k_dim] - this_root.ref_level()[k_dim];
+          search_coords[k_dim] -= this_root.coords()[k_dim]*math::pow<Int>(2, rl_diff);
+        }
+        trans.dir = face_cons[i_face_con].direction;
+        int i_dim = trans.dir.i_dim[!trans.i_side];
+        int j_dim = trans.dir.i_dim[trans.i_side];
+        search_coords[j_dim] = search_coords[i_dim];
+        search_coords[i_dim] = trans.dir.face_sign[!trans.i_side];
+        search_ref_level = ref_level() - this_root.ref_level();
+        search_ref_level[j_dim] = search_ref_level[i_dim];
+        search_ref_level[i_dim] = 0;
+        search_bias = 0;
+        search_bias[i_dim] = trans.dir.face_sign[!trans.i_side];
+        search_direction = direction;
+        search_direction[j_dim] = 0;
+        search_direction[i_dim] = math::sign(!trans.dir.face_sign[!trans.i_side]);
+        if (trans.dir.flip_tangential()) { // implies different dims
+          search_coords[j_dim] = math::pow<Int>(2, search_ref_level[j_dim]) - search_coords[j_dim] - 1;
+        }
+        if (n_dim() == 3) {
+          int dim0 = (i_dim + 1)%3;
+          int dim1 = (i_dim + 2)%3;
+          int rotation_sign = math::sign(trans.dir.face_sign[!trans.i_side] != trans.dir.face_sign[0]);
+          int n_rot = math::mod(trans.dir.rotate*rotation_sign, 4);
+          for (int rot = 0; rot < n_rot; ++rot) {
+            // achieve rotation by transposing dimensions and then inverting one of them
+            // first transpose
+            std::swap(search_coords[dim0], search_coords[dim1]);
+            std::swap(search_bias[dim0], search_bias[dim1]);
+            std::swap(search_ref_level[dim0], search_ref_level[dim1]);
+            // now flip
+            search_coords[dim1] = math::pow<Int>(2, search_ref_level[dim1]) - search_coords[dim1] - 1;
+          }
+        }
+        for (int k_dim = 0; k_dim < n_dim(); ++k_dim) {
+          search_coords[k_dim] += search_root.coords()[k_dim]*math::pow<Int>(2, search_ref_level[k_dim]);
+        }
+        search_ref_level += search_root.ref_level();
+        break;
+      } else {
+        this_root = this_root.parent().info();
+      }
+    }
+    if (search_root) {
+      n = search_root.address().local().find_leaf(search_ref_level, search_coords, search_bias)->info();
+      if (n) {
+        direction = search_direction;
+        trans.used = true;
+      }
+    }
+  }
+  if (!n) n = r.address().local().find_leaf(ref_level(), plain_coords, bias)->info();
+  return {n, direction, trans, search_ref_level, search_coords};
+}
+
+// the return value can be 0, 1, or 2, indicating the following:
+// 0: there is at least one dimension in which `tree0` has smaller refinement level than `tree1`
+// 1: previous condition is false
+//    and there is at least one dimension in which `tree1` has smaller refinement level than `tree0`
+// 2: the refinement levels are equal
+int Tree::Info::_compare_ref_level(Tree::Info tree0, Tree::Info tree1, Tree::_Transformation trans) {
+  Array<int> rl({2, tree0.n_dim()});
+  rl(0) = tree0.ref_level();
+  rl(1) = tree1.ref_level();
+  if (trans.used) rl(0) = trans.transform(rl(0));
+  Array<int> diff = rl(0) - rl(1);
+  if (trans.used) diff[trans.dir.i_dim[!trans.i_side]] = 0; //! \todo make this work for diagonal anisotropic
+  if (diff.extreme(0) < 0) return 0;
+  if (diff.extreme(1) > 0) return 1;
+  return 2;
 }
 
 std::array<std::vector<Element*>, 2> Tree::Connection_neighbors::elements() {
@@ -681,23 +841,6 @@ void Tree::write(std::string file_name) {
   traverse(write_cons, true);
 }
 
-// the return value can be 0, 1, or 2, indicating the following:
-// 0: there is at least one dimension in which `tree0` has smaller refinement level than `tree1`
-// 1: previous condition is false
-//    and there is at least one dimension in which `tree1` has smaller refinement level than `tree0`
-// 2: the refinement levels are equal
-int Tree::_compare_ref_level(Tree::Info tree0, Tree::Info tree1, Tree::_Transformation trans) {
-  Array<int> rl({2, tree0.n_dim()});
-  rl(0) = tree0.ref_level();
-  rl(1) = tree1.ref_level();
-  if (trans.used) rl(0) = trans.transform(rl(0));
-  Array<int> diff = rl(0) - rl(1);
-  if (trans.used) diff[trans.dir.i_dim[!trans.i_side]] = 0; //! \todo make this work for diagonal anisotropic
-  if (diff.extreme(0) < 0) return 0;
-  if (diff.extreme(1) > 0) return 1;
-  return 2;
-}
-
 Tree* Tree::find_index(Int index) {
   Int i = _total_index;
   Int n = _n_total;
@@ -712,36 +855,6 @@ Tree* Tree::find_index(Int index) {
     if (result) return result;
   }
   HEXED_THROW("corrupted index") throw;
-}
-
-Array<int> Tree::needs_refine(std::function<bool(Tree*)> include) {
-  Array<int> needs({n_dim});
-  needs = 0;
-  for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
-    bool check_con_neighbors = true;
-    auto result = _neighbor(get_direction(i_face, n_dim));
-    int i_side = result.trans.i_side;
-    result.trans.reverse();
-    auto neighbors = info().find_neighbors(i_face);
-    auto check_neighbor = [&](Info i) {
-      Tree* n = &i.address().local();
-      if (include(n)) {
-        Array<int> desired_rl_diff = result.trans.transform(n->desired_refinement_level()) - desired_refinement_level();
-        Array<int> actual_rl_diff = result.trans.transform(n->_ref_level) - _ref_level;
-        for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-          needs[i_dim] = needs[i_dim] || (desired_rl_diff[i_dim] > 1);
-          check_con_neighbors = check_con_neighbors && (i_dim == i_face/2 || std::abs(actual_rl_diff[i_dim]) < 2);
-        }
-      }
-    };
-    for (auto n : neighbors) check_neighbor(n);
-    if (check_con_neighbors && !needs.extreme(1) && neighbors.size()) {
-      auto con_neighbors = info().find_connection_neighbors(i_face);
-      Array<int> old_needs = needs.copy();
-      for (Info n : con_neighbors.trees[!i_side]) check_neighbor(n);
-    }
-  }
-  return needs;
 }
 
 void Tree::visualize(std::string format, std::string name) {
@@ -964,119 +1077,6 @@ Array<int> Tree::_Transformation::transform(Array<int> ref_level, bool rot) {
 void Tree::_Transformation::reverse() {
   i_side = !i_side;
   std::swap(this_root, that_root);
-}
-
-Tree::_Neighbor_result Tree::_neighbor(Array<int> dir_arg) {
-  Array<int> direction = dir_arg.copy();
-  // compute the coordinates and bias which will identify the neighbor
-  Array<int> bias({n_dim});
-  Array<Int> coords({n_dim});
-  for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-    coords[i_dim] = _coords[i_dim] + (direction[i_dim] > 0);
-    bias[i_dim] = (direction[i_dim] < 0);
-  }
-  Tree::Info r = info().root();
-  Tree::Info n = Address().info();
-  int i_face = -1;
-  for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-    if (direction[i_dim]) {
-      if (i_face == -1) i_face = 2*i_dim + (direction[i_dim] > 0);
-      else i_face = -2;
-    }
-  }
-  _Transformation trans {
-    .used = i_face >= 0,
-    .this_root = r,
-    .that_root = r,
-    .dir{{i_face/2, i_face/2}, {1, 0}},
-    .i_side = !(i_face%2),
-  };
-  Array<int> ref_level = _ref_level.copy();
-  Array<Int> search_coords = _coords.copy();
-  if (i_face >= 0) {
-    Tree::Info this_root = info();
-    Tree::Info search_root = Address().info();
-    Array<int> search_bias({n_dim});
-    Array<int> search_direction({n_dim});
-    while (this_root) {
-      Address fp_addr = this_root.fake_parents()[i_face];
-      int i_face_con = -1;
-      auto face_cons = this_root.connections();
-      for (int i_con = 0; i_con < (int)face_cons.size(); ++i_con) {
-        for (int i_side = 0; i_side < 2; ++i_side) {
-          if (face_cons[i_con].trees[i_side] == this_root && face_cons[i_con].direction.i_face(i_side) == i_face) {
-            i_face_con = i_con;
-          }
-        }
-      }
-      if (fp_addr) {
-        this_root = fp_addr.info();
-      } else if (i_face_con >= 0) {
-        Int scale = math::pow<Int>(2, _ref_level[i_face/2] - this_root.ref_level()[i_face/2]);
-        if (_coords[i_face/2] + i_face%2 != (this_root.coords()[i_face/2] + i_face%2)*scale) {
-          this_root = Address().info();
-          break;
-        }
-        auto trees = face_cons[i_face_con].trees;
-        trans.i_side = trees[1] == this_root;
-        search_root = trees[!trans.i_side].info();
-        trans.this_root = this_root;
-        trans.that_root = search_root;
-        search_coords = coords;
-        for (int k_dim = 0; k_dim < n_dim; ++k_dim) {
-          int rl_diff = _ref_level[k_dim] - this_root.ref_level()[k_dim];
-          search_coords[k_dim] -= this_root.coords()[k_dim]*math::pow<Int>(2, rl_diff);
-        }
-        trans.dir = face_cons[i_face_con].direction;
-        int i_dim = trans.dir.i_dim[!trans.i_side];
-        int j_dim = trans.dir.i_dim[trans.i_side];
-        search_coords[j_dim] = search_coords[i_dim];
-        search_coords[i_dim] = trans.dir.face_sign[!trans.i_side];
-        ref_level = _ref_level - this_root.ref_level();
-        ref_level[j_dim] = ref_level[i_dim];
-        ref_level[i_dim] = 0;
-        search_bias = 0;
-        search_bias[i_dim] = trans.dir.face_sign[!trans.i_side];
-        search_direction = direction;
-        search_direction[j_dim] = 0;
-        search_direction[i_dim] = math::sign(!trans.dir.face_sign[!trans.i_side]);
-        if (trans.dir.flip_tangential()) { // implies different dims
-          search_coords[j_dim] = math::pow<Int>(2, ref_level[j_dim]) - search_coords[j_dim] - 1;
-        }
-        if (n_dim == 3) {
-          int dim0 = (i_dim + 1)%3;
-          int dim1 = (i_dim + 2)%3;
-          int rotation_sign = math::sign(trans.dir.face_sign[!trans.i_side] != trans.dir.face_sign[0]);
-          int n_rot = math::mod(trans.dir.rotate*rotation_sign, 4);
-          for (int rot = 0; rot < n_rot; ++rot) {
-            // achieve rotation by transposing dimensions and then inverting one of them
-            // first transpose
-            std::swap(search_coords[dim0], search_coords[dim1]);
-            std::swap(search_bias[dim0], search_bias[dim1]);
-            std::swap(ref_level[dim0], ref_level[dim1]);
-            // now flip
-            search_coords[dim1] = math::pow<Int>(2, ref_level[dim1]) - search_coords[dim1] - 1;
-          }
-        }
-        for (int k_dim = 0; k_dim < n_dim; ++k_dim) {
-          search_coords[k_dim] += search_root.coords()[k_dim]*math::pow<Int>(2, ref_level[k_dim]);
-        }
-        ref_level += search_root.ref_level();
-        break;
-      } else {
-        this_root = this_root.parent().info();
-      }
-    }
-    if (search_root) {
-      n = search_root.address().local().find_leaf(ref_level, search_coords, search_bias)->info();
-      if (n) {
-        direction = search_direction;
-        trans.used = true;
-      }
-    }
-  }
-  if (!n) n = r.address().local().find_leaf(_ref_level, coords, bias)->info();
-  return {n, direction, trans, ref_level, search_coords};
 }
 
 }
