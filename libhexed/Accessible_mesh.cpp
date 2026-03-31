@@ -1395,17 +1395,17 @@ Element& Accessible_mesh::_add_element(Tree& t, bool is_deformed, int surface_fa
 
 bool Accessible_mesh::_connect_faces(std::vector<Mortal_ptr<Face>>& faces, Connection_direction dir,
                                      std::string context) {
-  context = " [" + context + "]";
+  context = "[" + context + "]";
   int nd = params.n_dim;
   int nv = params.n_vertices();
-  HEXED_ASSERT(Int(faces.size()) == nv, "wrong number of faces" + context)
+  HEXED_ASSERT(Int(faces.size()) == nv, "wrong number of faces " + context)
   auto pred = [context](auto& f){
-    HEXED_ASSERT(f, "face is null" + context)
+    HEXED_ASSERT(f, "face is null " + context)
     return f->connected();
   };
   bool any_faces_connected = std::any_of(faces.begin(), faces.end(), pred);
   bool all_faces_connected = std::all_of(faces.begin(), faces.end(), pred);
-  HEXED_ASSERT(any_faces_connected == all_faces_connected, "Some faces are connected, but not all." + context)
+  HEXED_ASSERT(any_faces_connected == all_faces_connected, "Some faces are connected, but not all. " + context)
   if (all_faces_connected) return false;
   _face_refs.emplace_back();
   std::vector<int> fvi {face_vertex_inds(nd, dir)};
@@ -1454,11 +1454,11 @@ bool Accessible_mesh::_connect_faces(std::vector<Mortal_ptr<Face>>& faces, Conne
       bool is_deformed = face_arr[0]->is_deformed() && face_arr[1]->is_deformed();
       if (!is_deformed) {
         HEXED_ASSERT(dir.i_dim[0] == dir.i_dim[1] && dir.face_sign[0] != dir.face_sign[1] && dir.rotate == 0,
-                     "invalid direction for Cartesian connection" + context)
+                     str_cat("Invalid direction [", dir, "] for Cartesian connection. ", context))
         if (!face_arr[0]->sign()) std::swap(face_arr[0], face_arr[1]);
       }
       HEXED_ASSERT(face_arr[0]->connected() == face_arr[1]->connected(),
-                   "Exactly one of the faces is already connected.")
+                   "Exactly one of the faces is already connected. " + context)
       if (!face_arr[0]->connected()) {
         _neighbor_cons[is_deformed].emplace_back(faces[0]->storage_params(), face_arr, dir.rotate);
       }
@@ -1469,7 +1469,7 @@ bool Accessible_mesh::_connect_faces(std::vector<Mortal_ptr<Face>>& faces, Conne
 
 void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
                                Connection_direction dir, std::string context) {
-  context = " [" + context + "]";
+  context = "[" + context + "]";
   int nv = params.n_vertices();
   std::vector<Mortal_ptr<Face>> faces;
   std::array<std::vector<next::Element_shape*>, 2> shapes;
@@ -1477,9 +1477,9 @@ void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
   bool shared_fake = false;
   bool all_trees_connected = true;
   for (int i_side = 0; i_side < 2; ++i_side) {
-    HEXED_ASSERT(Int(elems[i_side].size()) == nv/2, "wrong number of element pointers" + context)
+    HEXED_ASSERT(Int(elems[i_side].size()) == nv/2, "wrong number of element pointers " + context)
     for (int i_elem = 0; i_elem < nv/2; ++i_elem) {
-      HEXED_ASSERT(elems[i_side][i_elem], "null element" + context)
+      HEXED_ASSERT(elems[i_side][i_elem], "null element " + context)
       faces.emplace_back(&elems[i_side][i_elem]->face(dir.i_face(i_side)));
       shapes[i_side].push_back(&elems[i_side][i_elem]->shape());
       active_shapes[i_side].push_back(&elems[i_side][i_elem]->active_shape());
@@ -1489,7 +1489,7 @@ void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
       all_trees_connected = all_trees_connected && connected;
     }
   }
-  bool connected = _connect_faces(faces, dir, context + "[ connect elements]");
+  bool connected = _connect_faces(faces, dir, context + "[connect elements]");
   // the order of the following two line is important to make sure that true vertices are glued to true shapes
   if (connected && world_rank() == 0) {
     if (!shared_fake) next::Element_shape::connect(active_shapes, dir);

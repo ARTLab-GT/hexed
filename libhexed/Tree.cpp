@@ -158,7 +158,7 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
 , _n_total{0}
 , _par{nullptr}
 , _children_storage()
-, _face_connections(2*n_dim, nullptr)
+, _face_connections(2*n_dim)
 , _fake_parents(2*n_dim, nullptr)
 , _status{unprocessed}
 , _is_graft{false}
@@ -410,6 +410,7 @@ bool Tree::_is_fake() const {
 
 void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction dir) {
   HEXED_ASSERT(is_root() && !is_graft(), "Can only add graft connections to the root.")
+  HEXED_ASSERT(dir.i_face(0) != dir.i_face(1), str_cat(dir, " is invalid."))
   for (int i_side = 0; i_side < 2; ++i_side) {
     HEXED_ASSERT((Int)trees[i_side].size() == math::pow(2, n_dim - 1), "Wrong number of trees provided for connection.")
   }
@@ -562,18 +563,18 @@ void Tree::write(std::string file_name) {
     }
   };
   traverse(task);
+  dims[0] = 0;
   auto count_cons = [&dims](Tree& t) {
     for (int i_face = 0; i_face < 2*t.n_dim; ++i_face) {
-      if (t._face_connections[i_face].use_count()) ++dims[0];
+      if (t._face_connections[i_face].use_count()) if (t._face_connections[i_face]->trees[0] == &t) ++dims[0];
     }
   };
   traverse(count_cons, true);
-  dims[0] /= 2; // all connections should be counted twice, once for each participating Tree
   dims[1] = _n_vert() + 7;
   auto connection_dset = file.createDataSet("/connections", hdf5_utils::type<Int>(), H5::DataSpace(2, dims));
   Int i_con = 0;
   auto write_cons = [&](Tree& t) {
-    for (int i_face = 0; i_face < 2*n_dim; ++i_face) if (t._face_connections[i_face].use_count()) {
+    for (int i_face = 0; i_face < 2*t.n_dim; ++i_face) if (t._face_connections[i_face].use_count()) {
       auto& con = *t._face_connections[i_face];
       if (con.trees[0] == &t) {
         for (int i_side = 0; i_side < 2; ++i_side) {
@@ -863,7 +864,7 @@ void Tree::_interchange_aniso_ref() {
   std::vector<bool> all_refined(n_dim, true);
   bool allowed = true;
   for (auto& child : _children_storage) {
-    for (std::shared_ptr<Connection>& c : child->_face_connections) allowed = allowed && !c;
+    for (std::shared_ptr<Connection>& c : child->_face_connections) allowed = allowed && !c.use_count();
     for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
       bool ref = child->is_refined(i_dim);
       any_refined[i_dim] = any_refined[i_dim] || ref;
@@ -910,7 +911,7 @@ void Tree::_collapse_aniso_ref() {
   while (collapse) {
     for (auto& child : _children_storage) {
       collapse = collapse && !child->is_leaf();
-      for (std::shared_ptr<Connection>& c : child->_face_connections) collapse = collapse && !c;
+      for (std::shared_ptr<Connection>& c : child->_face_connections) collapse = collapse && !c.use_count();
       for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
         collapse = collapse && !(child->is_refined(i_dim) && is_refined(i_dim));
       }
@@ -989,7 +990,7 @@ Tree::_Neighbor_result Tree::_neighbor(Array<int> dir_arg) {
     while (search_root) {
       if (search_root->_fake_parents[i_face]) {
         search_root = search_root->_fake_parents[i_face];
-      } else if (search_root->_face_connections[i_face]) {
+      } else if (search_root->_face_connections[i_face].use_count()) {
         Int scale = math::pow<Int>(2, _ref_level[i_face/2] - search_root->_ref_level[i_face/2]);
         if (_coords[i_face/2] + i_face%2 != (search_root->_coords[i_face/2] + i_face%2)*scale) {
           search_root = nullptr;
