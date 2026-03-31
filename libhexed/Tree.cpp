@@ -983,35 +983,45 @@ Tree::_Neighbor_result Tree::_neighbor(Array<int> dir_arg) {
   Array<int> ref_level = _ref_level.copy();
   Array<Int> search_coords = _coords.copy();
   if (i_face >= 0) {
-    Tree* search_root = this;
+    Tree::Info this_root = info();
+    Tree::Info search_root = Address().info();
     Array<int> search_bias({n_dim});
     Array<int> search_direction({n_dim});
-    while (search_root) {
-      if (search_root->_fake_parents[i_face]) {
-        search_root = search_root->_fake_parents[i_face];
-      } else if (search_root->_face_connections[i_face].use_count()) {
-        Int scale = math::pow<Int>(2, _ref_level[i_face/2] - search_root->_ref_level[i_face/2]);
-        if (_coords[i_face/2] + i_face%2 != (search_root->_coords[i_face/2] + i_face%2)*scale) {
-          search_root = nullptr;
+    while (this_root) {
+      Address fp_addr = this_root.fake_parents()[i_face];
+      int i_face_con = -1;
+      auto face_cons = this_root.connections();
+      for (int i_con = 0; i_con < (int)face_cons.size(); ++i_con) {
+        for (int i_side = 0; i_side < 2; ++i_side) {
+          if (face_cons[i_con].trees[i_side] == this_root && face_cons[i_con].direction.i_face(i_side) == i_face) {
+            i_face_con = i_con;
+          }
+        }
+      }
+      if (fp_addr) {
+        this_root = fp_addr.info();
+      } else if (i_face_con >= 0) {
+        Int scale = math::pow<Int>(2, _ref_level[i_face/2] - this_root.ref_level()[i_face/2]);
+        if (_coords[i_face/2] + i_face%2 != (this_root.coords()[i_face/2] + i_face%2)*scale) {
+          this_root = Address().info();
           break;
         }
-        Tree* this_root = search_root;
-        auto trees = this_root->_face_connections[i_face]->trees;
+        auto trees = face_cons[i_face_con].trees;
         trans.i_side = trees[1] == this_root;
-        search_root = trees[!trans.i_side];
-        trans.this_root = this_root;
-        trans.that_root = search_root;
+        search_root = trees[!trans.i_side]->info();
+        trans.this_root = &this_root.address().local();
+        trans.that_root = &search_root.address().local();
         search_coords = coords;
         for (int k_dim = 0; k_dim < n_dim; ++k_dim) {
-          int rl_diff = _ref_level[k_dim] - this_root->_ref_level[k_dim];
-          search_coords[k_dim] -= this_root->_coords[k_dim]*math::pow<Int>(2, rl_diff);
+          int rl_diff = _ref_level[k_dim] - this_root.ref_level()[k_dim];
+          search_coords[k_dim] -= this_root.coords()[k_dim]*math::pow<Int>(2, rl_diff);
         }
-        trans.dir = this_root->_face_connections[i_face]->direction;
+        trans.dir = face_cons[i_face_con].direction;
         int i_dim = trans.dir.i_dim[!trans.i_side];
         int j_dim = trans.dir.i_dim[trans.i_side];
         search_coords[j_dim] = search_coords[i_dim];
         search_coords[i_dim] = trans.dir.face_sign[!trans.i_side];
-        ref_level = _ref_level - this_root->_ref_level;
+        ref_level = _ref_level - this_root.ref_level();
         ref_level[j_dim] = ref_level[i_dim];
         ref_level[i_dim] = 0;
         search_bias = 0;
@@ -1038,16 +1048,16 @@ Tree::_Neighbor_result Tree::_neighbor(Array<int> dir_arg) {
           }
         }
         for (int k_dim = 0; k_dim < n_dim; ++k_dim) {
-          search_coords[k_dim] += search_root->_coords[k_dim]*math::pow<Int>(2, ref_level[k_dim]);
+          search_coords[k_dim] += search_root.coords()[k_dim]*math::pow<Int>(2, ref_level[k_dim]);
         }
-        ref_level += search_root->_ref_level;
+        ref_level += search_root.ref_level();
         break;
       } else {
-        search_root = search_root->_par;
+        this_root = this_root.parent().info();
       }
     }
     if (search_root) {
-      n = search_root->find_leaf(ref_level, search_coords, search_bias)->info();
+      n = search_root.address().local().find_leaf(ref_level, search_coords, search_bias)->info();
       if (n) {
         direction = search_direction;
         trans.used = true;
