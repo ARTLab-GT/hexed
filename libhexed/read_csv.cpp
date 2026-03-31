@@ -20,7 +20,7 @@ Array<double> read_csv(std::string file_name) {
       auto begin = line.begin();
       for (int i_col = 0; i_col < cols; ++i_col) {
         auto end = std::find(begin, line.end(), ',');
-        HEXED_ASSERT(begin < end, str_cat("Missing columns in `", file_name, "`."))
+        HEXED_ASSERT(begin < end, str_cat("Row ", rows, " doesn't have enough columns in `", file_name, "`."))
         std::string entry(begin, end);
         std::size_t pos;
         try {
@@ -30,13 +30,14 @@ Array<double> read_csv(std::string file_name) {
           if (rows == 0) {
             header = true;
           } else {
-            HEXED_THROW(str_cat("Could not convert `", entry, "` to `double` in `", file_name, "`."))
+            HEXED_THROW(str_cat("Could not convert `", entry, "` to floating-point number in `", file_name, "`."))
           }
         }
         begin = end + 1;
       }
+      HEXED_ASSERT(std::all_of(begin, line.end(), is_space),
+                   str_cat("Row ", rows, " has too many columns in `", file_name, "`."))
       ++rows;
-      HEXED_ASSERT(std::all_of(begin, line.end(), is_space), str_cat("Extra columns in `", file_name, "`."))
     }
     if (file.eof()) break;
     std::getline(file, line);
