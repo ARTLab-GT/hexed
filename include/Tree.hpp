@@ -386,15 +386,15 @@ class Tree : public Mortal {
   private:
   struct _Transformation {
     bool used = false;
-    Tree* this_root = nullptr;
-    Tree* that_root = nullptr;
+    Info this_root = Address().info();
+    Info that_root = Address().info();
     Connection_direction dir {{0, 0}, {0, 0}};
     int i_side = 0;
     Array<int> transform(Array<int> ref_level, bool rot = true);
     void reverse();
   };
   struct _Neighbor_result {
-    Tree::Info neighbor;
+    Info neighbor;
     Array<int> direction;
     _Transformation trans;
     Array<int> ref_level;

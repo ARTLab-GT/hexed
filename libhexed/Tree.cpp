@@ -952,12 +952,12 @@ void Tree::_simplify_aniso_ref() {
 Array<int> Tree::_Transformation::transform(Array<int> ref_level, bool rot) {
   int i_dim = dir.i_dim[!i_side];
   int j_dim = dir.i_dim[i_side];
-  Array<int> transformed = ref_level - this_root->_ref_level;
+  Array<int> transformed = ref_level - this_root.ref_level();
   std::swap(transformed[i_dim], transformed[j_dim]);
   int dim0 = i_dim == 0;
   int dim1 = 1 + (i_dim <= 1);
   if (rot && dir.rotate%2) std::swap(transformed[dim0], transformed[dim1]);
-  transformed += that_root->_ref_level;
+  transformed += that_root.ref_level();
   return transformed;
 }
 
@@ -986,8 +986,8 @@ Tree::_Neighbor_result Tree::_neighbor(Array<int> dir_arg) {
   }
   _Transformation trans {
     .used = i_face >= 0,
-    .this_root = &r.address().local(),
-    .that_root = &r.address().local(),
+    .this_root = r,
+    .that_root = r,
     .dir{{i_face/2, i_face/2}, {1, 0}},
     .i_side = !(i_face%2),
   };
@@ -1020,8 +1020,8 @@ Tree::_Neighbor_result Tree::_neighbor(Array<int> dir_arg) {
         auto trees = face_cons[i_face_con].trees;
         trans.i_side = trees[1] == this_root;
         search_root = trees[!trans.i_side].info();
-        trans.this_root = &this_root.address().local();
-        trans.that_root = &search_root.address().local();
+        trans.this_root = this_root;
+        trans.that_root = search_root;
         search_coords = coords;
         for (int k_dim = 0; k_dim < n_dim; ++k_dim) {
           int rl_diff = _ref_level[k_dim] - this_root.ref_level()[k_dim];
