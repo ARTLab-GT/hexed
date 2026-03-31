@@ -64,7 +64,7 @@ Array<Int> Tree::Info::coords() const {
 
 Tree::Info Tree::Info::find_neighbor(Array<int> direction) {
   HEXED_ASSERT(direction.size() >= n_dim(), "`direction` has too few elements");
-  return Address(address().local()._neighbor(direction).neighbor).info();
+  return address().local()._neighbor(direction).neighbor;
 }
 
 Tree::Info Tree::Info::find_neighbor(int i_face) {
@@ -72,25 +72,25 @@ Tree::Info Tree::Info::find_neighbor(int i_face) {
 }
 
 std::vector<Tree::Info> Tree::Info::find_neighbors(Array<int> direction) {
-  HEXED_ASSERT(direction.size() >= n_dim(), "`direction` has too few elements");
+  HEXED_ASSERT(direction.size() >= n_dim(), "`direction` has too few elements.");
   std::vector<Info> neighbs;
   // start by finding some leaf neighbor
   auto result = _address.local()._neighbor(direction);
   if (result.neighbor) {
     int i_face = (direction.abs().sum() == 1) ? result.trans.dir.i_face(!result.trans.i_side) : -1;
     // find a neighbor, not necessarily a leaf, with refinement level not exceeding that of this
-    while (_compare_ref_level(*this, Address(result.neighbor).info(), result.trans) == 0) {
-      result.neighbor = &result.neighbor->info()._find_parent(i_face).address().local();
+    while (_compare_ref_level(*this, result.neighbor, result.trans) == 0) {
+      result.neighbor = result.neighbor._find_parent(i_face);
     }
-    HEXED_ASSERT(result.neighbor, "Root appears not to satisfy ref level bounds")
+    HEXED_ASSERT(result.neighbor, "Root appears not to satisfy ref level bounds.")
     // find all the leaf descendents of that neighbor which are neighbors of this
     Array<int> bias({n_dim()});
     for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
       bias[i_dim] = result.direction[i_dim] == 0 ? -1 : result.direction[i_dim] < 0;
     }
-    result.neighbor->info()._add_extremal_levels(neighbs, result.ref_level, result.coords, bias);
+    result.neighbor._add_extremal_levels(neighbs, result.ref_level, result.coords, bias);
     // if neighbor is of lower ref level, add the one neighbor
-    if (neighbs.empty()) neighbs.push_back(result.neighbor->info());
+    if (neighbs.empty()) neighbs.push_back(result.neighbor);
   }
   return neighbs;
 }
@@ -103,7 +103,7 @@ Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
   Connection_neighbors neighbors;
   auto result = address().local()._neighbor(get_direction(i_face, n_dim()));
   HEXED_ASSERT(result.neighbor, "No neighbors on requested face.")
-  Tree::Info search_roots [2] {*this, result.neighbor->info()};
+  Tree::Info search_roots [2] {*this, result.neighbor};
   Array<int> rl({2, n_dim()});
   Array<Int> c({2, n_dim()});
   for (int i_side = 0; i_side < 2; ++i_side) {
@@ -966,7 +966,7 @@ Tree::_Neighbor_result Tree::_neighbor(Array<int> dir_arg) {
     bias[i_dim] = (direction[i_dim] < 0);
   }
   Tree* r = root();
-  Tree* n = nullptr;
+  Tree::Info n = Address().info();
   int i_face = -1;
   for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
     if (direction[i_dim]) {
@@ -983,7 +983,7 @@ Tree::_Neighbor_result Tree::_neighbor(Array<int> dir_arg) {
   };
   Array<int> ref_level = _ref_level.copy();
   Array<Int> search_coords = _coords.copy();
-  if (i_face >= 0) if (!n) {
+  if (i_face >= 0) {
     Tree* search_root = this;
     Array<int> search_bias({n_dim});
     Array<int> search_direction({n_dim});
@@ -1048,14 +1048,14 @@ Tree::_Neighbor_result Tree::_neighbor(Array<int> dir_arg) {
       }
     }
     if (search_root) {
-      n = search_root->find_leaf(ref_level, search_coords, search_bias);
+      n = search_root->find_leaf(ref_level, search_coords, search_bias)->info();
       if (n) {
         direction = search_direction;
         trans.used = true;
       }
     }
   }
-  if (!n) n = r->find_leaf(_ref_level, coords, bias);
+  if (!n) n = r->find_leaf(_ref_level, coords, bias)->info();
   return {n, direction, trans, ref_level, search_coords};
 }
 

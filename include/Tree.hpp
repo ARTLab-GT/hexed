@@ -396,7 +396,7 @@ class Tree : public Mortal {
     void reverse();
   };
   struct _Neighbor_result {
-    Tree* neighbor;
+    Tree::Info neighbor;
     Array<int> direction;
     _Transformation trans;
     Array<int> ref_level;
