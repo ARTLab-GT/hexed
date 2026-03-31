@@ -884,7 +884,7 @@ TEST_CASE("Tree") {
         auto info1 = info.fake_parents()[5].info();
         REQUIRE(info1.connections().size() == 1);
         REQUIRE(info1.connections()[0].trees[1] == &tree);
-        REQUIRE_THAT(info1.connections()[0].trees[0]->unique_children(),
+        REQUIRE_THAT(info1.connections()[0].trees[0].local().unique_children(),
                      Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0, graft1}));
         REQUIRE(info1.connections()[0].direction == hexed::Connection_direction{{2, 1}, {1, 0}});
       }

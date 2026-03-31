@@ -49,7 +49,7 @@ class Tree : public Mortal {
     friend bool operator==(Address, Address);
   };
   struct Connection {
-    std::array<Tree*, 2> trees;
+    std::array<Address, 2> trees;
     Connection_direction direction;
   };
   class Connection_neighbors;
@@ -433,6 +433,8 @@ bool operator==(Tree*, Tree::Address);
 bool operator==(Tree::Info, Tree::Info);
 bool operator==(Tree::Info, Tree*);
 bool operator==(Tree*, Tree::Info);
+bool operator==(Tree::Address, Tree::Info);
+bool operator==(Tree::Info, Tree::Address);
 
 }
 #endif

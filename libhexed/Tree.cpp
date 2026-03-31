@@ -49,6 +49,8 @@ bool operator==(Tree* ptr, Tree::Address addr) {return addr == ptr;}
 bool operator==(Tree::Info info0, Tree::Info info1) {return info0.address() == info1.address();}
 bool operator==(Tree::Info info, Tree* ptr) {return info.address() == Tree::Address(ptr);}
 bool operator==(Tree* ptr, Tree::Info info) {return info == ptr;}
+bool operator==(Tree::Info info, Tree::Address addr) {return info.address() == addr;}
+bool operator==(Tree::Address addr, Tree::Info info) {return info == addr;}
 
 Array<int> Tree::Info::ref_level() const {
   Array<int> result({n_dim()});
@@ -484,7 +486,8 @@ void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction
   for (int i_side = 0; i_side < 2; ++i_side) {
     HEXED_ASSERT((Int)trees[i_side].size() == math::pow(2, n_dim - 1), "Wrong number of trees provided for connection.")
   }
-  auto con = std::make_shared<Connection>(std::array<Tree*, 2>{trees[0][0], trees[1][0]}, dir);
+  std::array<Address, 2> addrs {trees[0][0]->info().address(), trees[1][0]->info().address()};
+  auto con = std::make_shared<Connection>(addrs, dir);
   for (int i_side = 0; i_side < 2; ++i_side) {
     auto predicate = [&con, i_side](Tree* t){return t == con->trees[i_side];};
     if (!std::all_of(trees[i_side].begin(), trees[i_side].end(), predicate)) {
@@ -521,7 +524,7 @@ void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction
         }
       }
       Tree* fake_root = graft(rl, coords);
-      con->trees[i_side] = fake_root;
+      con->trees[i_side] = fake_root->info().address();
       fake_root->_children_storage.resize(_n_vert());
       for (Row_index ind(n_dim, 2, dir.i_dim[i_side]); ind; ++ind) {
         Tree* t = trees[i_side][ind.i_face_qpoint()];
@@ -539,7 +542,7 @@ void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction
         for (int i_row = 0; i_row < 2; ++i_row) fake_root->_children_storage[ind.i_qpoint(i_row)] = child;
       }
     }
-    con->trees[i_side]->_face_connections[con->direction.i_face(i_side)] = con;
+    con->trees[i_side].local()._face_connections[con->direction.i_face(i_side)] = con;
   }
 }
 
@@ -655,7 +658,7 @@ void Tree::write(std::string file_name) {
       if (con.trees[0] == &t) {
         for (int i_side = 0; i_side < 2; ++i_side) {
           for (Row_index ind(n_dim, 2, con.direction.i_dim[i_side]); ind; ++ind) {
-            Tree* tree = con.trees[i_side];
+            Tree* tree = &con.trees[i_side].local();
             if (tree->_is_fake()) tree = tree->_children_storage[ind.i_qpoint(con.direction.face_sign[i_side])].get();
             hdf5_utils::write(connection_dset, i_con, i_side*_n_vert()/2 + ind.i_face_qpoint(), tree->total_index());
           }
@@ -1008,7 +1011,7 @@ Tree::_Neighbor_result Tree::_neighbor(Array<int> dir_arg) {
         }
         auto trees = face_cons[i_face_con].trees;
         trans.i_side = trees[1] == this_root;
-        search_root = trees[!trans.i_side]->info();
+        search_root = trees[!trans.i_side].info();
         trans.this_root = &this_root.address().local();
         trans.that_root = &search_root.address().local();
         search_coords = coords;
