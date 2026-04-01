@@ -215,7 +215,7 @@ void Input::visualize(std::string suffix) {
       }
     }
   }
-  printers::info(" done");
+  printers::info(" done\n");
 }
 
 std::shared_ptr<Flow_bc> Input::make_bc(std::string name) {

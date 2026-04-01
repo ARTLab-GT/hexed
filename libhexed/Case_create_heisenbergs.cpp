@@ -261,7 +261,6 @@ void hexed::Case::_create_heisenbergs() {
           if (_vari("vis_initial_meshing")) {
             printers::info("    ");
             _input.visualize("_" + short_name + "_ref_sweep" + to_string(i_ref));
-            printers::info("\n");
           }
         }
       };
@@ -292,10 +291,12 @@ void hexed::Case::_create_heisenbergs() {
         if (result.changed) _solver().mesh().execute_adaptation();
         _solver().calc_jacobian();
         if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
-        printers::info("done. Mesh has ", _solver().mesh().n_elements(), " elements. ");
+        printers::info("done. Mesh has ", _solver().mesh().n_elements(), " elements.\n");
         _input.inter.variables->assign("flow_time", double(i_ref));
-        if (_vari("vis_initial_meshing")) _input.visualize("_final_ref_sweep" + to_string(i_ref));
-        else printers::info("\n");
+        if (_vari("vis_initial_meshing")) {
+          printers::info("    ");
+          _input.visualize("_final_ref_sweep" + to_string(i_ref));
+        }
         if (!result.changed) break;
       }
       _input.inter.variables->assign("hexed_mesh_init", 1);
