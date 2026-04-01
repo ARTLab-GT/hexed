@@ -16,9 +16,9 @@ Tree::Info Tree::Address::info() {
     i._element_index = _tree->element_index;
     i._total_index = _tree->total_index();
     i._n_total = _tree->n_total();
-    i._parent = _tree->parent();
+    if (!_tree->_is_graft) i._parent = _tree->_par;
     for (Tree* c : _tree->children()) i._children.emplace_back(c);
-    for (Tree* p : _tree->_fake_parents) i._fake_parents.emplace_back(p);
+    i._fake_parents = _tree->_fake_parents;
     for (std::shared_ptr<Connection>& c : _tree->_face_connections) if (c.use_count()) i._connections.push_back(*c);
     for (int i_dim = 0; i_dim < _tree->n_dim; ++i_dim) {
       i._ref_level.push_back(_tree->_ref_level[i_dim]);
@@ -45,22 +45,22 @@ Tree::Address::operator bool() const {
   return _tree;
 }
 
-bool operator==(Tree::Address addr0, Tree::Address addr1) {return addr0._tree == addr1._tree;}
-bool operator==(Tree::Address addr, Tree* ptr) {return addr == Tree::Address(ptr);}
-bool operator==(Tree* ptr, Tree::Address addr) {return addr == ptr;}
-bool operator==(Tree::Info info0, Tree::Info info1) {return info0.address() == info1.address();}
-bool operator==(Tree::Info info, Tree* ptr) {return info.address() == Tree::Address(ptr);}
-bool operator==(Tree* ptr, Tree::Info info) {return info == ptr;}
-bool operator==(Tree::Info info, Tree::Address addr) {return info.address() == addr;}
-bool operator==(Tree::Address addr, Tree::Info info) {return info == addr;}
-bool operator!=(Tree::Address addr0, Tree::Address addr1) {return !(addr0 == addr1);}
-bool operator!=(Tree::Address addr, Tree* ptr) {return !(addr == ptr);}
-bool operator!=(Tree* ptr, Tree::Address addr) {return !(ptr == addr);}
-bool operator!=(Tree::Info info0, Tree::Info info1) {return !(info0 == info1);}
-bool operator!=(Tree::Info info, Tree* ptr) {return !(info == ptr);}
-bool operator!=(Tree* ptr, Tree::Info info) {return !(ptr == info);}
-bool operator!=(Tree::Info info, Tree::Address addr) {return !(info == addr);}
-bool operator!=(Tree::Address addr, Tree::Info info) {return !(addr == info);}
+bool operator==(const Tree::Address addr0, const Tree::Address addr1) {return addr0._tree == addr1._tree;}
+bool operator==(const Tree::Address addr, const Tree* ptr) {return addr._tree == ptr;}
+bool operator==(const Tree* ptr, const Tree::Address addr) {return addr == ptr;}
+bool operator==(const Tree::Info info0, const Tree::Info info1) {return info0.address() == info1.address();}
+bool operator==(const Tree::Info info, const Tree* ptr) {return info.address() == ptr;}
+bool operator==(const Tree* ptr, const Tree::Info info) {return info == ptr;}
+bool operator==(const Tree::Info info, const Tree::Address addr) {return info.address() == addr;}
+bool operator==(const Tree::Address addr, const Tree::Info info) {return info == addr;}
+bool operator!=(const Tree::Address addr0, const Tree::Address addr1) {return !(addr0 == addr1);}
+bool operator!=(const Tree::Address addr, const Tree* ptr) {return !(addr == ptr);}
+bool operator!=(const Tree* ptr, const Tree::Address addr) {return !(ptr == addr);}
+bool operator!=(const Tree::Info info0, const Tree::Info info1) {return !(info0 == info1);}
+bool operator!=(const Tree::Info info, const Tree* ptr) {return !(info == ptr);}
+bool operator!=(const Tree* ptr, const Tree::Info info) {return !(ptr == info);}
+bool operator!=(const Tree::Info info, const Tree::Address addr) {return !(info == addr);}
+bool operator!=(const Tree::Address addr, const Tree::Info info) {return !(addr == info);}
 
 Array<int> Tree::Info::ref_level() const {
   Array<int> result({n_dim()});
@@ -476,10 +476,9 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
 , _coords{root_coords(0, n_dim).copy()}
 , _total_index{-1}
 , _n_total{0}
-, _par{nullptr}
 , _children_storage()
 , _face_connections(2*n_dim)
-, _fake_parents(2*n_dim, nullptr)
+, _fake_parents(2*n_dim)
 , _status{unprocessed}
 , _is_graft{false}
 , _desired_refinement{0}
@@ -593,9 +592,9 @@ void Tree::set_desired_refinement(int i_dim, int value) {
   _desired_refinement += ((value == -1 ? 2 : value) - orig)*math::pow(3, i_dim);
 }
 
-Tree* Tree::parent() {return _is_graft ? nullptr : _par;}
-Tree* Tree::graft_parent() {return _is_graft ? _par : nullptr;}
-Tree* Tree::any_parent() {return _par;}
+Tree* Tree::parent() {return (_is_graft || !_par) ? nullptr : &_par.local();}
+Tree* Tree::graft_parent() {return (_is_graft && _par) ? &_par.local() : nullptr;}
+Tree* Tree::any_parent() {return _par ? &_par.local() : nullptr;}
 
 std::vector<Tree*> Tree::children() {
   std::vector<Tree*> c;
@@ -628,7 +627,7 @@ bool Tree::has_graft_connection() {
 
 std::vector<Tree*> Tree::refine(std::vector<bool> dims) {
   auto ptrs = _refine(dims);
-  if (_par) _par->_simplify_aniso_ref();
+  if (_par) _par.local()._simplify_aniso_ref();
   return ptrs;
 }
 
@@ -670,7 +669,7 @@ Tree* Tree::graft(Array<int> ref_level, Array<Int> coords) {
   _grafts.push_back(std::make_shared<Tree>(n_dim, _root_sz, _orig, ref_level, coords));
   Tree* g = _grafts.back().get();
   g->_is_graft = true;
-  g->_par = this;
+  g->_par = Address(this);
   return g;
 }
 
@@ -697,11 +696,11 @@ void Tree::traverse(std::function<void(Tree&)> task, bool include_fake) {
 void Tree::_update_inds() {
   if (_is_fake()) return;
   _total_index = 0;
-  if (_par) _total_index = _par->_total_index + _par->_n_total;
+  if (_par) _total_index = _par.local()._total_index + _par.local()._n_total;
   _n_total = 1;
   for (Tree* child : unique_children()) child->_update_inds();
   for (std::shared_ptr<Tree>& child : _grafts) child->_update_inds();
-  if (_par) _par->_n_total += _n_total;
+  if (_par) _par.local()._n_total += _n_total;
 }
 
 bool Tree::_is_fake() const {
@@ -762,9 +761,9 @@ void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction
         HEXED_ASSERT(t->_par, "The root cannot have a hanging node.")
         std::shared_ptr<Tree> child;
         if (t->_is_graft) {
-          for (std::shared_ptr<Tree>& c : t->_par->_grafts) if (c.get() == t) child = c;
+          for (std::shared_ptr<Tree>& c : t->_par.local()._grafts) if (c.get() == t) child = c;
         } else {
-          for (std::shared_ptr<Tree>& c : t->_par->_children_storage) if (c.get() == t) child = c;
+          for (std::shared_ptr<Tree>& c : t->_par.local()._children_storage) if (c.get() == t) child = c;
         }
         HEXED_ASSERT(child.use_count(), "Failed to obtain a shared pointer to `t`.")
         t->_fake_parents[dir.i_face(i_side)] = fake_root;
@@ -821,7 +820,7 @@ void Tree::write(std::string file_name) {
     hdf5_utils::write<Int>(child_dset, t.total_index(), t._n_vert(), t.get_status());
     if (t._is_graft) {
       hdf5_utils::write(graft_dset, graft_row, 0, t.total_index());
-      hdf5_utils::write(graft_dset, graft_row, 1, t._par->total_index());
+      hdf5_utils::write(graft_dset, graft_row, 1, t._par.info().total_index());
       for (int i_dim = 0; i_dim < t.n_dim; ++i_dim) {
         hdf5_utils::write<Int>(graft_dset, graft_row, 2 + i_dim, t._ref_level[i_dim]);
         hdf5_utils::write(graft_dset, graft_row, 2 + t.n_dim + i_dim, t._coords[i_dim]);

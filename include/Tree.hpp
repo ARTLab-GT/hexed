@@ -49,7 +49,8 @@ class Tree : public Mortal {
     operator bool() const;
     private:
     Tree* _tree;
-    friend bool operator==(Address, Address);
+    friend bool operator==(const Address, const Address);
+    friend bool operator==(const Address, const Tree*);
   };
   struct Connection {
     std::array<Address, 2> trees;
@@ -64,11 +65,12 @@ class Tree : public Mortal {
     constexpr Info& operator=(Info&&) = default;
     ~Info() = default;
     inline Address address() {return _address;}
+    inline const Address address() const {return _address;}
     inline operator bool() {return _address;}
     inline Int element_index() const {return _element_index;}
     inline int n_dim() const {return _ref_level.size();}
-    inline int total_index() const {return _total_index;}
-    inline int n_total() const {return _n_total;}
+    inline Int total_index() const {return _total_index;}
+    inline Int n_total() const {return _n_total;}
     Array<int> ref_level() const;
     Array<Int> coords() const;
     inline Address parent() {return _parent;}
@@ -421,32 +423,32 @@ class Tree : public Mortal {
   Array<Int> _coords;
   Int _total_index;
   Int _n_total;
-  Tree* _par;
+  Address _par;
   std::vector<std::shared_ptr<Tree>> _children_storage;
   std::vector<std::shared_ptr<Tree>> _grafts;
   std::vector<std::shared_ptr<Connection>> _face_connections;
-  std::vector<Tree*> _fake_parents;
+  std::vector<Address> _fake_parents;
   int _status;
   bool _is_graft;
   unsigned char _desired_refinement;
 };
 
-bool operator==(Tree::Address, Tree::Address);
-bool operator==(Tree::Address, Tree*);
-bool operator==(Tree*, Tree::Address);
-bool operator==(Tree::Info, Tree::Info);
-bool operator==(Tree::Info, Tree*);
-bool operator==(Tree*, Tree::Info);
-bool operator==(Tree::Address, Tree::Info);
-bool operator==(Tree::Info, Tree::Address);
-bool operator!=(Tree::Address, Tree::Address);
-bool operator!=(Tree::Address, Tree*);
-bool operator!=(Tree*, Tree::Address);
-bool operator!=(Tree::Info, Tree::Info);
-bool operator!=(Tree::Info, Tree*);
-bool operator!=(Tree*, Tree::Info);
-bool operator!=(Tree::Address, Tree::Info);
-bool operator!=(Tree::Info, Tree::Address);
+bool operator==(const Tree::Address, const Tree::Address);
+bool operator==(const Tree::Address, const Tree*);
+bool operator==(const Tree*, const Tree::Address);
+bool operator==(const Tree::Info, const Tree::Info);
+bool operator==(const Tree::Info, const Tree*);
+bool operator==(const Tree*, const Tree::Info);
+bool operator==(const Tree::Address, const Tree::Info);
+bool operator==(const Tree::Info, const Tree::Address);
+bool operator!=(const Tree::Address, const Tree::Address);
+bool operator!=(const Tree::Address, const Tree*);
+bool operator!=(const Tree*, const Tree::Address);
+bool operator!=(const Tree::Info, const Tree::Info);
+bool operator!=(const Tree::Info, const Tree*);
+bool operator!=(const Tree*, const Tree::Info);
+bool operator!=(const Tree::Address, const Tree::Info);
+bool operator!=(const Tree::Info, const Tree::Address);
 
 }
 #endif
