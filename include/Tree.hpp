@@ -113,6 +113,11 @@ class Tree : public Mortal {
     //! \brief Equivalent to `find_neighbors(Array<int>)` with `direction[i_face/2] == math::sign(i_face%2)`.
     std::vector<Info> find_neighbors(int i_face);
     Connection_neighbors find_connection_neighbors(int i_face);
+    //! \brief Gets the desired refinement for dimension `i_dim` relative to current refinement level.
+    //! \details -1 means unrefine, 0 means do nothing, 1 means refine.
+    int get_desired_refinement(int i_dim) const;
+    //! \brief Total desired refinement level.
+    Array<int> desired_refinement_level() const;
     Array<int> needs_refine(std::function<bool(Tree*)> include);
 
     private:
@@ -136,6 +141,7 @@ class Tree : public Mortal {
     std::vector<Address> _children;
     std::vector<Address> _fake_parents;
     std::vector<Connection> _connections;
+    unsigned char _desired_refinement;
     friend class Address;
   };
 
@@ -183,8 +189,6 @@ class Tree : public Mortal {
   //! \details E.g. the root element has refinement level 0.
   int refinement_level() const;
   Array<int> anisotropic_refinement_level() const;
-  //! \brief Total desired refinement level.
-  Array<int> desired_refinement_level() const;
   /*! \brief coordinates of vertex 0 of this element relative to `origin` in multiples of the cell size
    * \details Combined with the `refinement_level`,
    * this is the minimal amount of information required to locate a tree element.
@@ -225,9 +229,6 @@ class Tree : public Mortal {
   //! but modifications to any of the descendents of `this` will cause it to be inaccurate until `update_indices()`
   //! is called again.
   Int n_total() const;
-  //! \brief Gets the desired refinement for dimension `i_dim` relative to current refinement level.
-  //! \details -1 means unrefine, 0 means do nothing, 1 means refine.
-  int get_desired_refinement(int i_dim) const;
   //! \brief Sets the desired refinement for dimension `i_dim` relative to current refinement level.
   //! \details `value` must be either -1 (unrefine), 0 (do nothing), or 1 (refine).
   void set_desired_refinement(int i_dim, int value);

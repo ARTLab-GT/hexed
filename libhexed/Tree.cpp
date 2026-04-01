@@ -24,12 +24,14 @@ Tree::Info Tree::Address::info() {
       i._ref_level.push_back(_tree->_ref_level[i_dim]);
       i._coords.push_back(_tree->_coords[i_dim]);
     }
+    i._desired_refinement = _tree->_desired_refinement;
   } else {
     i._address = *this;
     i._element_index = -1;
     i._total_index = -1;
     i._n_total = 0;
     i._parent = nullptr;
+    i._desired_refinement = 0;
   }
   return i;
 }
@@ -183,6 +185,17 @@ Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
   return neighbors;
 }
 
+int Tree::Info::get_desired_refinement(int i_dim) const {
+  int i = _desired_refinement/math::pow(3, i_dim)%3;
+  return i == 2 ? -1 : i;
+}
+
+Array<int> Tree::Info::desired_refinement_level() const {
+  Array<int> rl = ref_level().copy();
+  for (int i_dim = 0; i_dim < n_dim(); ++i_dim) rl[i_dim] += get_desired_refinement(i_dim);
+  return rl;
+}
+
 Array<int> Tree::Info::needs_refine(std::function<bool(Tree*)> include) {
   Array<int> needs({n_dim()});
   needs = 0;
@@ -195,7 +208,7 @@ Array<int> Tree::Info::needs_refine(std::function<bool(Tree*)> include) {
     auto check_neighbor = [&](Info i) {
       Tree* n = &i.address().local();
       if (include(n)) {
-        Array<int> desired_rl_diff = result.trans.transform(n->desired_refinement_level()) - address().local().desired_refinement_level();
+        Array<int> desired_rl_diff = result.trans.transform(i.desired_refinement_level()) - desired_refinement_level();
         Array<int> actual_rl_diff = result.trans.transform(n->_ref_level) - ref_level();
         for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
           needs[i_dim] = needs[i_dim] || (desired_rl_diff[i_dim] > 1);
@@ -489,12 +502,6 @@ Tree::~Tree() {}
 Mat<> Tree::origin() const {return _orig;}
 int Tree::refinement_level() const {return _ref_level.extreme(0);}
 
-Array<int> Tree::desired_refinement_level() const {
-  Array<int> rl = _ref_level.copy();
-  for (int i_dim = 0; i_dim < n_dim; ++i_dim) rl[i_dim] += get_desired_refinement(i_dim);
-  return rl;
-}
-
 Array<int> Tree::anisotropic_refinement_level() const {return _ref_level.copy();}
 Array<Int> Tree::coordinates() const {return _coords.copy();}
 double Tree::nominal_size() const {return nominal_shape().maxCoeff();}
@@ -518,11 +525,6 @@ Mat<> Tree::center() const {return nominal_position() + .5*nominal_shape();}
 
 Int Tree::total_index() const {return _total_index;}
 Int Tree::n_total() const {return _n_total;}
-
-int Tree::get_desired_refinement(int i_dim) const {
-  int i = _desired_refinement/math::pow(3, i_dim)%3;
-  return i == 2 ? -1 : i;
-}
 
 void Tree::set_desired_refinement(int i_dim, int value) {
   HEXED_ASSERT(value >= -1 && value <= 1, "invalid `value`")

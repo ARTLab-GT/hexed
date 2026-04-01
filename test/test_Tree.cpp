@@ -29,23 +29,23 @@ TEST_CASE("Tree") {
   }
 
   SECTION("desired refinement level") {
-    REQUIRE(tree3.get_desired_refinement(0) == 0);
-    REQUIRE(tree3.get_desired_refinement(1) == 0);
-    REQUIRE(tree3.get_desired_refinement(2) == 0);
+    REQUIRE(tree3.info().get_desired_refinement(0) == 0);
+    REQUIRE(tree3.info().get_desired_refinement(1) == 0);
+    REQUIRE(tree3.info().get_desired_refinement(2) == 0);
     tree3.set_desired_refinement(0, -1);
     tree3.set_desired_refinement(1,  1);
     tree3.set_desired_refinement(2,  1);
-    REQUIRE(tree3.get_desired_refinement(0) == -1);
-    REQUIRE(tree3.get_desired_refinement(1) ==  1);
-    REQUIRE(tree3.get_desired_refinement(2) ==  1);
+    REQUIRE(tree3.info().get_desired_refinement(0) == -1);
+    REQUIRE(tree3.info().get_desired_refinement(1) ==  1);
+    REQUIRE(tree3.info().get_desired_refinement(2) ==  1);
     tree3.set_desired_refinement(1, -1);
-    REQUIRE(tree3.get_desired_refinement(0) == -1);
-    REQUIRE(tree3.get_desired_refinement(1) == -1);
-    REQUIRE(tree3.get_desired_refinement(2) ==  1);
+    REQUIRE(tree3.info().get_desired_refinement(0) == -1);
+    REQUIRE(tree3.info().get_desired_refinement(1) == -1);
+    REQUIRE(tree3.info().get_desired_refinement(2) ==  1);
     tree3.set_desired_refinement(1, 0);
-    REQUIRE(tree3.get_desired_refinement(0) == -1);
-    REQUIRE(tree3.get_desired_refinement(1) ==  0);
-    REQUIRE(tree3.get_desired_refinement(2) ==  1);
+    REQUIRE(tree3.info().get_desired_refinement(0) == -1);
+    REQUIRE(tree3.info().get_desired_refinement(1) ==  0);
+    REQUIRE(tree3.info().get_desired_refinement(2) ==  1);
   }
 
   // (un)refinement
@@ -199,6 +199,9 @@ TEST_CASE("Tree") {
       REQUIRE_THAT(child->unique_children()[i_child]->nominal_shape(),
                    Catch::Matchers::RangeEquals(std::vector<double>{.35, .175}, hexed::math::Approx_equal()));
     }
+    uc[0]->set_desired_refinement(0, -1);
+    uc[0]->set_desired_refinement(1, 1);
+    REQUIRE_THAT(uc[0]->info().desired_refinement_level(), Catch::Matchers::RangeEquals(std::vector<int>{0, 3}));
     REQUIRE_THAT(uc[0]->coordinates(), Catch::Matchers::RangeEquals(std::vector<int>{1, 0}));
     REQUIRE_THAT(uc[1]->coordinates(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
     REQUIRE_THAT(uc[1]->nominal_position(),

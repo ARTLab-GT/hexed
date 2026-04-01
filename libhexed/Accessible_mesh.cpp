@@ -2493,7 +2493,7 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
       Tree::Info n = elem.tree->info().find_neighbor(direction);
       if (!n) continue;
       if (n.element_index() < 0) continue;
-      Array<int> des_ref = n.address().local().desired_refinement_level() - elem.tree->anisotropic_refinement_level();
+      Array<int> des_ref = n.desired_refinement_level() - elem.tree->anisotropic_refinement_level();
       for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
         if (direction[i_dim] != 0) {
           elem.tree->set_desired_refinement(i_dim, std::max(-1, std::min(1, des_ref[i_dim])));
@@ -2507,7 +2507,7 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
       auto& elem = elems[i_elem];
       Array<int> need_ref = elem.tree->info().needs_refine([](Tree* t){return t->elem.get();});
       for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-        int des_ref = elem.tree->get_desired_refinement(i_dim);
+        int des_ref = elem.tree->info().get_desired_refinement(i_dim);
         if (need_ref[i_dim] > 0) {
           HEXED_ASSERT(des_ref < 1, "Element requires refinement by more than 1 level")
           elem.tree->set_desired_refinement(i_dim, des_ref + 1);
@@ -2525,9 +2525,9 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
                                       && !child->has_graft_connection()
                                       // make sure we don't coarsen an element with independent vertex locations
                                       && (child->get_status() == Tree::unprocessed || !child->elem->deformed())
-                                      && child->get_desired_refinement(i_dim) < 0;
+                                      && child->info().get_desired_refinement(i_dim) < 0;
                 for (int j_dim = 0; j_dim < params.n_dim; ++j_dim) {
-                  can_unref = can_unref && child->get_desired_refinement(j_dim) <= 0;
+                  can_unref = can_unref && child->info().get_desired_refinement(j_dim) <= 0;
                 }
               }
             }
@@ -2553,7 +2553,7 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     int p = 0;
     double new_inv_sz = 0;
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-      int des_ref = elems[i_elem].tree->get_desired_refinement(i_dim);
+      int des_ref = elems[i_elem].tree->info().get_desired_refinement(i_dim);
       p += des_ref;
       int arl = elems[i_elem].tree->anisotropic_refinement_level()[i_dim];
       new_inv_sz += std::pow(2., arl + des_ref);
@@ -2663,7 +2663,7 @@ void Accessible_mesh::execute_adaptation() {
         if (elem.tree && elem.record == 0) {
           std::vector<bool> coarsen_dims(params.n_dim);
           for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-            coarsen_dims[i_dim] = elem.tree->get_desired_refinement(i_dim) < 0;
+            coarsen_dims[i_dim] = elem.tree->info().get_desired_refinement(i_dim) < 0;
           }
           if (std::any_of(coarsen_dims.begin(), coarsen_dims.end(), [](bool b){return b;})) {
             Tree* parent = elem.tree->parent();
@@ -2690,7 +2690,7 @@ void Accessible_mesh::execute_adaptation() {
         if (elem.tree && elem.record == 0) {
           std::vector<bool> ref_dims(params.n_dim);
           for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-            ref_dims[i_dim] = elem.tree->get_desired_refinement(i_dim) > 0;
+            ref_dims[i_dim] = elem.tree->info().get_desired_refinement(i_dim) > 0;
           }
           if (std::any_of(ref_dims.begin(), ref_dims.end(), [](bool b){return b;})) {
             auto new_leaves = elem.tree->refine(ref_dims);
