@@ -206,10 +206,9 @@ Array<int> Tree::Info::needs_refine(std::function<bool(Tree*)> include) {
     result.trans.reverse();
     auto neighbors = find_neighbors(i_face);
     auto check_neighbor = [&](Info i) {
-      Tree* n = &i.address().local();
-      if (include(n)) {
+      if (include(&i.address().local())) {
         Array<int> desired_rl_diff = result.trans.transform(i.desired_refinement_level()) - desired_refinement_level();
-        Array<int> actual_rl_diff = result.trans.transform(n->_ref_level) - ref_level();
+        Array<int> actual_rl_diff = result.trans.transform(i.ref_level()) - ref_level();
         for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
           needs[i_dim] = needs[i_dim] || (desired_rl_diff[i_dim] > 1);
           check_con_neighbors = check_con_neighbors && (i_dim == i_face/2 || std::abs(actual_rl_diff[i_dim]) < 2);
