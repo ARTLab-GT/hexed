@@ -13,6 +13,7 @@ namespace hexed {
 class Csv : public Visualizer {
   int _row;
   int _cols;
+  std::string _file_name;
   std::ofstream _file;
   public:
   //! \brief Creates a `Csv` with named columns.
@@ -32,6 +33,7 @@ class Csv : public Visualizer {
   void write_block(Array<double> pos, Array<double> vars) override;
   //! \brief Accepts physical mesh data and writes only the node values. \show_details
   void write_unstruct(Array<Int> elements, Array<double> pos, Array<double> vars) override;
+  std::string file_description() override;
 };
 
 }

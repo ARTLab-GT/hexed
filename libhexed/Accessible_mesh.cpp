@@ -1813,8 +1813,7 @@ void Accessible_mesh::set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>> b
 
 bool Accessible_mesh::intersects_surface(Tree* t) {
   if (!surf_geom.use_count()) return false;
-  Mat<> center = t->nominal_position() + t->nominal_size()/2*Mat<>::Ones(params.n_dim);
-  return !surf_geom->nearest_point(center, buffer_dist*t->nominal_size()).empty();
+  return !surf_geom->nearest_point(t->center(), buffer_dist*t->nominal_size()).empty();
 }
 
 bool Accessible_mesh::is_surface(Tree* t) {
@@ -1831,7 +1830,7 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
   // identify surface elements
   auto& elems = elements();
   {
-    printers::info("    Determining inside/outside... ");
+    printers::info("    Determining inside/outside...");
     #pragma omp parallel for
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
@@ -1854,7 +1853,7 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
       elem.record = 0;
       if (elem.tree) if (elem.tree->get_status() != 1) elem.record = 2;
     }
-    printers::info("    done.\n");
+    printers::info(" done.\n");
   }
   delete_bad_extrusions();
   deform();

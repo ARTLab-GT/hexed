@@ -25,6 +25,7 @@ class Tecplot_file : public Visualizer {
   int strand_id; // This must not be 0, as 0 indicats a StaticZone (apparently)
   int i_zone;
   void* file_handle;
+  std::string _file_name;
 
   public:
   enum zone_type {
@@ -93,8 +94,9 @@ class Tecplot_file : public Visualizer {
    * \details These triangles are, in principle, unrelated.
    * If they actually form a triangular mesh, no effort is made to exploit that fact.
    * Call `write()` once for each triangle with the data for each of that triangle's nodes.
-   * Whether the order of the nodes within each element matters is between you and Tecplot
-   * -- I just write them in the order you give them.
+   * Whether the order of the nodes within each element matters
+   * is between you and Tecplot---I just write them in the order you give them.
+   *
    */
   class Triangles : public Zone {
     int n_tri;
@@ -105,18 +107,22 @@ class Tecplot_file : public Visualizer {
 
   class Unstructured : public Zone {
     public:
-    Unstructured(Tecplot_file&, Array<int> elements, Array<double> pos, Array<double> vars, std::string name_arg = "unstructured_zone");
+    Unstructured(Tecplot_file&, Array<int> elements, Array<double> pos, Array<double> vars,
+                 std::string name_arg = "unstructured_zone");
     void write(const double* pos, const double* vars) override;
   };
 
   //! \note `n_var` means number of state (i.e., not position) variables.
   //! \note `n_dim_topo_arg` is the topological dimension of blocks and only affects the behavior of `write_block`
-  Tecplot_file(std::string file_name, int n_dim, int n_dim_topo_arg, std::vector<std::string> variable_names, double time, double heat_rat = 1.4, double gas_const = constants::specific_gas_air);
-  Tecplot_file(const Tecplot_file&) = delete; //!< copying is nonsense since there can't be more than one Tecplot_file at a time
+  Tecplot_file(std::string file_name, int n_dim, int n_dim_topo_arg, std::vector<std::string> variable_names,
+               double time, double heat_rat = 1.4, double gas_const = constants::specific_gas_air);
+  ~Tecplot_file();
+  //! copying is nonsense since there can't be more than one Tecplot_file at a time
+  Tecplot_file(const Tecplot_file&) = delete;
   Tecplot_file& operator=(const Tecplot_file&) = delete; //!< see above
   void write_block(Array<double> pos, Array<double> vars) override;
   void write_unstruct(Array<int> elements, Array<double> pos, Array<double> vars) override;
-  ~Tecplot_file();
+  std::string file_description() override;
 };
 
 }

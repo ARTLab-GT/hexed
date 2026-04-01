@@ -80,6 +80,23 @@ Xdmf_wrapper::Xdmf_wrapper(int n_dim_geom, int n_dim_topo, std::string file_name
   else HEXED_ASSERT(false, "invalid geometric dimensionality");
 }
 
+Xdmf_wrapper::~Xdmf_wrapper() {
+  auto domain = XdmfDomain::New();
+  auto grid = XdmfUnstructuredGrid::New();
+  auto hdf5_writer = XdmfHDF5Writer::New(_file_name + ".h5");
+  _topo->accept(hdf5_writer);
+  _geom->accept(hdf5_writer);
+  grid->setTopology(_topo);
+  grid->setGeometry(_geom);
+  for (auto& attr : _attrs) {
+    attr->accept(hdf5_writer);
+    grid->insert(attr);
+  }
+  grid->setTime(XdmfTime::New(_time));
+  domain->insert(grid);
+  domain->accept(XdmfWriter::New(_file_name + ".xmf"));
+}
+
 void Xdmf_wrapper::write_block(Array<double> pos, Array<double> vars) {
   HEXED_ASSERT(pos.order() == _n_dim_topo + 1, "input arrays have wrong order");
   if (_n_scalar) {
@@ -126,21 +143,8 @@ void Xdmf_wrapper::write_unstruct(Array<Int> elements, Array<double> pos, Array<
   _n_verts += pos.shape()[1];
 }
 
-Xdmf_wrapper::~Xdmf_wrapper() {
-  auto domain = XdmfDomain::New();
-  auto grid = XdmfUnstructuredGrid::New();
-  auto hdf5_writer = XdmfHDF5Writer::New(_file_name + ".h5");
-  _topo->accept(hdf5_writer);
-  _geom->accept(hdf5_writer);
-  grid->setTopology(_topo);
-  grid->setGeometry(_geom);
-  for (auto& attr : _attrs) {
-    attr->accept(hdf5_writer);
-    grid->insert(attr);
-  }
-  grid->setTime(XdmfTime::New(_time));
-  domain->insert(grid);
-  domain->accept(XdmfWriter::New(_file_name + ".xmf"));
+std::string Xdmf_wrapper::file_description() {
+  return _file_name + ".xmf";
 }
 
 }

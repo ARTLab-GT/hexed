@@ -77,7 +77,7 @@ void throw_critical(const char* message) {
   if (omp_get_level()) {
     // if this is in a parallel region, only let one thread throw
     // or else instead of the error message all you see is "terminate called recursively"
-    #pragma omp critical
+    #pragma omp critical(hexed_throw)
     throw except_t(message);
   } else
   #endif

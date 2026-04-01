@@ -97,9 +97,8 @@ class Kernel_lookup<kernel, 1, 1> {
  */
 template <template<int, int> typename kernel, typename... constructor_args>
 kernel_lookup::ptr_t<kernel> kernel_factory(int n_dim, int row_size, constructor_args&&... args) {
-  if ((n_dim < 1) || (n_dim > 3) || (row_size < 2) || (row_size > config::max_row_size)) {
-    throw std::runtime_error("demand for invalid kernel");
-  }
+  HEXED_ASSERT((n_dim >= 1) && (n_dim <= 3) && (row_size >= 2) && (row_size <= config::max_row_size),
+               str_cat("demand for unavailable kernel with n_dim = ", n_dim, " and row_size = ", row_size))
   kernel_lookup::Kernel_lookup<kernel, 3, config::max_row_size> lookup;
   return lookup.get(n_dim, row_size, args...);
 }

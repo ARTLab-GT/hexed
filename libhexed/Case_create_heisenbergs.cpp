@@ -256,11 +256,13 @@ void hexed::Case::_create_heisenbergs() {
           printers::info("  ", long_name, " refinement sweep ", i_ref, "...", newline ? "\n" : " ");
           changed = _solver().mesh().update(crits[0], crits[1]);
           _solver().calc_jacobian();
-          printers::info(newline ? "  " : "", "done. Mesh has ", _solver().mesh().n_elements(),
-                         " elements.", newline ? "\n  " : " ");
+          printers::info(newline ? "  " : "", "done. Mesh has ", _solver().mesh().n_elements(), " elements.\n");
           _input.inter.variables->assign("flow_time", double(i_ref));
-          if (_vari("vis_initial_meshing")) _input.visualize("_" + short_name + "_ref_sweep" + to_string(i_ref));
-          else printers::info("\n");
+          if (_vari("vis_initial_meshing")) {
+            printers::info("    ");
+            _input.visualize("_" + short_name + "_ref_sweep" + to_string(i_ref));
+            printers::info("\n");
+          }
         }
       };
       refine_isotropic("init", "Initial", false, false);
