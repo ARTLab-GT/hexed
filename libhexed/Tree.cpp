@@ -217,23 +217,6 @@ Tree::Info Tree::Info::find_leaf(int rl, Array<Int> c, Array<int> bias) {
   return find_leaf(Array<int>::make_uniform({n_dim()}, rl), c, bias);
 }
 
-Tree::Info Tree::Info::find_leaf(Mat<> nom_pos) {
-  HEXED_ASSERT(nom_pos.size() >= n_dim(), "`nominal_position` has too few elements");
-  Mat<> np = address().local().nominal_position();
-  Mat<> ns = address().local().nominal_shape();
-  for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
-    if ((nom_pos(i_dim) < np(i_dim)) || (nom_pos(i_dim) > np(i_dim) + ns(i_dim))) return Address().info();
-  }
-  for (int i_child = 0; i_child < (int)_children.size(); ++i_child) {
-    Address child = _children[i_child];
-    if (std::none_of(_children.begin(), _children.begin() + i_child, [child](Address a){return a == child;})) {
-      Info leaf = child.info().find_leaf(nom_pos);
-      if (leaf) return leaf;
-    }
-  }
-  return *this;
-}
-
 int Tree::Info::get_desired_refinement(int i_dim) const {
   int i = _desired_refinement/math::pow(3, i_dim)%3;
   return i == 2 ? -1 : i;
@@ -846,6 +829,20 @@ void Tree::write(std::string file_name) {
     }
   };
   traverse(write_cons, true);
+}
+
+Tree* Tree::find_leaf(Mat<> nom_pos) {
+  HEXED_ASSERT(nom_pos.size() >= n_dim, "`nominal_position` has too few elements");
+  Mat<> np = nominal_position();
+  Mat<> ns = nominal_shape();
+  for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+    if ((nom_pos(i_dim) < np(i_dim)) || (nom_pos(i_dim) > np(i_dim) + ns(i_dim))) return nullptr;
+  }
+  for (auto& child : unique_children()) {
+    Tree* leaf = child->find_leaf(nom_pos);
+    if (leaf) return leaf;
+  }
+  return this;
 }
 
 Tree* Tree::find_index(Int index) {

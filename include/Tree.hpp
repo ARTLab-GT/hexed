@@ -130,16 +130,6 @@ class Tree : public Mortal {
     Info find_leaf(Array<int> ref_level, Array<Int> coords, Array<int> bias = Array<int>::make_uniform({3}, 0));
     //! \brief Overload for isotropic refinement level.
     Info find_leaf(int ref_level, Array<Int> coords, Array<int> bias = Array<int>::make_uniform({3}, 0));
-    /*! \brief Finds a leaf which contains a specified point in physical space.
-     * \note Only considers this element and its descendents, not neighbors that share the same root.
-     * \details Recursively searches this tree and its descendents for a leaf element that contains `nominal_position`.
-     * If no element is found (i.e. if the specified coordinates are outside this cell) then a null `Info` is returned.
-     * Elements are considered to contain points which are on their boundary.
-     * If multiple elements contain the specified point (i.e. it is on a boundary shared by multiple elements)
-     * then which one you get is unspecified.
-     * You are only guaranteed to get _an_ element that contains the point.
-     */
-    Info find_leaf(Mat<> nominal_position);
     //! \brief Gets the desired refinement for dimension `i_dim` relative to current refinement level.
     //! \details -1 means unrefine, 0 means do nothing, 1 means refine.
     int get_desired_refinement(int i_dim) const;
@@ -339,6 +329,16 @@ class Tree : public Mortal {
 
   //! \name traversing functions
   //!\{
+  /*! \brief Finds a leaf which contains a specified point in physical space.
+   * \note Only considers this element and its descendents, not neighbors that share the same root.
+   * \details Recursively searches this tree and its descendents for a leaf element that contains `nominal_position`.
+   * If no element is found (i.e. if the specified coordinates are outside this cell) then `nullptr` is returned.
+   * Elements are considered to contain points which are on their boundary.
+   * If multiple elements contain the specified point (i.e. it is on a boundary shared by multiple elements)
+   * then which one you get is unspecified.
+   * You are only guaranteed to get _an_ element that contains the point.
+   */
+  Tree* find_leaf(Mat<> nominal_position);
   //! \brief Finds a `Tree` instance with a specific total or leaf index.
   //! \details If `leaf` is true, finds a tree with the specified leaf index.
   //! Otherwise, finds a tree with the specified total index.
