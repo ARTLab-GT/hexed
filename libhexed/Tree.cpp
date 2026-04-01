@@ -162,8 +162,8 @@ Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
       int i_dim = result.trans.dir.i_dim[i_side];
       rl(j_side)[i_dim] = search_roots[j_side]._ref_level[i_dim];
       c(j_side)[i_dim] = search_roots[j_side]._coords[i_dim];
-      search_roots[j_side].address().local()._assign_leaves(neighbors.trees[i_side], rl(j_side), c(j_side),
-                                                            i_dim, result.trans.dir.face_sign[i_side]);
+      search_roots[j_side]._assign_leaves(neighbors.trees[i_side], rl(j_side), c(j_side),
+                                          i_dim, result.trans.dir.face_sign[i_side]);
       // if one of the neighbors is larger than the specified refinement level,
       // we need to try again with a lower refinement level
       for (Info n : neighbors.trees[i_side]) if (n) {
@@ -277,6 +277,36 @@ void Tree::Info::_add_extremal_levels(std::vector<Tree::Info>& add_to, Array<int
         added.push_back(child);
         child._add_extremal_levels(add_to, rl, c, bias);
       }
+    }
+  }
+}
+
+void Tree::Info::_assign_leaves(std::vector<Tree::Info>& assign_to, Array<int> rl, Array<Int> c, int i_dim, int sign) {
+  if (!_children.empty()) {
+    for (int j_dim = 0; j_dim < n_dim(); ++j_dim) {
+      bool any_ref = false;
+      bool all_ref = true;
+      for (Row_index index(n_dim(), 2, j_dim); index; ++index) {
+        bool ref = _children[index.i_qpoint(0)] != _children[index.i_qpoint(1)];
+        any_ref = any_ref || ref;
+        all_ref = all_ref && ref;
+      }
+      HEXED_ASSERT(any_ref == all_ref, "refinement mismatch")
+    }
+  }
+  for (Row_index index(n_dim(), 2, i_dim); index; ++index) {
+    int i_child = index.i_qpoint(sign);
+    if (_children.empty()) {
+      bool assign = true;
+      for (int j_dim = 0; j_dim < n_dim(); ++j_dim) {
+        int row = math::row_coordinate(n_dim(), 2, j_dim, i_child);
+        Int scale0 = math::pow<Int>(2, rl[j_dim]);
+        Int scale1 = math::pow<Int>(2, _ref_level[j_dim]);
+        assign = assign && ((_coords[j_dim] + row)*scale0 == (c[j_dim] + row)*scale1);
+      }
+      if (assign) assign_to[index.i_face_qpoint()] = *this;
+    } else {
+      _children[i_child].info()._assign_leaves(assign_to, rl, c, i_dim, sign);
     }
   }
 }
@@ -918,37 +948,6 @@ void Tree::flood_fill(int new_status) {
 void Tree::clear_status() {
   _status = unprocessed;
   for (auto& child : _children_storage) child->clear_status();
-}
-
-void Tree::_assign_leaves(std::vector<Tree::Info>& assign_to, Array<int> ref_level, Array<Int> coords, int i_dim,
-                          int sign) {
-  if (!is_leaf()) {
-    for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
-      bool any_ref = false;
-      bool all_ref = true;
-      for (Row_index index(n_dim, 2, j_dim); index; ++index) {
-        bool ref = _children_storage[index.i_qpoint(0)].get() != _children_storage[index.i_qpoint(1)].get();
-        any_ref = any_ref || ref;
-        all_ref = all_ref && ref;
-      }
-      HEXED_ASSERT(any_ref == all_ref, "refinement mismatch")
-    }
-  }
-  for (Row_index index(n_dim, 2, i_dim); index; ++index) {
-    int i_child = index.i_qpoint(sign);
-    if (is_leaf()) {
-      bool assign = true;
-      for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
-        int row = math::row_coordinate(n_dim, 2, j_dim, i_child);
-        Int scale0 = math::pow<Int>(2, ref_level[j_dim]);
-        Int scale1 = math::pow<Int>(2, _ref_level[j_dim]);
-        assign = assign && ((_coords[j_dim] + row)*scale0 == (coords[j_dim] + row)*scale1);
-      }
-      if (assign) assign_to[index.i_face_qpoint()] = info();
-    } else {
-      _children_storage[i_child]->_assign_leaves(assign_to, ref_level, coords, i_dim, sign);
-    }
-  }
 }
 
 std::vector<Tree*> Tree::_refine(std::vector<bool> dims) {

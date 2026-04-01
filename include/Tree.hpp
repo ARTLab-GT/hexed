@@ -145,6 +145,7 @@ class Tree : public Mortal {
     // if 1, adds only those at the upper extreme.
     // if -1, adds all.
     void _add_extremal_levels(std::vector<Info>& add_to, Array<int> ref_level, Array<Int> coords, Array<int> bias);
+    void _assign_leaves(std::vector<Info>& assign_to, Array<int> ref_level, Array<Int> coords, int i_dim, int sign);
     Info _find_parent(int i_face);
     _Neighbor_result _neighbor(Array<int> direction);
     static int _compare_ref_level(Info, Info, _Transformation);
@@ -406,7 +407,6 @@ class Tree : public Mortal {
     Array<int> ref_level;
     Array<Int> coords;
   };
-  void _assign_leaves(std::vector<Info>& assign_to, Array<int> ref_level, Array<Int> coords, int i_dim, int sign);
   std::vector<Tree*> _refine(std::vector<bool>); // performs refinement but not collapsing/interchange
   void _collapse_aniso_ref();
   void _interchange_aniso_ref();
