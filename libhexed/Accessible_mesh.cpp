@@ -1843,9 +1843,9 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
       }
     }
       // pefrorm flood fill
-    Tree* start = tree->find_leaf(flood_fill_start);
-    if (!start) start = tree.get();
-    start->flood_fill(1);
+    Tree::Info leaf = tree->info().find_leaf(flood_fill_start);
+    HEXED_ASSERT(leaf, "Flood fill start location is not inside the domain.")
+    leaf.address().local().flood_fill(1);
     // delete stuff
     #pragma omp parallel for
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {

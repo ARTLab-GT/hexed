@@ -114,13 +114,13 @@ TEST_CASE("Tree") {
   // traversal
   children[3]->refine();
   children[3]->children()[0]->refine();
-  REQUIRE(tree2.find_leaf(1, hexed::Array<hexed::Int>::make(3, 0)) == nullptr);
-  REQUIRE(tree2.find_leaf(1, hexed::Array<hexed::Int>::make(1, 1)) == children[3]->children()[0]->children()[0]);
-  REQUIRE(tree2.find_leaf(1, hexed::Array<hexed::Int>::make(1, 1), hexed::Array<int>::make(1, 0)) == children[1]);
-  REQUIRE(tree2.find_leaf(4, hexed::Array<hexed::Int>::make(9, 9)) == children[3]->children()[0]->children()[0]);
-  REQUIRE(tree2.find_leaf(4, hexed::Array<hexed::Int>::make(9, 9), hexed::Array<int>::make(1, 1))
+  REQUIRE(tree2.info().find_leaf(1, hexed::Array<hexed::Int>::make(3, 0)) == nullptr);
+  REQUIRE(tree2.info().find_leaf(1, hexed::Array<hexed::Int>::make(1, 1)) == children[3]->children()[0]->children()[0]);
+  REQUIRE(tree2.info().find_leaf(1, hexed::Array<hexed::Int>::make(1, 1), hexed::Array<int>::make(1, 0)) == children[1]);
+  REQUIRE(tree2.info().find_leaf(4, hexed::Array<hexed::Int>::make(9, 9)) == children[3]->children()[0]->children()[0]);
+  REQUIRE(tree2.info().find_leaf(4, hexed::Array<hexed::Int>::make(9, 9), hexed::Array<int>::make(1, 1))
           == children[3]->children()[0]->children()[0]);
-  REQUIRE(tree2.find_leaf(hexed::Mat<2>{.1 + 7.*(.5 + .125 + .01), .3 + 7.*(.5 + .01)})
+  REQUIRE(tree2.info().find_leaf(hexed::Mat<2>{.1 + 7.*(.5 + .125 + .01), .3 + 7.*(.5 + .01)})
           == children[3]->children()[0]->children()[2]);
   REQUIRE(children[1]->info().find_neighbor(hexed::Array<int>::make(0, 1)).address() == nullptr);
   REQUIRE(children[1]->info().find_neighbor(hexed::Array<int>::make(0, -1)).address() == children[0]);
@@ -232,9 +232,9 @@ TEST_CASE("Tree") {
     REQUIRE(uc[1]->info().find_neighbor(1).address() == nullptr);
     REQUIRE_THAT(uc[1]->info().find_neighbors(1),
                  Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{}));
-    REQUIRE(tree.find_leaf(hexed::Mat<2>{.2, .7}) == tree.unique_children()[1]);
-    REQUIRE(tree.find_leaf(hexed::Mat<2>{.5, .21}) == child->unique_children()[0]);
-    REQUIRE(tree.find_leaf(hexed::Mat<2>{.5, .54}) == child->unique_children()[1]);
+    REQUIRE(tree.info().find_leaf(hexed::Mat<2>{.2, .7}) == tree.unique_children()[1]);
+    REQUIRE(tree.info().find_leaf(hexed::Mat<2>{.5, .21}) == child->unique_children()[0]);
+    REQUIRE(tree.info().find_leaf(hexed::Mat<2>{.5, .54}) == child->unique_children()[1]);
     SECTION("leaf unrefinement") {
       child->unrefine(1);
       REQUIRE(child->is_leaf());
@@ -327,16 +327,16 @@ TEST_CASE("Tree") {
       REQUIRE(uc[0]->unique_children().size() == 2);
       hexed::Tree* t = uc[0]->unique_children()[1];
       REQUIRE(t->refinement_level() == 1);
-      REQUIRE(tree.find_leaf(hexed::Mat<3>{.1, .1, .1}) == uc[0]->unique_children()[0]);
-      REQUIRE(tree.find_leaf(hexed::Mat<3>{.1, .6, .1}) == uc[0]->unique_children()[1]);
-      REQUIRE(tree.find_leaf(hexed::Mat<3>{.1, .1, .6}) == uc[1]);
-      REQUIRE(tree.find_leaf(hexed::Mat<3>{.6, .1, .1}) == uc[2]);
-      REQUIRE(tree.find_leaf(1, hexed::Array<hexed::Int>::make(1, 1, 1), hexed::Array<int>::make(1, 1, 1)) == uc[0]->unique_children()[0]);
-      REQUIRE(tree.find_leaf(1, hexed::Array<hexed::Int>::make(1, 1, 1), hexed::Array<int>::make(1, 0, 1)) == uc[0]->unique_children()[1]);
-      REQUIRE(tree.find_leaf(1, hexed::Array<hexed::Int>::make(1, 1, 1), hexed::Array<int>::make(0, 0, 1)) == uc[2]);
-      REQUIRE(tree.find_leaf(1, hexed::Array<hexed::Int>::make(2, 2, 2), hexed::Array<int>::make(1, 1, 1)) == uc[3]);
-      REQUIRE(tree.find_leaf(hexed::Array<int>::make(3, 2, 4), hexed::Array<hexed::Int>::make(3, 1, 9)) == uc[1]);
-      REQUIRE(tree.find_leaf(hexed::Array<int>::make(3, 2, 4), hexed::Array<hexed::Int>::make(9, 1, 9)) == nullptr);
+      REQUIRE(tree.info().find_leaf(hexed::Mat<3>{.1, .1, .1}) == uc[0]->unique_children()[0]);
+      REQUIRE(tree.info().find_leaf(hexed::Mat<3>{.1, .6, .1}) == uc[0]->unique_children()[1]);
+      REQUIRE(tree.info().find_leaf(hexed::Mat<3>{.1, .1, .6}) == uc[1]);
+      REQUIRE(tree.info().find_leaf(hexed::Mat<3>{.6, .1, .1}) == uc[2]);
+      REQUIRE(tree.info().find_leaf(1, hexed::Array<hexed::Int>::make(1, 1, 1), hexed::Array<int>::make(1, 1, 1)) == uc[0]->unique_children()[0]);
+      REQUIRE(tree.info().find_leaf(1, hexed::Array<hexed::Int>::make(1, 1, 1), hexed::Array<int>::make(1, 0, 1)) == uc[0]->unique_children()[1]);
+      REQUIRE(tree.info().find_leaf(1, hexed::Array<hexed::Int>::make(1, 1, 1), hexed::Array<int>::make(0, 0, 1)) == uc[2]);
+      REQUIRE(tree.info().find_leaf(1, hexed::Array<hexed::Int>::make(2, 2, 2), hexed::Array<int>::make(1, 1, 1)) == uc[3]);
+      REQUIRE(tree.info().find_leaf(hexed::Array<int>::make(3, 2, 4), hexed::Array<hexed::Int>::make(3, 1, 9)) == uc[1]);
+      REQUIRE(tree.info().find_leaf(hexed::Array<int>::make(3, 2, 4), hexed::Array<hexed::Int>::make(9, 1, 9)) == nullptr);
       REQUIRE(uc[3]->info().find_neighbor(hexed::Array<int>::make(-1, 0, -1)).address()
               == uc[0]->unique_children()[0]);
       REQUIRE_THAT(uc[3]->info().find_neighbors(hexed::Array<int>::make(-1, 0, -1)),

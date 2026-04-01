@@ -185,6 +185,55 @@ Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
   return neighbors;
 }
 
+Tree::Info Tree::Info::find_leaf(Array<int> rl, Array<Int> c, Array<int> b) {
+  HEXED_ASSERT(rl.size() == n_dim(), "`rev_level` has wrong size")
+  HEXED_ASSERT(c.size() == n_dim(), "`coords` has wrong size")
+  HEXED_ASSERT(b.size() >= n_dim(), "`bias` has too few entries")
+  Array<int> bias = b(0, n_dim()).copy();
+  // find the relative coordinates in this element's ref level or the specified ref level, whichever is higher
+  for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
+    int max_level = std::max(_ref_level[i_dim], rl[i_dim]);
+    Int cell_size = math::pow<Int>(2, max_level - _ref_level[i_dim]);
+    Int relative_coord = c[i_dim]*math::pow<Int>(2, max_level - rl[i_dim])
+                         - bias[i_dim] - _coords[i_dim]*cell_size;
+    if (relative_coord < 0 || relative_coord >= cell_size) return Address().info();
+  }
+  // recursive case: if this element contains the point and has children, one of them should have the element we want
+  for (int i_child = 0; i_child < (int)_children.size(); ++i_child) {
+    Address child = _children[i_child];
+    if (std::none_of(_children.begin(), _children.begin() + i_child, [child](Address a){return a == child;})) {
+      Info leaf = child.info().find_leaf(rl, c, bias);
+      if (leaf) return leaf;
+    }
+  }
+  // second base case: if the coordinates are in this element, but there are no children,
+  // then this is the element we want
+  return *this;
+}
+
+Tree::Info Tree::Info::find_leaf(int rl, Array<Int> c, Array<int> bias) {
+  HEXED_ASSERT(c.size() >= n_dim(), "`_coords` has too few elements");
+  HEXED_ASSERT(bias.size() >= n_dim(), "`bias` has too few elements");
+  return find_leaf(Array<int>::make_uniform({n_dim()}, rl), c, bias);
+}
+
+Tree::Info Tree::Info::find_leaf(Mat<> nom_pos) {
+  HEXED_ASSERT(nom_pos.size() >= n_dim(), "`nominal_position` has too few elements");
+  Mat<> np = address().local().nominal_position();
+  Mat<> ns = address().local().nominal_shape();
+  for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
+    if ((nom_pos(i_dim) < np(i_dim)) || (nom_pos(i_dim) > np(i_dim) + ns(i_dim))) return Address().info();
+  }
+  for (int i_child = 0; i_child < (int)_children.size(); ++i_child) {
+    Address child = _children[i_child];
+    if (std::none_of(_children.begin(), _children.begin() + i_child, [child](Address a){return a == child;})) {
+      Info leaf = child.info().find_leaf(nom_pos);
+      if (leaf) return leaf;
+    }
+  }
+  return *this;
+}
+
 int Tree::Info::get_desired_refinement(int i_dim) const {
   int i = _desired_refinement/math::pow(3, i_dim)%3;
   return i == 2 ? -1 : i;
@@ -359,14 +408,14 @@ Tree::_Neighbor_result Tree::Info::_neighbor(Array<int> dir_arg) {
       }
     }
     if (search_root) {
-      n = search_root.address().local().find_leaf(search_ref_level, search_coords, search_bias)->info();
+      n = search_root.find_leaf(search_ref_level, search_coords, search_bias);
       if (n) {
         direction = search_direction;
         trans.used = true;
       }
     }
   }
-  if (!n) n = r.address().local().find_leaf(ref_level(), plain_coords, bias)->info();
+  if (!n) n = r.find_leaf(ref_level(), plain_coords, bias);
   return {n, direction, trans, search_ref_level, search_coords};
 }
 
@@ -721,49 +770,6 @@ void Tree::connect(std::array<Tree*, 2> trees, Connection_direction dir) {
   vecs[0].resize(n_tree, trees[0]);
   vecs[1].resize(n_tree, trees[1]);
   connect(vecs, dir);
-}
-
-Tree* Tree::find_leaf(Array<int> ref_level, Array<Int> c, Array<int> b) {
-  HEXED_ASSERT(ref_level.size() == n_dim, "`rev_level` has wrong size")
-  HEXED_ASSERT(c.size() == n_dim, "`coords` has wrong size")
-  HEXED_ASSERT(b.size() >= n_dim, "`bias` has too few entries")
-  Array<int> bias = b(0, n_dim).copy();
-  // find the relative coordinates in this element's ref level or the specified ref level, whichever is higher
-  for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-    int max_level = std::max(_ref_level[i_dim], ref_level[i_dim]);
-    Int cell_size = math::pow<Int>(2, max_level - _ref_level[i_dim]);
-    Int relative_coord = c[i_dim]*math::pow<Int>(2, max_level - ref_level[i_dim])
-                         - bias[i_dim] - _coords[i_dim]*cell_size;
-    if (relative_coord < 0 || relative_coord >= cell_size) return nullptr;
-  }
-  // recursive case: if this element contains the point and has children, one of them should have the element we want
-  for (Tree* child : unique_children()) {
-    Tree* leaf = child->find_leaf(ref_level, c, bias);
-    if (leaf) return leaf;
-  }
-  // second base case: if the coordinates are in this element, but there are no children,
-  // then this is the element we want
-  return this;
-}
-
-Tree* Tree::find_leaf(int rl, Array<Int> c, Array<int> bias) {
-  HEXED_ASSERT(c.size() >= n_dim, "`_coords` has too few elements");
-  HEXED_ASSERT(bias.size() >= n_dim, "`bias` has too few elements");
-  return find_leaf(Array<int>::make_uniform({n_dim}, rl), c, bias);
-}
-
-Tree* Tree::find_leaf(Mat<> nom_pos) {
-  HEXED_ASSERT(nom_pos.size() >= n_dim, "`nominal_position` has too few elements");
-  Mat<> np = nominal_position();
-  Mat<> ns = nominal_shape();
-  for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-    if ((nom_pos(i_dim) < np(i_dim)) || (nom_pos(i_dim) > np(i_dim) + ns(i_dim))) return nullptr;
-  }
-  for (auto& child : unique_children()) {
-    Tree* leaf = child->find_leaf(nom_pos);
-    if (leaf) return leaf;
-  }
-  return this;
 }
 
 Array<int> Tree::get_direction(int i_face, int n_dim) {
