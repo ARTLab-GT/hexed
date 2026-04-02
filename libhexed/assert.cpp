@@ -1,5 +1,6 @@
 #include <hexed/assert.hpp>
 #include <hexed/utils.hpp>
+#include <hexed/Mpi.hpp>
 
 namespace hexed::assert {
 

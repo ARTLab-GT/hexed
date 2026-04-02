@@ -1,7 +1,8 @@
 #ifndef HEXED_KERNEL_CONNECTION_HPP_
 #define HEXED_KERNEL_CONNECTION_HPP_
 
-#include <utils.hpp>
+#include "utils.hpp"
+#include "Mpi.hpp"
 
 namespace hexed {
 
@@ -62,12 +63,6 @@ struct Kernel_face_refinement {
   int mask; //! \brief The mask level of the faces (which is the same)
   int split_dim; //! \brief Whether the face is split along dimension 0 or (in 3D) dimension 1
 };
-
-#if HEXED_USE_MPI
-typedef MPI_Win Window_t;
-#else
-typedef int Window_t;
-#endif
 
 struct Kernel_remote_face {
   double* data;

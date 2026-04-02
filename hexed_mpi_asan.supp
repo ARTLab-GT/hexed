@@ -1,0 +1,8 @@
+# mpi.supp
+leak:libmpi
+leak:ompi_
+leak:mca_
+leak:libevent
+leak:event_base_loop
+leak:opal_
+leak:strdup

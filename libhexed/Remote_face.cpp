@@ -1,9 +1,7 @@
 #include <hexed/config.hpp>
-#if HEXED_USE_MPI
-#include <mpi.h>
-#endif
 #include <hexed/Remote_face.hpp>
 #include <hexed/Printer.hpp>
+#include <hexed/Mpi.hpp>
 
 namespace hexed {
 

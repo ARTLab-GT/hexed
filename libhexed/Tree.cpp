@@ -80,7 +80,7 @@ Tree::Info Tree::Info::root() {
 }
 
 Tree::Info Tree::Info::find_neighbor(Array<int> direction) {
-  HEXED_ASSERT(direction.size() >= n_dim(), "`direction` has too few elements");
+  HEXED_ASSERT(direction.size() >= n_dim(), "`direction` has too few elements")
   return _neighbor(direction).neighbor;
 }
 
@@ -89,7 +89,7 @@ Tree::Info Tree::Info::find_neighbor(int i_face) {
 }
 
 std::vector<Tree::Info> Tree::Info::find_neighbors(Array<int> direction) {
-  HEXED_ASSERT(direction.size() >= n_dim(), "`direction` has too few elements.");
+  HEXED_ASSERT(direction.size() >= n_dim(), "`direction` has too few elements.")
   std::vector<Info> neighbs;
   // start by finding some leaf neighbor
   auto result = _neighbor(direction);
@@ -212,8 +212,8 @@ Tree::Info Tree::Info::find_leaf(Array<int> rl, Array<Int> c, Array<int> b) {
 }
 
 Tree::Info Tree::Info::find_leaf(int rl, Array<Int> c, Array<int> bias) {
-  HEXED_ASSERT(c.size() >= n_dim(), "`_coords` has too few elements");
-  HEXED_ASSERT(bias.size() >= n_dim(), "`bias` has too few elements");
+  HEXED_ASSERT(c.size() >= n_dim(), "`_coords` has too few elements")
+  HEXED_ASSERT(bias.size() >= n_dim(), "`bias` has too few elements")
   return find_leaf(Array<int>::make_uniform({n_dim()}, rl), c, bias);
 }
 
@@ -483,7 +483,7 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
 , _is_graft{false}
 , _desired_refinement{0}
 {
-  HEXED_ASSERT(origin.size() >= n_dim, "`origin` is too small");
+  HEXED_ASSERT(origin.size() >= n_dim, "`origin` is too small")
   _orig = origin(Eigen::seqN(0, n_dim));
 }
 
@@ -861,7 +861,7 @@ void Tree::write(std::string file_name) {
 }
 
 Tree* Tree::find_leaf(Mat<> nom_pos) {
-  HEXED_ASSERT(nom_pos.size() >= n_dim, "`nominal_position` has too few elements");
+  HEXED_ASSERT(nom_pos.size() >= n_dim, "`nominal_position` has too few elements")
   Mat<> np = nominal_position();
   Mat<> ns = nominal_shape();
   for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
@@ -917,7 +917,7 @@ void Tree::set_status(int new_status) {
 }
 
 void Tree::flood_fill(int new_status) {
-  HEXED_ASSERT(new_status != unprocessed, "`flood_fill` may not be used to set _status to `unprocessed`");
+  HEXED_ASSERT(new_status != unprocessed, "`flood_fill` may not be used to set _status to `unprocessed`")
   if (!is_leaf()) _children_storage[0]->flood_fill(new_status); // find a leaf element to start
   std::queue<Tree*> to_process;
   to_process.push(this);

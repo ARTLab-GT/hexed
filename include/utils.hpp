@@ -4,9 +4,6 @@
 #include <iostream>
 #include <Eigen/Dense>
 #include "assert.hpp"
-#if HEXED_USE_MPI
-#include <mpi.h>
-#endif
 
 namespace hexed {
 
@@ -18,9 +15,6 @@ template <int rows = dyn, int cols = dyn> using Mat_rm = Eigen::Matrix<double, r
 const auto all = Eigen::all; //!< \brief convenience alias for `Eigen::all`
 const auto last = Eigen::last; //!< \brief convenience alias for `Eigen::last`
 typedef long int Int; //!< \brief basic integer type  to use for potentially-large numbers, such as sizes
-#if HEXED_USE_MPI
-const MPI_Datatype mpi_Int = MPI_LONG;
-#endif
 //! \brief convenience alias for largest double value
 constexpr double huge = std::numeric_limits<double>::max();
 
@@ -106,11 +100,6 @@ template <typename T, typename... U>
 std::string str_cat(T arg, U... args) {
   return to_string(arg) + str_cat(args...);
 }
-
-//! \brief If compiled with MPI, returns the process rank in `MPI_COMM_WORLD`. If not, returns 0.
-int world_rank();
-//! \brief If compiled with MPI, returns the number of processes in `MPI_COMM_WORLD`. If not, returns 1.
-int world_size();
 
 }
 #endif

@@ -1,13 +1,11 @@
 #include <filesystem>
 #include <hexed/config.hpp>
-#if HEXED_USE_MPI
-#include <mpi.h>
-#endif
 #include <hexed/Case.hpp>
 #include <hexed/Printer.hpp>
 #include <hexed/standard_atmosphere.hpp>
 #include <hexed/vis_variables.hpp>
 #include <hexed/Csv.hpp>
+#include <hexed/Mpi.hpp>
 
 const double heat_rat = 1.4;
 

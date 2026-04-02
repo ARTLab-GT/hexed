@@ -2,9 +2,6 @@
 #include <filesystem>
 #include <thread>
 #include <hexed/config.hpp>
-#if HEXED_USE_MPI
-#include <mpi.h>
-#endif
 #include <hexed/Case.hpp>
 #include <hexed/Simplex_geom.hpp>
 #include <hexed/read_csv.hpp>
@@ -13,6 +10,7 @@
 #include <hexed/brep.hpp>
 #include <hexed/Printer.hpp>
 #include <hexed/Tree_curve_geom.hpp>
+#include <hexed/Mpi.hpp>
 
 namespace hexed {
 

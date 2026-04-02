@@ -8,6 +8,7 @@
 #include <hexed/Path.hpp>
 #include <hexed/Printer.hpp>
 #include <hexed/constants.hpp>
+#include <hexed/Mpi.hpp>
 
 namespace hexed {
 
