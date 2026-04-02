@@ -75,6 +75,7 @@ class Tree : public Mortal {
     Array<Int> coords() const;
     inline Address parent() {return _parent;}
     inline std::vector<Address> children() {return _children;}
+    std::vector<Address> unique_children();
     inline std::vector<Address> fake_parents() {return _fake_parents;}
     inline std::vector<Connection> connections() {return _connections;}
     //! \brief Fetches the root element of this tree.

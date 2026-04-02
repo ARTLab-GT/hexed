@@ -74,6 +74,14 @@ Array<Int> Tree::Info::coords() const {
   return result;
 }
 
+std::vector<Tree::Address> Tree::Info::unique_children() {
+  std::vector<Address> uc;
+  for (Address a : _children) {
+    if (std::none_of(uc.begin(), uc.end(), [a](Address u){return u == a;})) uc.push_back(a);
+  }
+  return uc;
+}
+
 Tree::Info Tree::Info::root() {
   if (_parent) return _parent.info().root();
   return *this;
