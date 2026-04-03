@@ -46,7 +46,9 @@ class Tree : public Mortal {
     Address(Tree&);
     Address(int n_dim, int rank, Mpi_ptr);
     Info info();
+    inline int rank() const {return _rank;}
     Tree& local();
+    inline Mpi_ptr remote() const {return _remote;}
     operator bool() const;
     private:
     int _n_dim;

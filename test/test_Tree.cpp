@@ -231,6 +231,7 @@ TEST_CASE("Tree") {
           //             Catch::Matchers::RangeEquals(std::vector<double>{.7*.75 + .1, .7*.375 + .2},
           //                                          hexed::math::Approx_equal()));
           container.recv(1);
+          REQUIRE(false);
         }
       }
       auto uc_addrs = child->info().unique_children();
@@ -344,6 +345,10 @@ TEST_CASE("Tree") {
       REQUIRE_THAT(uc1.center(),
                    Catch::Matchers::RangeEquals(std::vector<double>{.7*.75 + .1, .7*.375 + .2},
                                                 hexed::math::Approx_equal()));
+      auto parent = uc1.info().parent();
+      REQUIRE(parent);
+      REQUIRE_THAT(parent.info().ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
+      REQUIRE_THAT(parent.info().coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1, 0}));
       container.send(uc1.info().address(), 0);
     }
   }
