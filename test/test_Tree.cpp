@@ -82,16 +82,16 @@ TEST_CASE("Tree") {
 
   SECTION("local addressing") {
     tree2.element_index = 3;
-    hexed::Tree::Address addr0(&tree2);
+    hexed::Tree::Address addr0(tree2);
     REQUIRE(&addr0.local() == &tree2);
     auto info = addr0.info();
     REQUIRE(info.element_index() == 3);
     REQUIRE(info.n_dim() == 2);
     REQUIRE_THAT(info.ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{0, 0}));
     REQUIRE_THAT(info.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{0, 0}));
-    hexed::Tree::Address addr1(tree2.children()[0]);
-    hexed::Tree::Address addr2(&tree2);
-    hexed::Tree::Address addr3(nullptr);
+    hexed::Tree::Address addr1(*tree2.children()[0]);
+    hexed::Tree::Address addr2(tree2);
+    hexed::Tree::Address addr3;
     REQUIRE(addr0);
     REQUIRE(!addr3);
     REQUIRE(!addr3.info());
@@ -102,12 +102,13 @@ TEST_CASE("Tree") {
     REQUIRE(addr0 != addr3);
     REQUIRE(!info.parent());
     REQUIRE_THAT(info.children(), Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>{
-      children[0], children[1], children[2], children[3],
+      *children[0], *children[1], *children[2], *children[3],
     }));
     auto info1 = addr1.info();
     REQUIRE(info1.parent() == addr0);
     REQUIRE(info1.children().empty());
-    REQUIRE_THAT(info.fake_parents(), Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>(4, nullptr)));
+    REQUIRE_THAT(info.fake_parents(),
+                 Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>(4, hexed::Tree::Address())));
     REQUIRE(info.connections().empty());
   }
 
@@ -241,10 +242,10 @@ TEST_CASE("Tree") {
                    Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>{uc_addrs[0], uc_addrs[1]}));
       REQUIRE(uc_addrs[1].info().find_neighbor(0) == tree.children()[0]);
       REQUIRE_THAT(uc_addrs[1].info().find_neighbors(0),
-                   Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>{tree.children()[0]}));
+                   Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>{*tree.children()[0]}));
       REQUIRE(uc_addrs[1].info().find_neighbor(3) == tree.children()[3]);
       REQUIRE_THAT(uc_addrs[1].info().find_neighbors(3),
-                   Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>{tree.children()[3]}));
+                   Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>{*tree.children()[3]}));
       REQUIRE(uc_addrs[1].info().find_neighbor(2) == uc_addrs[0]);
       REQUIRE_THAT(uc_addrs[1].info().find_neighbors(2),
                    Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>{uc_addrs[0]}));
@@ -497,10 +498,11 @@ TEST_CASE("Tree") {
     REQUIRE(cn.direction == hexed::Connection_direction{{0, 1}, {1, 0}});
     REQUIRE(tree.info().find_neighbor(3).address() == nullptr);
     SECTION("graft addressing") {
-      hexed::Tree::Address graft_addr(graft0);
+      hexed::Tree::Address graft_addr(*graft0);
       auto info = graft_addr.info();
-      REQUIRE(info.parent ()== hexed::Tree::Address(nullptr));
-      REQUIRE_THAT(info.fake_parents(), Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>(4, nullptr)));
+      REQUIRE(info.parent ()== hexed::Tree::Address());
+      REQUIRE_THAT(info.fake_parents(),
+                   Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>(4, hexed::Tree::Address())));
       REQUIRE(info.connections().size() == 1);
       REQUIRE_THAT(info.connections()[0].trees,
                    Catch::Matchers::RangeEquals(std::array<hexed::Tree*, 2>{graft0, &tree}));
@@ -916,7 +918,7 @@ TEST_CASE("Tree") {
       REQUIRE(graft1->info().find_neighbor(5).address() == &tree);
       REQUIRE_THAT(tree.info().find_neighbors(2), Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0, graft1}));
       SECTION("multiple graft addressing") {
-        hexed::Tree::Address addr(graft0);
+        hexed::Tree::Address addr(*graft0);
         auto info = addr.info();
         REQUIRE(info.fake_parents()[5]);
         for (int i = 0; i < 6; ++i) if (i != 5) REQUIRE(!info.fake_parents()[i]);

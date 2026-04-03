@@ -43,12 +43,13 @@ class Tree : public Mortal {
   class Address {
     public:
     Address();
-    Address(Tree*);
-    Address(int rank, Mpi_ptr);
+    Address(Tree&);
+    Address(int n_dim, int rank, Mpi_ptr);
     Info info();
     Tree& local();
     operator bool() const;
     private:
+    int _n_dim;
     int _rank;
     Tree* _local;
     Mpi_ptr _remote;
@@ -294,7 +295,7 @@ class Tree : public Mortal {
   bool is_leaf(); //!< \brief gives the same result as `children().empty()`
   bool is_refined(int i_dim);
   bool has_graft_connection();
-  inline Info info() {return Address(this).info();}
+  inline Info info() {return Address(*this).info();}
   //!\}
 
   //! \name modifiers
@@ -435,7 +436,6 @@ class Tree : public Mortal {
   inline int _n_vert() const {return math::pow(2, n_dim);}
   void _update_inds();
   bool _is_fake() const;
-  int _rma_size();
 
   Mat<> _orig;
   double _root_sz;
