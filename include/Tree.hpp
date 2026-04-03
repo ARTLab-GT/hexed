@@ -44,11 +44,14 @@ class Tree : public Mortal {
     public:
     Address();
     Address(Tree*);
+    Address(int rank, Mpi_ptr);
     Info info();
     Tree& local();
     operator bool() const;
     private:
-    Tree* _tree;
+    int _rank;
+    Tree* _local;
+    Mpi_ptr _remote;
     friend bool operator==(const Address, const Address);
     friend bool operator==(const Address, const Tree*);
   };
@@ -432,6 +435,7 @@ class Tree : public Mortal {
   inline int _n_vert() const {return math::pow(2, n_dim);}
   void _update_inds();
   bool _is_fake() const;
+  int _rma_size();
 
   Mat<> _orig;
   double _root_sz;

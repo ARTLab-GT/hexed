@@ -7,24 +7,59 @@
 namespace hexed {
 
 Tree::Address::Address() : Address(nullptr) {}
-Tree::Address::Address(Tree* t) : _tree{t} {}
+Tree::Address::Address(Tree* t) : _rank{world_rank()}, _local{t}, _remote{0} {}
+Tree::Address::Address(int rank, Mpi_ptr ptr) : _rank{rank}, _local{nullptr}, _remote{ptr} {}
+
+int start_Mpi_ptr(int n_dim) {
+  return 0;
+}
+
+int start_Int(int n_dim) {
+  return start_Mpi_ptr(n_dim) + math::pow(2, n_dim)*sizeof(Mpi_ptr);
+}
+
+int start_int(int n_dim) {
+  return start_Int(n_dim) + n_dim*sizeof(Int);
+}
+
+#define DEFINE_PACKING(data_t) \
+  data_t get_packed_##data_t(std::byte* data, int n_dim, int index) { \
+    data_t result; \
+    std::memcpy(&result, data + start_##data_t(n_dim) + index*sizeof(data_t), sizeof(data_t)); \
+    return result; \
+  } \
+  void put_packed_##data_t(std::byte* data, int n_dim, int index, data_t value) { \
+    std::memcpy(data + start_##data_t(n_dim) + index*sizeof(data_t), &value, sizeof(data_t)); \
+  }
+DEFINE_PACKING(Mpi_ptr)
+DEFINE_PACKING(Int)
+DEFINE_PACKING(int)
 
 Tree::Info Tree::Address::info() {
   Info i;
-  if (_tree) {
+  if (_local) {
     i._address = *this;
-    i._element_index = _tree->element_index;
-    i._total_index = _tree->total_index();
-    i._n_total = _tree->n_total();
-    if (!_tree->_is_graft) i._parent = _tree->_par;
-    for (Tree* c : _tree->children()) i._children.emplace_back(c);
-    i._fake_parents = _tree->_fake_parents;
-    for (std::shared_ptr<Connection>& c : _tree->_face_connections) if (c.use_count()) i._connections.push_back(*c);
-    for (int i_dim = 0; i_dim < _tree->n_dim; ++i_dim) {
-      i._ref_level.push_back(_tree->_ref_level[i_dim]);
-      i._coords.push_back(_tree->_coords[i_dim]);
+    i._element_index = _local->element_index;
+    i._total_index = _local->total_index();
+    i._n_total = _local->n_total();
+    if (!_local->_is_graft) i._parent = _local->_par;
+    auto local_children = _local->children();
+    for (int i_child = 0; i_child < (int)local_children.size(); ++i_child) {
+      if (local_children[i_child]) {
+        i._children.emplace_back(local_children[i_child]);
+      } else {
+        Mpi_ptr ptr = get_packed_Mpi_ptr(_local->_rma_data.data(), _local->n_dim, i_child);
+        int rank = get_packed_int(_local->_rma_data.data(), _local->n_dim, _local->n_dim + i_child);
+        i._children.emplace_back(rank, ptr);
+      }
     }
-    i._desired_refinement = _tree->_desired_refinement;
+    i._fake_parents = _local->_fake_parents;
+    for (std::shared_ptr<Connection>& c : _local->_face_connections) if (c.use_count()) i._connections.push_back(*c);
+    for (int i_dim = 0; i_dim < _local->n_dim; ++i_dim) {
+      i._ref_level.push_back(_local->_ref_level[i_dim]);
+      i._coords.push_back(_local->_coords[i_dim]);
+    }
+    i._desired_refinement = _local->_desired_refinement;
   } else {
     i._address = *this;
     i._element_index = -1;
@@ -37,16 +72,16 @@ Tree::Info Tree::Address::info() {
 }
 
 Tree& Tree::Address::local() {
-  HEXED_ASSERT(_tree, "null address")
-  return *_tree;
+  HEXED_ASSERT(_local, "null address")
+  return *_local;
 }
 
 Tree::Address::operator bool() const {
-  return _tree;
+  return _local || _rank != world_rank();
 }
 
-bool operator==(const Tree::Address addr0, const Tree::Address addr1) {return addr0._tree == addr1._tree;}
-bool operator==(const Tree::Address addr, const Tree* ptr) {return addr._tree == ptr;}
+bool operator==(const Tree::Address addr0, const Tree::Address addr1) {return addr0._local == addr1._local;}
+bool operator==(const Tree::Address addr, const Tree* ptr) {return addr._local == ptr;}
 bool operator==(const Tree* ptr, const Tree::Address addr) {return addr == ptr;}
 bool operator==(const Tree::Info info0, const Tree::Info info1) {return info0.address() == info1.address();}
 bool operator==(const Tree::Info info, const Tree* ptr) {return info.address() == ptr;}
@@ -472,6 +507,20 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   data1[2*n_dim] = tree.total_index();
   data1[2*n_dim + 1] = tree.n_total();
   MPI_Send(data1.data(), data1.size(), mpi_Int, rank, 0, MPI_COMM_WORLD);
+  Mpi_ptr new_addr;
+  MPI_Recv(&new_addr, 1, MPI_AINT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  std::shared_ptr<Tree> tree_ptr;
+  if (tree._par) {
+    auto& par = tree._par.local();
+    for (int i_child = 0; i_child < int(par._children_storage.size()); ++i_child) {
+      if (par._children_storage[i_child].get() == &tree) {
+        tree_ptr = par._children_storage[i_child];
+        par._children_storage[i_child].reset();
+        put_packed_Mpi_ptr(par._rma_data.data(), n_dim, i_child, new_addr);
+        put_packed_int(par._rma_data.data(), n_dim, n_dim + i_child, rank);
+      }
+    }
+  }
   #else
   HEXED_THROW("Sending trees requires MPI.")
   #endif
@@ -489,6 +538,7 @@ Tree& Tree::Container::recv(int rank) {
                       data1(n_dim, 2*n_dim).copy());
   tree._total_index = data1[2*n_dim];
   tree._n_total = data1[2*n_dim + 1];
+  MPI_Send(&tree._mpi_ptr, 1, MPI_AINT, rank, 0, MPI_COMM_WORLD);
   return tree;
   #else
   HEXED_THROW("Sending trees requires MPI.") throw;
@@ -513,6 +563,10 @@ bool Tree::Connection_neighbors::valid() {
   return true;
 }
 
+int Tree::_rma_size() {
+  return _n_vert()*(sizeof(int) + sizeof(Mpi_ptr)) + n_dim*(sizeof(int) + sizeof(Int));
+}
+
 Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Array<Int> root_coords)
 : n_dim{nd}
 , elem(this)
@@ -528,7 +582,7 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
 , _status{unprocessed}
 , _is_graft{false}
 , _desired_refinement{0}
-, _rma_data(1)
+, _rma_data(_rma_size(), std::byte{0})
 {
   HEXED_ASSERT(origin.size() >= n_dim, "`origin` is too small")
   _orig = origin(Eigen::seqN(0, n_dim));

@@ -215,8 +215,21 @@ TEST_CASE("Tree") {
       SECTION("rank 0 send") {
         if (hexed::world_size() > 1) {
           container.send(uc[1]->info().address(), 1);
+          REQUIRE(child->children()[0]);
+          REQUIRE(!child->children()[1]);
+          auto uc1 = child->info().unique_children()[1];
+          REQUIRE(uc1);
+          REQUIRE_THAT(uc1.info().ref_level(),
+                       Catch::Matchers::RangeEquals(std::vector<int>{1, 2}));
+          //REQUIRE(uc1.nominal_size() == Catch::Approx(.35));
+          REQUIRE_THAT(uc1.info().coords(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
+          //REQUIRE_THAT(uc1.info().nominal_position(),
+          //             Catch::Matchers::RangeEquals(std::vector<double>{.7*.5 + .1, .7*.25 + .2},
+          //                                          hexed::math::Approx_equal()));
+          //REQUIRE_THAT(uc1.center(),
+          //             Catch::Matchers::RangeEquals(std::vector<double>{.7*.75 + .1, .7*.375 + .2},
+          //                                          hexed::math::Approx_equal()));
           container.recv(1);
-          uc = child->unique_children();
         }
       }
       auto uc_addrs = child->info().unique_children();
