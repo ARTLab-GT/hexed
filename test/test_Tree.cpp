@@ -181,7 +181,8 @@ TEST_CASE("Tree") {
 
   SECTION("anisotropic refinement 2D") {
     if (hexed::world_rank() == 0) {
-      hexed::Tree tree(2, .7, hexed::Mat<2>{.1, .2});
+      hexed::Tree::Container container;
+      hexed::Tree& tree = container.create(2, .7, hexed::Mat<2>{.1, .2});
       tree.refine();
       auto child = tree.children()[2];
       REQUIRE(child->unique_children().empty());
@@ -211,6 +212,13 @@ TEST_CASE("Tree") {
       REQUIRE_THAT(uc[1]->center(),
                    Catch::Matchers::RangeEquals(std::vector<double>{.7*.75 + .1, .7*.375 + .2},
                                                 hexed::math::Approx_equal()));
+      SECTION("rank 0 send") {
+        if (hexed::world_size() > 1) {
+          container.send(uc[1]->info().address(), 1);
+          container.recv(1);
+          uc = child->unique_children();
+        }
+      }
       auto uc_addrs = child->info().unique_children();
       REQUIRE(tree.children()[0]->info().find_neighbor(3).address() == tree.children()[1]);
       REQUIRE_THAT(tree.children()[0]->info().find_neighbors(3),
@@ -309,6 +317,20 @@ TEST_CASE("Tree") {
                        uc[1]->unique_children()[2]->unique_children()[1]->unique_children()[1]
                      }));
       }
+    } else if (hexed::world_rank() == 1) {
+      hexed::Tree::Container container;
+      auto& uc1 = container.recv(0);
+      REQUIRE_THAT(uc1.anisotropic_refinement_level(),
+                   Catch::Matchers::RangeEquals(std::vector<int>{1, 2}));
+      REQUIRE(uc1.nominal_size() == Catch::Approx(.35));
+      REQUIRE_THAT(uc1.coordinates(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
+      REQUIRE_THAT(uc1.nominal_position(),
+                   Catch::Matchers::RangeEquals(std::vector<double>{.7*.5 + .1, .7*.25 + .2},
+                                                hexed::math::Approx_equal()));
+      REQUIRE_THAT(uc1.center(),
+                   Catch::Matchers::RangeEquals(std::vector<double>{.7*.75 + .1, .7*.375 + .2},
+                                                hexed::math::Approx_equal()));
+      container.send(uc1.info().address(), 0);
     }
   }
 

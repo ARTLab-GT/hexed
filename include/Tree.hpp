@@ -166,6 +166,20 @@ class Tree : public Mortal {
     friend class Address;
   };
 
+  class Container {
+    public:
+    template <typename... Args>
+    Tree& create(Args... args) {
+      std::shared_ptr<Tree> tree = std::make_shared<Tree>(args...);
+      _trees[tree->_mpi_ptr] = tree;
+      return *tree;
+    }
+    void send(Address, int rank);
+    Tree& recv(int rank);
+    private:
+    std::map<Mpi_ptr, std::shared_ptr<Tree>> _trees;
+  };
+
   struct Connection_neighbors {
     std::array<std::vector<Info>, 2> trees;
     Connection_direction direction;
@@ -206,6 +220,7 @@ class Tree : public Mortal {
   //! \name basic instance information
   //!\{
   Mat<> origin() const;
+  inline double root_size() const {return _root_sz;}
   //! \brief how many calls of `refine` were required to generate this element.
   //! \details E.g. the root element has refinement level 0.
   int refinement_level() const;
@@ -432,6 +447,8 @@ class Tree : public Mortal {
   int _status;
   bool _is_graft;
   unsigned char _desired_refinement;
+  std::vector<std::byte> _rma_data;
+  Mpi_ptr _mpi_ptr;
 };
 
 bool operator==(const Tree::Address, const Tree::Address);

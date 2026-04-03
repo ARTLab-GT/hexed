@@ -457,6 +457,44 @@ int Tree::Info::_compare_ref_level(Tree::Info tree0, Tree::Info tree1, Tree::_Tr
   return 2;
 }
 
+void Tree::Container::send(Tree::Address addr, int rank) {
+  #if HEXED_USE_MPI
+  auto& tree = addr.local();
+  int n_dim = tree.n_dim;
+  MPI_Send(&n_dim, 1, MPI_INT, rank, 0, MPI_COMM_WORLD);
+  Array<double> data0({n_dim + 1});
+  Array<Int> data1({2*n_dim + 2});
+  data0(0, n_dim).vector() = tree.origin();
+  data0[n_dim] = tree.root_size();
+  MPI_Send(data0.data(), data0.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
+  data1(0, n_dim) = tree.anisotropic_refinement_level().copy<Int>();
+  data1(n_dim, 2*n_dim) = tree.coordinates();
+  data1[2*n_dim] = tree.total_index();
+  data1[2*n_dim + 1] = tree.n_total();
+  MPI_Send(data1.data(), data1.size(), mpi_Int, rank, 0, MPI_COMM_WORLD);
+  #else
+  HEXED_THROW("Sending trees requires MPI.")
+  #endif
+}
+
+Tree& Tree::Container::recv(int rank) {
+  #if HEXED_USE_MPI
+  int n_dim;
+  MPI_Recv(&n_dim, 1, MPI_INT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  Array<double> data0({n_dim + 1});
+  Array<Int> data1({2*n_dim + 2});
+  MPI_Recv(data0.data(), data0.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  MPI_Recv(data1.data(), data1.size(), mpi_Int, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  Tree& tree = create(n_dim, data0[n_dim], data0(0, n_dim).vector(), data1(0, n_dim).copy<int>(),
+                      data1(n_dim, 2*n_dim).copy());
+  tree._total_index = data1[2*n_dim];
+  tree._n_total = data1[2*n_dim + 1];
+  return tree;
+  #else
+  HEXED_THROW("Sending trees requires MPI.") throw;
+  #endif
+}
+
 std::array<std::vector<Element*>, 2> Tree::Connection_neighbors::elements() {
   std::array<std::vector<Element*>, 2> elems;
   for (int i_side = 0; i_side < 2; ++i_side) {
@@ -490,9 +528,16 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
 , _status{unprocessed}
 , _is_graft{false}
 , _desired_refinement{0}
+, _rma_data(1)
 {
   HEXED_ASSERT(origin.size() >= n_dim, "`origin` is too small")
   _orig = origin(Eigen::seqN(0, n_dim));
+  #if HEXED_USE_MPI
+  MPI_Win_attach(Mpi::dynamic_window(), _rma_data.data(), 1);
+  MPI_Get_address(_rma_data.data(), &_mpi_ptr);
+  #else
+  _mpi_ptr = _rma_data.data();
+  #endif
 }
 
 Tree::Tree(std::string file_name)
@@ -565,7 +610,11 @@ Tree::Tree(std::string file_name)
   update_indices();
 }
 
-Tree::~Tree() {}
+Tree::~Tree() {
+  #if HEXED_USE_MPI
+  MPI_Win_detach(Mpi::dynamic_window(), _rma_data.data());
+  #endif
+}
 
 Mat<> Tree::origin() const {return _orig;}
 int Tree::refinement_level() const {return _ref_level.extreme(0);}

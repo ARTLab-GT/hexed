@@ -7,25 +7,29 @@
 
 namespace hexed {
 
+#if HEXED_USE_MPI
+const MPI_Datatype mpi_Int = MPI_LONG;
+typedef MPI_Win Window_t;
+typedef MPI_Aint Mpi_ptr;
+#else
+typedef int Window_t;
+typedef std::uintptr_t Mpi_ptr;
+#endif
+
 class Mpi {
   public:
   Mpi(int argc, char** argv);
   virtual ~Mpi();
+  static Window_t dynamic_window();
   private:
   static bool _init;
+  static Window_t _dyn_win;
 };
 
 //! \brief If compiled with MPI, returns the process rank in `MPI_COMM_WORLD`. If not, returns 0.
 int world_rank();
 //! \brief If compiled with MPI, returns the number of processes in `MPI_COMM_WORLD`. If not, returns 1.
 int world_size();
-
-#if HEXED_USE_MPI
-const MPI_Datatype mpi_Int = MPI_LONG;
-typedef MPI_Win Window_t;
-#else
-typedef int Window_t;
-#endif
 
 
 }
