@@ -231,7 +231,10 @@ TEST_CASE("Tree") {
           //             Catch::Matchers::RangeEquals(std::vector<double>{.7*.75 + .1, .7*.375 + .2},
           //                                          hexed::math::Approx_equal()));
           container.recv(1);
-          REQUIRE(false);
+          child->info().unique_children()[1].local();
+          auto uc = child->unique_children();
+          REQUIRE(uc[1]);
+          REQUIRE(uc[1]->parent() == child);
         }
       }
       auto uc_addrs = child->info().unique_children();
@@ -334,7 +337,9 @@ TEST_CASE("Tree") {
       }
     } else if (hexed::world_rank() == 1) {
       hexed::Tree::Container container;
+      REQUIRE(container.size() == 0);
       auto& uc1 = container.recv(0);
+      REQUIRE(container.size() == 1);
       REQUIRE_THAT(uc1.anisotropic_refinement_level(),
                    Catch::Matchers::RangeEquals(std::vector<int>{1, 2}));
       REQUIRE(uc1.nominal_size() == Catch::Approx(.35));
@@ -350,6 +355,7 @@ TEST_CASE("Tree") {
       REQUIRE_THAT(parent.info().ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
       REQUIRE_THAT(parent.info().coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1, 0}));
       container.send(uc1.info().address(), 0);
+      REQUIRE(container.size() == 0);
     }
   }
 

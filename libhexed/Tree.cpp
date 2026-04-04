@@ -6,16 +6,18 @@
 
 namespace hexed {
 
-Tree::Address::Address() : _n_dim{0}, _rank{world_rank()}, _local{nullptr}, _remote{0} {}
-Tree::Address::Address(Tree& t) : _n_dim{t.n_dim}, _rank{world_rank()}, _local{&t}, _remote{t._mpi_ptr} {}
-Tree::Address::Address(int n_dim, int rank, Mpi_ptr ptr) : _n_dim{n_dim}, _rank{rank}, _local{nullptr}, _remote{ptr} {}
+int rma_size(int n_dim) {
+  return sizeof(Tree*) + math::pow(2, n_dim)*(sizeof(int) + sizeof(Mpi_ptr)) + n_dim*(sizeof(int) + sizeof(Int));
+}
 
-int _rma_size(int n_dim) {
-  return math::pow(2, n_dim)*(sizeof(int) + sizeof(Mpi_ptr)) + n_dim*(sizeof(int) + sizeof(Int));
+typedef Tree* Treestar;
+
+int start_Treestar(int n_dim) {
+  return 0;
 }
 
 int start_Mpi_ptr(int n_dim) {
-  return 0;
+  return sizeof(Tree*);
 }
 
 int start_Int(int n_dim) {
@@ -35,9 +37,28 @@ int start_int(int n_dim) {
   void put_packed_##data_t(std::byte* data, int n_dim, int index, data_t value) { \
     std::memcpy(data + start_##data_t(n_dim) + index*sizeof(data_t), &value, sizeof(data_t)); \
   }
+DEFINE_PACKING(Treestar)
 DEFINE_PACKING(Mpi_ptr)
 DEFINE_PACKING(Int)
 DEFINE_PACKING(int)
+#undef DEFINE_PACKING
+
+Tree::Address::Address() : _n_dim{0}, _rank{world_rank()}, _local{nullptr}, _remote{0} {}
+Tree::Address::Address(Tree& t) : _n_dim{t.n_dim}, _rank{world_rank()}, _local{&t}, _remote{t._mpi_ptr} {}
+Tree::Address::Address(int n_dim, int rank, Mpi_ptr ptr) : _n_dim{n_dim}, _rank{rank}, _local{nullptr}, _remote{ptr} {
+  #if HEXED_USE_MPI
+  if (_rank == world_rank()) {
+    int sz = sizeof(Tree*);
+    std::vector<std::byte> data(sz);
+    MPI_Win_lock(MPI_LOCK_SHARED, _rank, 0, Mpi::dynamic_window());
+    MPI_Get(data.data(), sz, MPI_BYTE, _rank, _remote, sz, MPI_BYTE, Mpi::dynamic_window());
+    MPI_Win_unlock(_rank, Mpi::dynamic_window());
+    _local = get_packed_Treestar(data.data(), n_dim, 0);
+  }
+  #else
+  HEXED_THROW("Remote addresses require MPI.")
+  #endif
+}
 
 Tree::Info Tree::Address::info() {
   Info i;
@@ -72,7 +93,7 @@ Tree::Info Tree::Address::info() {
       i._desired_refinement = 0;
     }
   } else {
-    int sz = _rma_size(_n_dim);
+    int sz = rma_size(_n_dim);
     std::vector<std::byte> data(sz);
     MPI_Win_lock(MPI_LOCK_SHARED, _rank, 0, Mpi::dynamic_window());
     MPI_Get(data.data(), sz, MPI_BYTE, _rank, _remote, sz, MPI_BYTE, Mpi::dynamic_window());
@@ -523,19 +544,22 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   data1[2*n_dim] = tree.total_index();
   data1[2*n_dim + 1] = tree.n_total();
   MPI_Send(data1.data(), data1.size(), mpi_Int, rank, 0, MPI_COMM_WORLD);
-  Int n_ptrs = 1;
+  Int n_ptrs = 2;
   Array<int> ranks = Array<int>::make_uniform({n_ptrs}, world_rank());
   Array<Mpi_ptr> remotes = Array<Mpi_ptr>::make_uniform({n_ptrs}, 0);
+  ranks[0] = world_rank();
+  remotes[0] = tree._mpi_ptr;
   if (tree._par) {
-    ranks[0] = tree._par.rank();
-    remotes[0] = tree._par.remote();
+    ranks[1] = tree._par.rank();
+    remotes[1] = tree._par.remote();
   }
   MPI_Send(ranks.data(), ranks.size(), MPI_INT, rank, 0, MPI_COMM_WORLD);
   MPI_Send(remotes.data(), remotes.size(), MPI_AINT, rank, 0, MPI_COMM_WORLD);
   Mpi_ptr new_addr;
   MPI_Recv(&new_addr, 1, MPI_AINT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   std::shared_ptr<Tree> tree_ptr;
-  if (tree._par) {
+  if (_trees.count(remotes[0])) tree_ptr = _trees[remotes[0]];
+  if (tree._par && ranks[1] == world_rank()) {
     auto& par = tree._par.local();
     for (int i_child = 0; i_child < int(par._children_storage.size()); ++i_child) {
       if (par._children_storage[i_child].get() == &tree) {
@@ -546,6 +570,9 @@ void Tree::Container::send(Tree::Address addr, int rank) {
       }
     }
   }
+  _trees.erase(remotes[0]);
+  HEXED_ASSERT(tree_ptr.use_count() == 1,
+               str_cat(tree_ptr.use_count(), " dangling `shared_ptr`s to tree after sending."))
   #else
   HEXED_THROW("Sending trees requires MPI.")
   #endif
@@ -563,18 +590,31 @@ Tree& Tree::Container::recv(int rank) {
                       data1(n_dim, 2*n_dim).copy());
   tree._total_index = data1[2*n_dim];
   tree._n_total = data1[2*n_dim + 1];
-  Int n_ptrs = 1;
+  Int n_ptrs = 2;
   Array<int> ranks = Array<int>::make_uniform({n_ptrs}, world_rank());
   Array<Mpi_ptr> remotes = Array<Mpi_ptr>::make_uniform({n_ptrs}, 0);
   MPI_Recv(ranks.data(), ranks.size(), MPI_INT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   MPI_Recv(remotes.data(), remotes.size(), MPI_AINT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-  tree._par = Address(n_dim, ranks[0], remotes[0]);
+  tree._par = Address(n_dim, ranks[1], remotes[1]);
   MPI_Send(&tree._mpi_ptr, 1, MPI_AINT, rank, 0, MPI_COMM_WORLD);
+  if (tree._par && ranks[1] == world_rank()) {
+    auto& par = tree._par.local();
+    auto children = tree._par.info().children();
+    for (int i_child = 0; i_child < int(children.size()); ++i_child) {
+      if (children[i_child].rank() == ranks[0] && children[i_child].remote() == remotes[0]) {
+        par._children_storage[i_child] = _trees[tree._mpi_ptr];
+        put_packed_Mpi_ptr(par._rma_data.data(), n_dim, i_child, tree._mpi_ptr);
+        put_packed_int(par._rma_data.data(), n_dim, n_dim + i_child, world_rank());
+      }
+    }
+  }
   return tree;
   #else
   HEXED_THROW("Sending trees requires MPI.") throw;
   #endif
 }
+
+Int Tree::Container::size() const {return _trees.size();}
 
 std::array<std::vector<Element*>, 2> Tree::Connection_neighbors::elements() {
   std::array<std::vector<Element*>, 2> elems;
@@ -609,16 +649,17 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
 , _status{unprocessed}
 , _is_graft{false}
 , _desired_refinement{0}
-, _rma_data(_rma_size(n_dim), std::byte{0})
+, _rma_data(rma_size(n_dim), std::byte{0})
 {
   HEXED_ASSERT(origin.size() >= n_dim, "`origin` is too small")
   _orig = origin(Eigen::seqN(0, n_dim));
+  put_packed_Treestar(_rma_data.data(), n_dim, 0, this);
   for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
     put_packed_int(_rma_data.data(), n_dim, i_dim, _ref_level[i_dim]);
     put_packed_Int(_rma_data.data(), n_dim, i_dim, _coords[i_dim]);
   }
   #if HEXED_USE_MPI
-  HEXED_ASSERT(MPI_Win_attach(Mpi::dynamic_window(), _rma_data.data(), _rma_size(n_dim)) == MPI_SUCCESS,
+  HEXED_ASSERT(MPI_Win_attach(Mpi::dynamic_window(), _rma_data.data(), rma_size(n_dim)) == MPI_SUCCESS,
                "Window attach failed.")
   MPI_Get_address(_rma_data.data(), &_mpi_ptr);
   #else

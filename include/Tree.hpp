@@ -182,6 +182,7 @@ class Tree : public Mortal {
     }
     void send(Address, int rank);
     Tree& recv(int rank);
+    Int size() const;
     private:
     std::map<Mpi_ptr, std::shared_ptr<Tree>> _trees;
   };
