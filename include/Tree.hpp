@@ -432,6 +432,7 @@ class Tree : public Mortal {
     Array<int> ref_level;
     Array<Int> coords;
   };
+  static void _set_parent(Tree& parent, Tree& child);
   std::vector<Tree*> _refine(std::vector<bool>); // performs refinement but not collapsing/interchange
   void _collapse_aniso_ref();
   void _interchange_aniso_ref();

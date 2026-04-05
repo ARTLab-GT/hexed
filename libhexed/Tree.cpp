@@ -7,7 +7,7 @@
 namespace hexed {
 
 int rma_size(int n_dim) {
-  return sizeof(Tree*) + math::pow(2, n_dim)*(sizeof(int) + sizeof(Mpi_ptr)) + n_dim*(sizeof(int) + sizeof(Int));
+  return sizeof(Tree*) + (1 + math::pow(2, n_dim))*(sizeof(int) + sizeof(Mpi_ptr)) + n_dim*(sizeof(int) + sizeof(Int));
 }
 
 typedef Tree* Treestar;
@@ -21,7 +21,7 @@ int start_Mpi_ptr(int n_dim) {
 }
 
 int start_Int(int n_dim) {
-  return start_Mpi_ptr(n_dim) + math::pow(2, n_dim)*sizeof(Mpi_ptr);
+  return start_Mpi_ptr(n_dim) + (1 + math::pow(2, n_dim))*sizeof(Mpi_ptr);
 }
 
 int start_int(int n_dim) {
@@ -47,7 +47,7 @@ Tree::Address::Address() : _n_dim{0}, _rank{world_rank()}, _local{nullptr}, _rem
 Tree::Address::Address(Tree& t) : _n_dim{t.n_dim}, _rank{world_rank()}, _local{&t}, _remote{t._mpi_ptr} {}
 Tree::Address::Address(int n_dim, int rank, Mpi_ptr ptr) : _n_dim{n_dim}, _rank{rank}, _local{nullptr}, _remote{ptr} {
   #if HEXED_USE_MPI
-  if (_rank == world_rank()) {
+  if (_rank == world_rank() && _remote != 0) {
     int sz = sizeof(Tree*);
     std::vector<std::byte> data(sz);
     MPI_Win_lock(MPI_LOCK_SHARED, _rank, 0, Mpi::dynamic_window());
@@ -74,8 +74,8 @@ Tree::Info Tree::Address::info() {
         if (local_children[i_child]) {
           i._children.emplace_back(*local_children[i_child]);
         } else {
-          Mpi_ptr ptr = get_packed_Mpi_ptr(_local->_rma_data.data(), _n_dim, i_child);
-          int rank = get_packed_int(_local->_rma_data.data(), _n_dim, _n_dim + i_child);
+          Mpi_ptr ptr = get_packed_Mpi_ptr(_local->_rma_data.data(), _n_dim, 1 + i_child);
+          int rank = get_packed_int(_local->_rma_data.data(), _n_dim, _n_dim + 1 + i_child);
           i._children.emplace_back(_n_dim, rank, ptr);
         }
       }
@@ -104,6 +104,14 @@ Tree::Info Tree::Address::info() {
       i._ref_level[i_dim] = get_packed_int(data.data(), _n_dim, i_dim);
       i._coords[i_dim] = get_packed_Int(data.data(), _n_dim, i_dim);
     }
+    for (int i_child = 0; i_child < math::pow(2, _n_dim); ++i_child) {
+      int rank = get_packed_int(data.data(), _n_dim, _n_dim + 1 + i_child);
+      Mpi_ptr ptr = get_packed_Mpi_ptr(data.data(), _n_dim, 1 + i_child);
+      i._children.emplace_back(_n_dim, rank, ptr);
+    }
+    int rank = get_packed_int(data.data(), _n_dim, _n_dim);
+    Mpi_ptr ptr = get_packed_Mpi_ptr(data.data(), _n_dim, 0);
+    i._parent = Address(_n_dim, rank, ptr);
   }
   return i;
 }
@@ -114,10 +122,13 @@ Tree& Tree::Address::local() {
 }
 
 Tree::Address::operator bool() const {
-  return _local || _rank != world_rank();
+  return _remote;
 }
 
-bool operator==(const Tree::Address addr0, const Tree::Address addr1) {return addr0._local == addr1._local;}
+bool operator==(const Tree::Address addr0, const Tree::Address addr1) {
+  return addr0._rank == addr1._rank && addr0._local == addr1._local && addr0._remote == addr1._remote;
+}
+
 bool operator==(const Tree::Address addr, const Tree* ptr) {return addr._local == ptr;}
 bool operator==(const Tree* ptr, const Tree::Address addr) {return addr == ptr;}
 bool operator==(const Tree::Info info0, const Tree::Info info1) {return info0.address() == info1.address();}
@@ -565,8 +576,8 @@ void Tree::Container::send(Tree::Address addr, int rank) {
       if (par._children_storage[i_child].get() == &tree) {
         tree_ptr = par._children_storage[i_child];
         par._children_storage[i_child].reset();
-        put_packed_Mpi_ptr(par._rma_data.data(), n_dim, i_child, new_addr);
-        put_packed_int(par._rma_data.data(), n_dim, n_dim + i_child, rank);
+        put_packed_Mpi_ptr(par._rma_data.data(), n_dim, 1 + i_child, new_addr);
+        put_packed_int(par._rma_data.data(), n_dim, n_dim + 1 + i_child, rank);
       }
     }
   }
@@ -596,6 +607,8 @@ Tree& Tree::Container::recv(int rank) {
   MPI_Recv(ranks.data(), ranks.size(), MPI_INT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   MPI_Recv(remotes.data(), remotes.size(), MPI_AINT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   tree._par = Address(n_dim, ranks[1], remotes[1]);
+  put_packed_int(tree._rma_data.data(), n_dim, n_dim, ranks[1]);
+  put_packed_Mpi_ptr(tree._rma_data.data(), n_dim, 0, remotes[1]);
   MPI_Send(&tree._mpi_ptr, 1, MPI_AINT, rank, 0, MPI_COMM_WORLD);
   if (tree._par && ranks[1] == world_rank()) {
     auto& par = tree._par.local();
@@ -603,8 +616,8 @@ Tree& Tree::Container::recv(int rank) {
     for (int i_child = 0; i_child < int(children.size()); ++i_child) {
       if (children[i_child].rank() == ranks[0] && children[i_child].remote() == remotes[0]) {
         par._children_storage[i_child] = _trees[tree._mpi_ptr];
-        put_packed_Mpi_ptr(par._rma_data.data(), n_dim, i_child, tree._mpi_ptr);
-        put_packed_int(par._rma_data.data(), n_dim, n_dim + i_child, world_rank());
+        put_packed_Mpi_ptr(par._rma_data.data(), n_dim, 1 + i_child, tree._mpi_ptr);
+        put_packed_int(par._rma_data.data(), n_dim, n_dim + 1 + i_child, world_rank());
       }
     }
   }
@@ -853,7 +866,7 @@ Tree* Tree::graft(Array<int> ref_level, Array<Int> coords) {
   _grafts.push_back(std::make_shared<Tree>(n_dim, _root_sz, _orig, ref_level, coords));
   Tree* g = _grafts.back().get();
   g->_is_graft = true;
-  g->_par = Address(*this);
+  _set_parent(*this, *g);
   return g;
 }
 
@@ -1133,6 +1146,12 @@ void Tree::clear_status() {
   for (auto& child : _children_storage) child->clear_status();
 }
 
+void Tree::_set_parent(Tree& p, Tree& child) {
+  child._par = p;
+  put_packed_int(child._rma_data.data(), p.n_dim, p.n_dim, world_rank());
+  put_packed_Mpi_ptr(child._rma_data.data(), p.n_dim, 0, p._mpi_ptr);
+}
+
 std::vector<Tree*> Tree::_refine(std::vector<bool> dims) {
   HEXED_ASSERT(is_leaf(), "can only refine leaf")
   HEXED_ASSERT((Int)dims.size() == n_dim, "`refine_dims` has wrong number of entries")
@@ -1153,7 +1172,7 @@ std::vector<Tree*> Tree::_refine(std::vector<bool> dims) {
       coords[i_dim] += math::row_coordinate(n_dim, 2, i_dim, i_child);
     }
     auto child = std::make_shared<Tree>(n_dim, _root_sz, _orig, ref_level, coords);
-    child->_par = *this;
+    _set_parent(*this, *child);
     for (int j_child = 0; j_child < n_child; ++j_child) {
       bool assign = true;
       for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
@@ -1207,7 +1226,7 @@ void Tree::_interchange_aniso_ref() {
       }
       if (assign) {
         child->_children_storage[j_child] = grandchildren[i_child][j_child];
-        grandchildren[i_child][j_child]->_par = *child;
+        _set_parent(*child, *grandchildren[i_child][j_child]);
       }
     }
   }
@@ -1237,7 +1256,7 @@ void Tree::_collapse_aniso_ref() {
     if (collapse) {
       for (int i_child = 0; i_child < (int)_children_storage.size(); ++i_child) {
         _children_storage[i_child] = _children_storage[i_child]->_children_storage[i_child];
-        _children_storage[i_child]->_par = *this;
+        _set_parent(*this, *_children_storage[i_child]);
       }
     }
   }
