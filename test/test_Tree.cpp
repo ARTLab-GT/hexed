@@ -80,6 +80,39 @@ TEST_CASE("Tree") {
   REQUIRE(children[1]->is_leaf());
   REQUIRE(children[1]->children().empty());
 
+  SECTION("Storage") {
+    hexed::Tree::Storage storage2(2);
+    REQUIRE(!storage2.parent());
+    REQUIRE(!storage2.has_children());
+    for (int i_child = 0; i_child < 4; ++i_child) REQUIRE(!storage2.child_addr(i_child));
+    hexed::Tree parent(2, 1.);
+    storage2.set_parent(parent);
+    REQUIRE(storage2.parent() == &parent);
+    hexed::Tree child0(2, 1.);
+    std::shared_ptr<hexed::Tree> child3 = std::make_shared<hexed::Tree>(2, 1.);
+    storage2.allocate_children();
+    REQUIRE(storage2.has_children());
+    storage2.set_child(0, child0);
+    storage2.set_child(3, child3);
+    REQUIRE(storage2.child_addr(0) == &child0);
+    REQUIRE(!storage2.child_addr(1));
+    REQUIRE(!storage2.child_addr(2));
+    REQUIRE(storage2.child_addr(3) == child3.get());
+    REQUIRE(storage2.parent() == &parent); // check that the children didn't overwrite this
+    for (int i_child = 0; i_child < 3; ++i_child) REQUIRE(storage2.child_ptr(i_child).use_count() == 0);
+    REQUIRE(storage2.child_ptr(3) == child3);
+    SECTION("overwriting children with another child") {
+      storage2.set_child(3, child0);
+      REQUIRE(storage2.child_addr(3) == &child0);
+      REQUIRE(storage2.child_ptr(3).use_count() == 0);
+    }
+    SECTION("nullifying children") {
+      storage2.set_child(3, hexed::Tree::Address());
+      REQUIRE(!storage2.child_addr(3));
+      REQUIRE(storage2.child_ptr(3).use_count() == 0);
+    }
+  }
+
   SECTION("local addressing") {
     tree2.element_index = 3;
     hexed::Tree::Address addr0(tree2);

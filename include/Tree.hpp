@@ -187,6 +187,26 @@ class Tree : public Mortal {
     std::map<Mpi_ptr, std::shared_ptr<Tree>> _trees;
   };
 
+  class Storage {
+    public:
+    Storage(int n_dim);
+    Address parent();
+    Address child_addr(int i_child);
+    std::shared_ptr<Tree> child_ptr(int i_child);
+    void set_parent(Address);
+    void allocate_children();
+    void clear_children();
+    void set_child(int i_child, Address child);
+    void set_child(int i_child, std::shared_ptr<Tree> child);
+    bool has_children() const;
+    std::byte* data();
+    int size() const;
+    private:
+    int _n_dim;
+    std::vector<std::byte> _data;
+    std::vector<std::shared_ptr<Tree>> _children;
+  };
+
   struct Connection_neighbors {
     std::array<std::vector<Info>, 2> trees;
     Connection_direction direction;

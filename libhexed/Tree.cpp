@@ -627,6 +627,57 @@ Tree& Tree::Container::recv(int rank) {
   #endif
 }
 
+Tree::Storage::Storage(int n_dim) : _n_dim{n_dim}, _data(rma_size(n_dim), std::byte{0}) {}
+
+Tree::Address Tree::Storage::parent() {
+  return {_n_dim, get_packed_int(_data.data(), _n_dim, _n_dim), get_packed_Mpi_ptr(_data.data(), _n_dim, 0)};
+}
+
+Tree::Address Tree::Storage::child_addr(int i_child) {
+  return {_n_dim, get_packed_int(_data.data(), _n_dim, _n_dim + 1 + i_child),
+                  get_packed_Mpi_ptr(_data.data(), _n_dim, 1 + i_child)};
+}
+
+std::shared_ptr<Tree> Tree::Storage::child_ptr(int i_child) {
+  HEXED_ASSERT(has_children(), "Children have not been allocated.")
+  return _children[i_child];
+}
+
+void Tree::Storage::set_parent(Tree::Address p) {
+  put_packed_int(_data.data(), _n_dim, _n_dim, p.rank());
+  put_packed_Mpi_ptr(_data.data(), _n_dim, 0, p.remote());
+}
+
+void Tree::Storage::allocate_children() {
+  _children.resize(math::pow(2, _n_dim));
+}
+
+void Tree::Storage::clear_children() {
+}
+
+void Tree::Storage::set_child(int i_child, Tree::Address child) {
+  HEXED_ASSERT(has_children(), "Must `allocate_children()` first.")
+  put_packed_int(_data.data(), _n_dim, _n_dim + 1 + i_child, child.rank());
+  put_packed_Mpi_ptr(_data.data(), _n_dim, 1 + i_child, child.remote());
+  _children[i_child] = {};
+}
+
+void Tree::Storage::set_child(int i_child, std::shared_ptr<Tree> child) {
+  HEXED_ASSERT(child.use_count(), "`child` cannot be empty.")
+  set_child(i_child, *child);
+  _children[i_child] = child;
+}
+
+bool Tree::Storage::has_children() const {return _children.size();}
+
+std::byte* Tree::Storage::data() {
+  return _data.data();
+}
+
+int Tree::Storage::size() const {
+  return _data.size();
+}
+
 Int Tree::Container::size() const {return _trees.size();}
 
 std::array<std::vector<Element*>, 2> Tree::Connection_neighbors::elements() {
