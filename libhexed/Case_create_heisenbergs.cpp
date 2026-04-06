@@ -168,13 +168,23 @@ void hexed::Case::_create_heisenbergs() {
       double turb_diss = 0.;
       double turb_len = 0.;
       if (_vars("turbulence_model") == "k-omega") {
-        double speed = _vard("freestream_speed");
-        stke = 1.5*math::pow(_vard("freestream_turbulence_intensity")*speed, 2);
-        freestream(n_dim + 2) = _vard("freestream_density")*stke;
         turb_len = _vard("freestream_turbulence_length");
         if (turb_len < 0) turb_len = _vard("reference_length");
-        turb_diss = 5.*speed/turb_len;
-        freestream(n_dim + 3) = _vard("freestream_density")*std::log(turb_diss);
+        auto param_stke = _input.inter.variables->lookup<double>("freestream_specific_turbulent_kinetic_energy");
+        auto param_diss = _input.inter.variables->lookup<double>("freestream_specific_turbulent_dissipation");
+        if (param_stke.has_value() || param_diss.has_value()) {
+          HEXED_ASSERT(param_stke.has_value() && param_diss.has_value(),
+                       "You must specify both `\"freestream_specific_turbulent_kinetic_energy\"`"
+                       " and `\"freestream_specific_turbulent_dissipation\"` or neither.", assert::User_error)
+          stke = param_stke.value();
+          turb_diss = param_diss.value();
+        } else {
+          double speed = _vard("freestream_speed");
+          stke = 1.5*math::pow(_vard("freestream_turbulence_intensity")*speed, 2);
+          freestream(n_dim + 2) = _vard("freestream_density")*stke;
+          turb_diss = 5.*speed/turb_len;
+          freestream(n_dim + 3) = _vard("freestream_density")*std::log(turb_diss);
+        }
       }
       _input.inter.variables->assign("freestream_specific_turbulent_kinetic_energy", stke);
       _input.inter.variables->assign("freestream_turbulence_length", turb_len);
