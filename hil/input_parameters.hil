@@ -867,8 +867,66 @@ tangency_tol_subdiv = 10.
 initial_smoothing_iters = 10^4
 time_step_limit_threshold = 10.
 freeze_pressure = false
+
+{"\variable freestream_specific_turbulent_kinetic_energy
+If you define this parameter,
+it will override \ref freestream_turbulence_intensity to explicitly specify \f$k_\infty\f$.
+If provided, it should be a non-negative floating-point value.
+"}
+
+{"\variable freestream_specific_turbulent_dissipation
+If you define this parameter,
+it will override \ref freestream_turbulence_length to explicitly set \f$\omega_\infty\f$.
+If provided, it should be a positive floating-point value.
+"}
+
+{"
+Freestream turbulence intensity, defined as:
+\f[
+I_\infty = \sqrt{\frac{2 k_\infty}{3 V_\infty^2}}
+\f]
+where \f$k_\infty\f$ is the freestream turbulent kinetic energy and \f$V_\infty\f$ is the freestream speed.
+If \ref freestream_specific_turbulent_kinetic_energy is __not__ provided,
+then it will be computed from `freestream_turbulence_intensity`.
+The default value is calculated to match the
+[recommended value](https://tmbwg.github.io/turbmodels/sst.html#:~:text=The%20recommended%20farfield%20boundary%20conditions%20are%20somewhat%20different%3A)
+for \f$k_\infty\f$ provided by the LaRC Turbulence Modeling resource.
+However, it can also be manipulated to match a wind tunnel or flight setup with known turbulence intensity.
+"}
 freestream_turbulence_intensity = 8.2e-4
+
+{"
+Freestream turbulence length scale.
+If negative (the default), it will be automatically set equal to \ref reference_length upon solver startup.
+If \ref freestream_specific_turbulent_dissipation is __not__ provided, it will be computed automatically as
+\f[
+\omega_\infty = \frac{5V_\infty}{L}
+\f]
+where \f$\omega_\infty\f$ is the freestream turbulent dissipation, \f$V_\infty\f$ is the freestream speed,
+and \f$L\f$ is `freestream_turbulence_length`.
+This formula is the
+[recommendation](https://tmbwg.github.io/turbmodels/sst.html#:~:text=The%20recommended%20farfield%20boundary%20conditions%20are%20somewhat%20different%3A)
+from the LaRC Turbulence Modeling Resource,
+which also stipulates that \f$L\f$ should be a "defining length scale of the problem"
+(hence the choice to make the default value the \ref reference_length).
+"}
 freestream_turbulence_length = -1.
+
+{"
+If \ref true, this will add [sustaining terms](https://tmbwg.github.io/turbmodels/sst.html#:~:text=Menter%20SST%20Two%2DEquation%20Model%20with%20Controlled%20Decay%20(SST%2Dsust)%20and%20(SST%2Dsust%2Dm))
+which prevent the turbulence variables from decaying in the freestream as they are convected away from the inflow boundary.
+This is recommended, because it simplifies the process of determining the correct boundary conditions
+and therefore reduces the chance of subtle errors due to incorrect setup.
+However, it may be necessary to turn this off if you are attempting to precisely reproduce reference data
+that was computed without sustaining terms.
+\warning If you set `use_sustaining_terms` to \ref false, you will need to change the freestream boundary conditions,
+in particular \ref freestream_specific_turbulent_kinetic_energy and \ref freestream_specific_turbulent_dissipation .
+The defaults are only appropriate for use with sustaining terms.
+The LaRC Turbulence Modeling Resource provides [recommendations](https://tmbwg.github.io/turbmodels/sst.html#:~:text=The%20boundary%20conditions%20recommended%20in%20the%20original%20reference%20are%3A)
+for appropriate boundary conditions without sustaining terms.
+(Note that k-\f$\omega\f$ and SST are formulated in terms of the same working variables and thus share the same boundary conditions.)
+"}
+use_sustaining_terms = true
 
 {"\variable extremal_bcNN
 \default {characteristic}

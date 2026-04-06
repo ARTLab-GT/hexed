@@ -166,12 +166,19 @@ void hexed::Case::_create_heisenbergs() {
       double turb_diss = 0.;
       double turb_len = 0.;
       if (_vars("turbulence_model") == "k-omega") {
-        double speed = _vard("freestream_speed");
-        stke = 1.5*math::pow(_vard("freestream_turbulence_intensity")*speed, 2);
-        freestream(n_dim + 2) = _vard("freestream_density")*stke;
         turb_len = _vard("freestream_turbulence_length");
         if (turb_len < 0) turb_len = _vard("reference_length");
-        turb_diss = 5.*speed/turb_len;
+        if (_input.inter.variables->exists_recursive("freestream_specific_turbulent_kinetic_energy")) {
+          stke = _vard("freestream_specific_turbulent_kinetic_energy");
+        } else {
+          stke = 1.5*math::pow(_vard("freestream_turbulence_intensity")*_vard("freestream_speed"), 2);
+        }
+        if (_input.inter.variables->exists_recursive("freestream_specific_turbulent_dissipation")) {
+          turb_diss = _vard("freestream_specific_turbulent_dissipation");
+        } else {
+          turb_diss = 5.*_vard("freestream_speed")/turb_len;
+        }
+        freestream(n_dim + 2) = _vard("freestream_density")*stke;
         freestream(n_dim + 3) = _vard("freestream_density")*std::log(turb_diss);
       }
       _input.inter.variables->assign("freestream_specific_turbulent_kinetic_energy", stke);
