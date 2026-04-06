@@ -885,8 +885,9 @@ void Solver::set_uncert_surface_rep(int bc_sn) {
 }
 
 void Solver::_update_recursive(int preti_level, double safety) {
-  double stke_amb = _namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
-  double std_amb = _namespace->get<double>("freestream_specific_turbulent_dissipation");
+  bool use_sust = _namespace->get<int>("use_sustaining_terms");
+  double stke_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
+  double std_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_dissipation");
   if (preti_level + 1 < (int)_preti_masks.size()) _update_recursive(preti_level + 1, safety);
   if (_preti_masks[preti_level]->repeat) {
     Kernel_mesh& km = _preti_masks[preti_level]->kernel_mesh;
@@ -933,8 +934,9 @@ void Solver::update() {
   #endif
   double safety = _namespace->get<double>("max_safety");
   double cheby_safety = _namespace->get<double>("cheby_safety");
-  double stke_amb = _namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
-  double std_amb = _namespace->get<double>("freestream_specific_turbulent_dissipation");
+  bool use_sust = _namespace->get<int>("use_sustaining_terms");
+  double stke_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
+  double std_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_dissipation");
   std::vector<double> normalization(params.n_var);
   double mmtm = _namespace->get<double>("freestream_speed")*_namespace->get<double>("freestream_density");
   for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) normalization[i_dim] = 1e-2*mmtm;
@@ -1055,8 +1057,9 @@ void Solver::update() {
 
 void Solver::compute_residual(bool unsteady_implicit) {
   Stopwatch_tree::Starter starter(stopwatch["residual computation"]);
-  double stke_amb = _namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
-  double std_amb = _namespace->get<double>("freestream_specific_turbulent_dissipation");
+  bool use_sust = _namespace->get<int>("use_sustaining_terms");
+  double stke_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
+  double std_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_dissipation");
   Kernel_options opts {
     .stopwatch = stopwatch["residual computation"],
     .dt = 1.,
@@ -1194,8 +1197,9 @@ void Solver::print_preti_iters() {
 
 void Solver::compute_spectral_uncertainty() {
   Stopwatch_tree::Starter starter(stopwatch["uncertainty estimation"]);
-  double stke_amb = _namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
-  double std_amb = _namespace->get<double>("freestream_specific_turbulent_dissipation");
+  bool use_sust = _namespace->get<int>("use_sustaining_terms");
+  double stke_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
+  double std_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_dissipation");
   std::vector<int> vars;
   for (int i_var = 0; i_var < params.n_dim + 2; ++i_var) vars.push_back(i_var);
   int nv = vars.size();
@@ -1328,8 +1332,9 @@ void Solver::compute_lts_constraints() {
   int n_cheby = _namespace->get<int>("n_cheby_bl");
   double cheby_safety = _namespace->get<double>("cheby_safety");
   double max_cheby = math::chebyshev_step(n_cheby, n_cheby - 1, cheby_safety);
-  double stke_amb = _namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
-  double std_amb = _namespace->get<double>("freestream_specific_turbulent_dissipation");
+  bool use_sust = _namespace->get<int>("use_sustaining_terms");
+  double stke_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
+  double std_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_dissipation");
   // write local time steps for convection and diffusion to the mass and energy of the reference state.
   // Reference state is used for storage because `Element::time_step_scale` only has space for one scalar
   for (int i_term = 0; i_term < 2; ++i_term) {
@@ -1769,8 +1774,9 @@ void Solver::visualize_contour(std::string format, std::string name, std::string
 void Solver::vis_lts_constraints(std::string format, std::string name, int n_sample) {
   auto& elems = acc_mesh->elements();
   int nq = params.n_qpoint();
-  double stke_amb = _namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
-  double std_amb = _namespace->get<double>("freestream_specific_turbulent_dissipation");
+  bool use_sust = _namespace->get<int>("use_sustaining_terms");
+  double stke_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
+  double std_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_dissipation");
   // write local time steps for convection and diffusion to the mass and energy of the reference state.
   // Reference state is used for storage because `Element::time_step_scale` only has space for one scalar
   for (int i_term = 0; i_term < 2; ++i_term) {
