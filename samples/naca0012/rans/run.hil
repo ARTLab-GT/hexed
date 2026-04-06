@@ -11,6 +11,9 @@ freestream_temperature = zero_celsius
 freestream_mach = .15
 attack = 10*degree
 reynolds = 6e6
+freestream_specific_turbulent_kinetic_energy = 2e-2
+freestream_specific_turbulent_dissipation = 2500.
+use_sustaining_terms = false
 
 surface_bc = {no_slip}
 monitor_vars = {drag_coef = drag_coef; lift_coef = lift_coef;}
