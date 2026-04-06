@@ -190,6 +190,7 @@ class Tree : public Mortal {
   class Storage {
     public:
     Storage(int n_dim);
+    virtual ~Storage();
     Address parent();
     Address child_addr(int i_child);
     std::shared_ptr<Tree> child_ptr(int i_child);
@@ -234,7 +235,7 @@ class Tree : public Mortal {
   //! but will forget the `Tree::elem` and `Tree::misc_data`.
   //! File extension (`.tree.h5`) is added automatically.
   Tree(std::string file_name);
-  virtual ~Tree();
+  virtual ~Tree() = default;
   const int n_dim;
   //! \brief `Element` generated from this tree (to be managed by the user of this class)
   Reciprocal_ptr<Tree, Element> elem;
@@ -315,7 +316,7 @@ class Tree : public Mortal {
   //! See `root()` for more details.
   bool is_root(bool graft = true);
   bool is_graft(); //!< \brief `true` iff `this` was created by grafting.
-  bool is_leaf(); //!< \brief gives the same result as `children().empty()`
+  bool is_leaf() const; //!< \brief gives the same result as `children().empty()`
   bool is_refined(int i_dim);
   bool has_graft_connection();
   inline Info info() {return Address(*this).info();}
@@ -452,14 +453,13 @@ class Tree : public Mortal {
     Array<int> ref_level;
     Array<Int> coords;
   };
-  static void _set_parent(Tree& parent, Tree& child);
   std::vector<Tree*> _refine(std::vector<bool>); // performs refinement but not collapsing/interchange
   void _collapse_aniso_ref();
   void _interchange_aniso_ref();
   void _simplify_aniso_ref();
   inline int _n_vert() const {return math::pow(2, n_dim);}
   void _update_inds();
-  bool _is_fake() const;
+  bool _is_fake();
 
   Mat<> _orig;
   double _root_sz;
@@ -467,15 +467,13 @@ class Tree : public Mortal {
   Array<Int> _coords;
   Int _total_index;
   Int _n_total;
-  Address _par;
-  std::vector<std::shared_ptr<Tree>> _children_storage;
+  Storage _storage;
   std::vector<std::shared_ptr<Tree>> _grafts;
   std::vector<std::shared_ptr<Connection>> _face_connections;
   std::vector<Address> _fake_parents;
   int _status;
   bool _is_graft;
   unsigned char _desired_refinement;
-  std::vector<std::byte> _rma_data;
   Mpi_ptr _mpi_ptr;
 };
 
