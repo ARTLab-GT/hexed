@@ -170,21 +170,18 @@ void hexed::Case::_create_heisenbergs() {
       if (_vars("turbulence_model") == "k-omega") {
         turb_len = _vard("freestream_turbulence_length");
         if (turb_len < 0) turb_len = _vard("reference_length");
-        auto param_stke = _input.inter.variables->lookup<double>("freestream_specific_turbulent_kinetic_energy");
-        auto param_diss = _input.inter.variables->lookup<double>("freestream_specific_turbulent_dissipation");
-        if (param_stke.has_value() || param_diss.has_value()) {
-          HEXED_ASSERT(param_stke.has_value() && param_diss.has_value(),
-                       "You must specify both `\"freestream_specific_turbulent_kinetic_energy\"`"
-                       " and `\"freestream_specific_turbulent_dissipation\"` or neither.", assert::User_error)
-          stke = param_stke.value();
-          turb_diss = param_diss.value();
+        if (_input.inter.variables->exists_recursive("freestream_specific_turbulent_kinetic_energy")) {
+          stke = _vard("freestream_specific_turbulent_kinetic_energy");
         } else {
-          double speed = _vard("freestream_speed");
-          stke = 1.5*math::pow(_vard("freestream_turbulence_intensity")*speed, 2);
-          freestream(n_dim + 2) = _vard("freestream_density")*stke;
-          turb_diss = 5.*speed/turb_len;
-          freestream(n_dim + 3) = _vard("freestream_density")*std::log(turb_diss);
+          stke = 1.5*math::pow(_vard("freestream_turbulence_intensity")*_vard("freestream_speed"), 2);
         }
+        if (_input.inter.variables->exists_recursive("freestream_specific_turbulent_dissipation")) {
+          turb_diss = _vard("freestream_specific_turbulent_dissipation");
+        } else {
+          turb_diss = 5.*_vard("freestream_speed")/turb_len;
+        }
+        freestream(n_dim + 2) = _vard("freestream_density")*stke;
+        freestream(n_dim + 3) = _vard("freestream_density")*std::log(turb_diss);
       }
       _input.inter.variables->assign("freestream_specific_turbulent_kinetic_energy", stke);
       _input.inter.variables->assign("freestream_turbulence_length", turb_len);
