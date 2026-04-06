@@ -71,50 +71,40 @@ Tree::Info Tree::Address::info() {
     i._desired_refinement = 0;
     return i;
   }
+  std::vector<std::byte> storage;
+  std::byte* data;
   if (_rank == world_rank()) {
     HEXED_ASSERT(_local, "Local pointer should be available.")
     i._element_index = _local->element_index;
     i._total_index = _local->total_index();
     i._n_total = _local->n_total();
-    if (!_local->_is_graft) i._parent = _local->_storage.parent();
-    auto local_children = _local->children();
-    for (int i_child = 0; i_child < (int)local_children.size(); ++i_child) {
-      if (local_children[i_child]) {
-        i._children.emplace_back(*local_children[i_child]);
-      } else {
-        Mpi_ptr ptr = get_packed_Mpi_ptr(_local->_storage.data(), _n_dim, 1 + i_child);
-        int rank = get_packed_int(_local->_storage.data(), _n_dim, _n_dim + 1 + i_child);
-        i._children.emplace_back(_n_dim, rank, ptr);
-      }
-    }
     i._fake_parents = _local->_fake_parents;
     for (std::shared_ptr<Connection>& c : _local->_face_connections) if (c.use_count()) i._connections.push_back(*c);
-    for (int i_dim = 0; i_dim < _n_dim; ++i_dim) {
-      i._ref_level.push_back(_local->_ref_level[i_dim]);
-      i._coords.push_back(_local->_coords[i_dim]);
-    }
     i._desired_refinement = _local->_desired_refinement;
+    data = _local->_storage.data();
   } else {
     int sz = rma_size(_n_dim);
-    std::vector<std::byte> data(sz);
+    storage.resize(sz);
+    data = storage.data();
     MPI_Win_lock(MPI_LOCK_SHARED, _rank, 0, Mpi::dynamic_window());
-    MPI_Get(data.data(), sz, MPI_BYTE, _rank, _remote, sz, MPI_BYTE, Mpi::dynamic_window());
+    MPI_Get(data, sz, MPI_BYTE, _rank, _remote, sz, MPI_BYTE, Mpi::dynamic_window());
     MPI_Win_unlock(_rank, Mpi::dynamic_window());
-    i._ref_level.resize(_n_dim);
-    i._coords.resize(_n_dim);
-    for (int i_dim = 0; i_dim < _n_dim; ++i_dim) {
-      i._ref_level[i_dim] = get_packed_int(data.data(), _n_dim, i_dim);
-      i._coords[i_dim] = get_packed_Int(data.data(), _n_dim, i_dim);
-    }
-    for (int i_child = 0; i_child < math::pow(2, _n_dim); ++i_child) {
-      int rank = get_packed_int(data.data(), _n_dim, _n_dim + 1 + i_child);
-      Mpi_ptr ptr = get_packed_Mpi_ptr(data.data(), _n_dim, 1 + i_child);
-      i._children.emplace_back(_n_dim, rank, ptr);
-    }
-    int rank = get_packed_int(data.data(), _n_dim, _n_dim);
-    Mpi_ptr ptr = get_packed_Mpi_ptr(data.data(), _n_dim, 0);
-    i._parent = Address(_n_dim, rank, ptr);
   }
+  i._ref_level.resize(_n_dim);
+  i._coords.resize(_n_dim);
+  for (int i_dim = 0; i_dim < _n_dim; ++i_dim) {
+    i._ref_level[i_dim] = get_packed_int(data, _n_dim, i_dim);
+    i._coords[i_dim] = get_packed_Int(data, _n_dim, i_dim);
+  }
+  for (int i_child = 0; i_child < math::pow(2, _n_dim); ++i_child) {
+    int rank = get_packed_int(data, _n_dim, _n_dim + 1 + i_child);
+    Mpi_ptr ptr = get_packed_Mpi_ptr(data, _n_dim, 1 + i_child);
+    if (ptr) i._children.emplace_back(_n_dim, rank, ptr);
+  }
+  int rank = get_packed_int(data, _n_dim, _n_dim);
+  Mpi_ptr ptr = get_packed_Mpi_ptr(data, _n_dim, 0);
+  i._parent = Address(_n_dim, rank, ptr);
+  if (_local) if (_local->_is_graft) i._parent = Address();
   return i;
 }
 

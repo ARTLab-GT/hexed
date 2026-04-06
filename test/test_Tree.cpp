@@ -264,8 +264,7 @@ TEST_CASE("Tree") {
           auto uc = child->unique_children();
           REQUIRE(uc[1]);
           REQUIRE(uc[1]->parent() == child);
-        }
-        if (hexed::world_rank() == 1) {
+        } else if (hexed::world_rank() == 1) {
           REQUIRE(container.size() == 1);
           auto& uc1 = container.recv(0);
           REQUIRE(container.size() == 2);
@@ -284,6 +283,10 @@ TEST_CASE("Tree") {
           REQUIRE_THAT(parent.info().ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
           REQUIRE_THAT(parent.info().coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1, 0}));
           REQUIRE(parent.info().unique_children()[1] == &uc1);
+          auto uc0 = parent.info().unique_children()[0].info();
+          REQUIRE_THAT(uc0.ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 2}));
+          REQUIRE_THAT(uc0.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1, 0}));
+          REQUIRE(uc0.parent() == parent);
           container.send(uc1.info().address(), 0);
           REQUIRE(container.size() == 1);
         }
