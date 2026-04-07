@@ -249,6 +249,7 @@ TEST_CASE("Tree") {
 
     SECTION("send/recv") {
       if (hexed::world_size() > 1) {
+        REQUIRE(hexed::world_size() >= 4); // this test involves ranks [0, 4)
         if (hexed::world_rank() == 0) {
           container.send(uc[1]->info().address(), 1);
           hexed::world_barrier();
@@ -256,6 +257,10 @@ TEST_CASE("Tree") {
           REQUIRE(container.size() == 2); // tree and uc[0]
           REQUIRE(uc[0]->info().parent().rank() == 2);
           hexed::world_barrier();
+          container.send(*uc[0], 3);
+          hexed::world_barrier();
+          hexed::world_barrier();
+          uc[0] = &container.recv(3);
           hexed::world_barrier();
           child = &container.recv(2);
           hexed::world_barrier();
@@ -268,6 +273,7 @@ TEST_CASE("Tree") {
         } else if (hexed::world_rank() == 1) {
           REQUIRE(container.size() == 1);
           auto& uc1 = container.recv(0);
+          hexed::world_barrier();
           hexed::world_barrier();
           hexed::world_barrier();
           REQUIRE(container.size() == 2);
@@ -292,11 +298,13 @@ TEST_CASE("Tree") {
           REQUIRE(uc0.parent() == parent);
           hexed::world_barrier();
           hexed::world_barrier();
+          hexed::world_barrier();
           container.send(uc1.info().address(), 0);
           REQUIRE(container.size() == 1);
         } else if (hexed::world_rank() == 2) {
           hexed::world_barrier();
           hexed::Tree& c = container.recv(0);
+          hexed::world_barrier();
           hexed::world_barrier();
           auto unique_children = c.info().unique_children();
           REQUIRE(unique_children.size() == 2);
@@ -307,10 +315,43 @@ TEST_CASE("Tree") {
           REQUIRE_THAT(uc1.info().coords(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
           REQUIRE(uc1.info().parent() == &c);
           uc1.info().parent().local();
+          auto uc0 = unique_children[0];
+          REQUIRE(uc0);
+          REQUIRE_THAT(uc0.info().ref_level(),
+                       Catch::Matchers::RangeEquals(std::vector<int>{1, 2}));
+          REQUIRE_THAT(uc0.info().coords(), Catch::Matchers::RangeEquals(std::vector<int>{1, 0}));
+          REQUIRE(uc0.info().parent() == &c);
+          uc0.info().parent().local();
+          hexed::world_barrier();
           hexed::world_barrier();
           container.send(c, 0);
           hexed::world_barrier();
+        } else if (hexed::world_rank() == 3) {
+          hexed::world_barrier();
+          hexed::world_barrier();
+          auto& uc0 = container.recv(0);
+          hexed::world_barrier();
+          REQUIRE(container.size() == 2);
+          REQUIRE_THAT(uc0.anisotropic_refinement_level(),
+                       Catch::Matchers::RangeEquals(std::vector<int>{1, 2}));
+          REQUIRE(uc0.nominal_size() == Catch::Approx(.35));
+          REQUIRE_THAT(uc0.coordinates(), Catch::Matchers::RangeEquals(std::vector<int>{1, 0}));
+          auto parent = uc0.info().parent();
+          REQUIRE(parent);
+          REQUIRE_THAT(parent.info().ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
+          REQUIRE_THAT(parent.info().coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1, 0}));
+          REQUIRE(parent.info().unique_children()[0] == &uc0);
+          auto uc1 = parent.info().unique_children()[1].info();
+          REQUIRE_THAT(uc1.ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 2}));
+          REQUIRE_THAT(uc1.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1, 1}));
+          REQUIRE(uc1.parent() == parent);
+          hexed::world_barrier();
+          container.send(uc0, 0);
+          hexed::world_barrier();
+          hexed::world_barrier();
         } else {
+          hexed::world_barrier();
+          hexed::world_barrier();
           hexed::world_barrier();
           hexed::world_barrier();
           hexed::world_barrier();
