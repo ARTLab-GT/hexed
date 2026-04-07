@@ -30,6 +30,8 @@ class Mpi {
 int world_rank();
 //! \brief If compiled with MPI, returns the number of processes in `MPI_COMM_WORLD`. If not, returns 1.
 int world_size();
+//! \brief If compiled with MPI, performs a barrier on `MPI_COMM_WORLD`. If not, does nothing.
+void world_barrier();
 
 
 }

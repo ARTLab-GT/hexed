@@ -46,4 +46,10 @@ int world_size() {
   return s;
 }
 
+void world_barrier() {
+  #if HEXED_USE_MPI
+  MPI_Barrier(MPI_COMM_WORLD);
+  #endif
+}
+
 }
