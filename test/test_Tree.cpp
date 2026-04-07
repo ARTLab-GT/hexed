@@ -1,3 +1,4 @@
+#include <thread>
 #include <catch2/catch_all.hpp>
 #include <hexed/Tree.hpp>
 #include <hexed/vertex_inds.hpp>
@@ -250,23 +251,25 @@ TEST_CASE("Tree") {
       if (hexed::world_size() > 1) {
         if (hexed::world_rank() == 0) {
           container.send(uc[1]->info().address(), 1);
-          REQUIRE(child->children()[0]);
-          REQUIRE(!child->children()[1]);
-          auto uc1 = child->info().unique_children()[1];
-          REQUIRE(uc1);
-          REQUIRE_THAT(uc1.info().ref_level(),
-                       Catch::Matchers::RangeEquals(std::vector<int>{1, 2}));
-          REQUIRE_THAT(uc1.info().coords(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
-          REQUIRE(uc1.info().parent() == child);
-          uc1.info().parent().local();
+          hexed::world_barrier();
+          container.send(*child, 2);
+          REQUIRE(container.size() == 2); // tree and uc[0]
+          REQUIRE(uc[0]->info().parent().rank() == 2);
+          hexed::world_barrier();
+          hexed::world_barrier();
+          child = &container.recv(2);
+          hexed::world_barrier();
           container.recv(1);
           child->info().unique_children()[1].local();
           auto uc = child->unique_children();
           REQUIRE(uc[1]);
           REQUIRE(uc[1]->parent() == child);
+          REQUIRE(container.size() == 1);
         } else if (hexed::world_rank() == 1) {
           REQUIRE(container.size() == 1);
           auto& uc1 = container.recv(0);
+          hexed::world_barrier();
+          hexed::world_barrier();
           REQUIRE(container.size() == 2);
           REQUIRE_THAT(uc1.anisotropic_refinement_level(),
                        Catch::Matchers::RangeEquals(std::vector<int>{1, 2}));
@@ -287,8 +290,31 @@ TEST_CASE("Tree") {
           REQUIRE_THAT(uc0.ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 2}));
           REQUIRE_THAT(uc0.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1, 0}));
           REQUIRE(uc0.parent() == parent);
+          hexed::world_barrier();
+          hexed::world_barrier();
           container.send(uc1.info().address(), 0);
           REQUIRE(container.size() == 1);
+        } else if (hexed::world_rank() == 2) {
+          hexed::world_barrier();
+          hexed::Tree& c = container.recv(0);
+          hexed::world_barrier();
+          auto unique_children = c.info().unique_children();
+          REQUIRE(unique_children.size() == 2);
+          auto uc1 = unique_children[1];
+          REQUIRE(uc1);
+          REQUIRE_THAT(uc1.info().ref_level(),
+                       Catch::Matchers::RangeEquals(std::vector<int>{1, 2}));
+          REQUIRE_THAT(uc1.info().coords(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
+          REQUIRE(uc1.info().parent() == &c);
+          uc1.info().parent().local();
+          hexed::world_barrier();
+          container.send(c, 0);
+          hexed::world_barrier();
+        } else {
+          hexed::world_barrier();
+          hexed::world_barrier();
+          hexed::world_barrier();
+          hexed::world_barrier();
         }
       }
     }
