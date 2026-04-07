@@ -558,8 +558,8 @@ void Tree::Container::send(Tree::Address addr, int rank) {
     }
   }
   MPI_Send(&tree._mpi_ptr, 1, MPI_AINT, rank, 0, MPI_COMM_WORLD);
-  Mpi_ptr new_addr;
-  MPI_Recv(&new_addr, 1, MPI_AINT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  // make sure the corresponding `Container::recv` has completed before deleting `tree`.
+  MPI_Recv(nullptr, 0, MPI_INT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   if (_trees.count(tree._mpi_ptr)) tree_ptr = _trees[tree._mpi_ptr];
   _trees.erase(tree._mpi_ptr);
   HEXED_ASSERT(tree_ptr.use_count() == 1,
@@ -614,7 +614,6 @@ Tree& Tree::Container::recv(int rank) {
   }
   Mpi_ptr old_addr;
   MPI_Recv(&old_addr, 1, MPI_AINT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-  MPI_Send(&tree._mpi_ptr, 1, MPI_AINT, rank, 0, MPI_COMM_WORLD);
   if (parent) {
     auto children = parent.info().children();
     for (int i_child = 0; i_child < int(children.size()); ++i_child) {
@@ -635,6 +634,7 @@ Tree& Tree::Container::recv(int rank) {
     }
     if (parent.rank() == world_rank()) _trees.erase(tree._mpi_ptr);
   }
+  MPI_Send(nullptr, 0, MPI_INT, rank, 0, MPI_COMM_WORLD); // let the other rank know we're done
   return tree;
   #else
   HEXED_THROW("Sending trees requires MPI.") throw;

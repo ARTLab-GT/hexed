@@ -289,10 +289,12 @@ TEST_CASE("Tree") {
                                                     hexed::math::Approx_equal()));
           auto parent = uc1.info().parent();
           REQUIRE(parent);
+          REQUIRE(parent.rank() == 2);
           REQUIRE_THAT(parent.info().ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
           REQUIRE_THAT(parent.info().coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1, 0}));
           REQUIRE(parent.info().unique_children()[1] == &uc1);
           auto uc0 = parent.info().unique_children()[0].info();
+          REQUIRE(uc0.address().rank() == 3);
           REQUIRE_THAT(uc0.ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 2}));
           REQUIRE_THAT(uc0.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1, 0}));
           REQUIRE(uc0.parent() == parent);
@@ -310,6 +312,7 @@ TEST_CASE("Tree") {
           REQUIRE(unique_children.size() == 2);
           auto uc1 = unique_children[1];
           REQUIRE(uc1);
+          REQUIRE(uc1.rank() == 1);
           REQUIRE_THAT(uc1.info().ref_level(),
                        Catch::Matchers::RangeEquals(std::vector<int>{1, 2}));
           REQUIRE_THAT(uc1.info().coords(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
@@ -317,6 +320,7 @@ TEST_CASE("Tree") {
           uc1.info().parent().local();
           auto uc0 = unique_children[0];
           REQUIRE(uc0);
+          REQUIRE(uc0.rank() == 3);
           REQUIRE_THAT(uc0.info().ref_level(),
                        Catch::Matchers::RangeEquals(std::vector<int>{1, 2}));
           REQUIRE_THAT(uc0.info().coords(), Catch::Matchers::RangeEquals(std::vector<int>{1, 0}));
