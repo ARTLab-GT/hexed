@@ -610,6 +610,7 @@ Tree& Tree::Container::recv(int rank) {
         par._storage.set_child(i_child, _trees[tree._mpi_ptr]);
       }
     }
+    _trees.erase(tree._mpi_ptr);
   }
   return tree;
   #else
