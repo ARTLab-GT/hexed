@@ -538,38 +538,21 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   int n_dim = tree.n_dim;
   MPI_Send(&n_dim, 1, MPI_INT, rank, 0, MPI_COMM_WORLD);
   Array<double> data0({n_dim + 1});
-  Array<Int> data1({2*n_dim + 2});
   data0(0, n_dim).vector() = tree.origin();
   data0[n_dim] = tree.root_size();
   MPI_Send(data0.data(), data0.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
-  data1(0, n_dim) = tree.anisotropic_refinement_level().copy<Int>();
-  data1(n_dim, 2*n_dim) = tree.coordinates();
-  data1[2*n_dim] = tree.total_index();
-  data1[2*n_dim + 1] = tree.n_total();
-  MPI_Send(data1.data(), data1.size(), mpi_Int, rank, 0, MPI_COMM_WORLD);
-  Int n_ptrs = 2 + tree._n_vert();
-  Array<int> ranks = Array<int>::make_uniform({n_ptrs}, world_rank());
-  Array<Mpi_ptr> remotes = Array<Mpi_ptr>::make_uniform({n_ptrs}, 0);
-  ranks[0] = world_rank();
-  remotes[0] = tree._mpi_ptr;
+  MPI_Send(tree._storage.data(), tree._storage.size(), MPI_BYTE, rank, 0, MPI_COMM_WORLD);
   auto parent = tree._storage.parent();
-  if (parent) {
-    ranks[1] = parent.rank();
-    remotes[1] = parent.remote();
-  }
   for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
     auto addr = tree._storage.child_addr(i_child);
-    ranks[2 + i_child] = addr.rank();
-    remotes[2 + i_child] = addr.remote();
     if (addr && addr.rank() == world_rank()) _trees[addr.remote()] = tree._storage.child_ptr(i_child);
   }
-  MPI_Send(ranks.data(), ranks.size(), MPI_INT, rank, 0, MPI_COMM_WORLD);
-  MPI_Send(remotes.data(), remotes.size(), MPI_AINT, rank, 0, MPI_COMM_WORLD);
+  MPI_Send(&tree._mpi_ptr, 1, MPI_AINT, rank, 0, MPI_COMM_WORLD);
   Mpi_ptr new_addr;
   MPI_Recv(&new_addr, 1, MPI_AINT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   std::shared_ptr<Tree> tree_ptr;
-  if (_trees.count(remotes[0])) tree_ptr = _trees[remotes[0]];
-  if (parent && ranks[1] == world_rank()) {
+  if (_trees.count(tree._mpi_ptr)) tree_ptr = _trees[tree._mpi_ptr];
+  if (parent && parent.rank() == world_rank()) {
     auto& par = parent.local();
     for (int i_child = 0; i_child < par._n_vert(); ++i_child) {
       if (par._storage.child_addr(i_child) == &tree) {
@@ -578,7 +561,7 @@ void Tree::Container::send(Tree::Address addr, int rank) {
       }
     }
   }
-  _trees.erase(remotes[0]);
+  _trees.erase(tree._mpi_ptr);
   HEXED_ASSERT(tree_ptr.use_count() == 1,
                str_cat(tree_ptr.use_count(), " dangling `shared_ptr`s to tree after sending."))
   #else
@@ -591,22 +574,19 @@ Tree& Tree::Container::recv(int rank) {
   int n_dim;
   MPI_Recv(&n_dim, 1, MPI_INT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   Array<double> data0({n_dim + 1});
-  Array<Int> data1({2*n_dim + 2});
   MPI_Recv(data0.data(), data0.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-  MPI_Recv(data1.data(), data1.size(), mpi_Int, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-  Tree& tree = create(n_dim, data0[n_dim], data0(0, n_dim).vector(), data1(0, n_dim).copy<int>(),
-                      data1(n_dim, 2*n_dim).copy());
-  tree._total_index = data1[2*n_dim];
-  tree._n_total = data1[2*n_dim + 1];
-  Int n_ptrs = 2 + tree._n_vert();
-  Array<int> ranks = Array<int>::make_uniform({n_ptrs}, world_rank());
-  Array<Mpi_ptr> remotes = Array<Mpi_ptr>::make_uniform({n_ptrs}, 0);
-  MPI_Recv(ranks.data(), ranks.size(), MPI_INT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-  MPI_Recv(remotes.data(), remotes.size(), MPI_AINT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-  Address parent(n_dim, ranks[1], remotes[1]);
+  std::vector<std::byte> rma_data(rma_size(n_dim));
+  MPI_Recv(rma_data.data(), rma_data.size(), MPI_BYTE, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  Array<int> ref_level({n_dim});
+  std::memcpy(ref_level.data(), &rma_data[start_int(n_dim)], n_dim*sizeof(int));
+  Array<Int> coords({n_dim});
+  std::memcpy(coords.data(), &rma_data[start_Int(n_dim)], n_dim*sizeof(Int));
+  Tree& tree = create(n_dim, data0[n_dim], data0(0, n_dim).vector(), ref_level, coords);
+  Address parent(n_dim, get_packed_int(rma_data.data(), n_dim, n_dim), get_packed_Mpi_ptr(rma_data.data(), n_dim, 0));
   tree._storage.set_parent(parent);
   for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
-    Address child(n_dim, ranks[2 + i_child], remotes[2 + i_child]);
+    Address child(n_dim, get_packed_int(rma_data.data(), n_dim, n_dim + 1 + i_child),
+                  get_packed_Mpi_ptr(rma_data.data(), n_dim, 1 + i_child));
     if (child) {
       tree._storage.allocate_children();
       if (child.rank() == world_rank()) {
@@ -625,15 +605,21 @@ Tree& Tree::Container::recv(int rank) {
       }
     }
   }
-  for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
-    if (ranks[2 + i_child] == world_rank() && remotes[2 + i_child]) _trees.erase(remotes[2 + i_child]);
+  if (tree._storage.has_children()) {
+    for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
+      if (get_packed_int(rma_data.data(), n_dim, n_dim + 1 + i_child) == world_rank()) {
+        _trees.erase(get_packed_Mpi_ptr(rma_data.data(), n_dim, 1 + i_child));
+      }
+    }
   }
+  Mpi_ptr old_addr;
+  MPI_Recv(&old_addr, 1, MPI_AINT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   MPI_Send(&tree._mpi_ptr, 1, MPI_AINT, rank, 0, MPI_COMM_WORLD);
-  if (parent && ranks[1] == world_rank()) {
+  if (parent && tree._storage.parent().rank() == world_rank()) {
     auto& par = parent.local();
     auto children = parent.info().children();
     for (int i_child = 0; i_child < int(children.size()); ++i_child) {
-      if (children[i_child].rank() == ranks[0] && children[i_child].remote() == remotes[0]) {
+      if (children[i_child].rank() == rank && children[i_child].remote() == old_addr) {
         par._storage.set_child(i_child, _trees[tree._mpi_ptr]);
       }
     }
