@@ -206,6 +206,8 @@ class Tree : public Mortal {
     void set_child(int i_child, Address child);
     void set_child(int i_child, std::shared_ptr<Tree> child);
     bool has_children() const;
+    Connection get_connection(int i_face);
+    void set_connection(int i_face, Connection);
     std::byte* data();
     int size() const;
     private:
@@ -477,7 +479,6 @@ class Tree : public Mortal {
   Int _n_total;
   Storage _storage;
   std::vector<std::shared_ptr<Tree>> _grafts;
-  std::vector<std::shared_ptr<Connection>> _face_connections;
   std::vector<Address> _fake_parents;
   int _status;
   bool _is_graft;

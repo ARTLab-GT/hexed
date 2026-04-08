@@ -112,6 +112,14 @@ TEST_CASE("Tree") {
       REQUIRE(!storage2.child_addr(3));
       REQUIRE(storage2.child_ptr(3).use_count() == 0);
     }
+    REQUIRE(!storage2.get_connection(3));
+    hexed::Connection_direction dir {{1, 1}, {0, 1}, 2};
+    storage2.set_connection(3, {{child0, *child3}, dir});
+    auto con = storage2.get_connection(3);
+    REQUIRE(con);
+    REQUIRE(con.trees[0] == &child0);
+    REQUIRE(con.trees[1] == child3.get());
+    REQUIRE(con.direction == dir);
   }
 
   SECTION("local addressing") {

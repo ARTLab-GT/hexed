@@ -7,10 +7,12 @@
 namespace hexed {
 
 int rma_size(int n_dim) {
-  return sizeof(Tree*) + (1 + math::pow(2, n_dim))*(sizeof(int) + sizeof(Mpi_ptr)) + n_dim*(sizeof(int) + sizeof(Int));
+  return sizeof(Tree*) + (1 + math::pow(2, n_dim) + 4*n_dim)*(sizeof(int) + sizeof(Mpi_ptr))
+         + n_dim*(sizeof(int) + sizeof(Int)) + 5*2*n_dim*sizeof(signed char);
 }
 
 typedef Tree* Treestar;
+typedef signed char Schar;
 
 int start_Treestar(int n_dim) {
   return 0;
@@ -21,11 +23,15 @@ int start_Mpi_ptr(int n_dim) {
 }
 
 int start_Int(int n_dim) {
-  return start_Mpi_ptr(n_dim) + (1 + math::pow(2, n_dim))*sizeof(Mpi_ptr);
+  return start_Mpi_ptr(n_dim) + (1 + math::pow(2, n_dim) + 4*n_dim)*sizeof(Mpi_ptr);
 }
 
 int start_int(int n_dim) {
   return start_Int(n_dim) + n_dim*sizeof(Int);
+}
+
+int start_Schar(int n_dim) {
+  return start_int(n_dim) + (1 + math::pow(2, n_dim) + 5*n_dim)*sizeof(int);
 }
 
 #define DEFINE_PACKING(data_t) \
@@ -41,6 +47,7 @@ DEFINE_PACKING(Treestar)
 DEFINE_PACKING(Mpi_ptr)
 DEFINE_PACKING(Int)
 DEFINE_PACKING(int)
+DEFINE_PACKING(Schar);
 #undef DEFINE_PACKING
 
 Tree::Address::Address() : _n_dim{0}, _rank{world_rank()}, _local{nullptr}, _remote{0} {}
@@ -707,6 +714,30 @@ void Tree::Storage::set_child(int i_child, std::shared_ptr<Tree> child) {
 
 bool Tree::Storage::has_children() const {return _children.size();}
 
+Tree::Connection Tree::Storage::get_connection(int i_face) {
+  Connection con;
+  for (int i_side = 0; i_side < 2; ++i_side) {
+    int rank = get_packed_int(_data.data(), _n_dim, _n_dim + 1 + math::pow(2, _n_dim) + 2*i_face + i_side);
+    Mpi_ptr ptr = get_packed_Mpi_ptr(_data.data(), _n_dim, 1 + math::pow(2, _n_dim) + 2*i_face + i_side);
+    con.trees[i_side] = Address(_n_dim, rank, ptr);
+    con.direction.i_dim[i_side] = get_packed_Schar(_data.data(), _n_dim, 5*i_face + i_side);
+    con.direction.face_sign[i_side] = get_packed_Schar(_data.data(), _n_dim, 5*i_face + 2 + i_side);
+    con.direction.rotate = get_packed_Schar(_data.data(), _n_dim, 5*i_face + 4);
+  }
+  return con;
+}
+
+void Tree::Storage::set_connection(int i_face, Connection con) {
+  for (int i_side = 0; i_side < 2; ++i_side) {
+    put_packed_int(_data.data(), _n_dim, _n_dim + 1 + math::pow(2, _n_dim) + 2*i_face + i_side,
+                   con.trees[i_side].rank());
+    put_packed_Mpi_ptr(_data.data(), _n_dim, 1 + math::pow(2, _n_dim) + 2*i_face + i_side, con.trees[i_side].remote());
+    put_packed_Schar(_data.data(), _n_dim, 5*i_face + i_side, con.direction.i_dim[i_side]);
+    put_packed_Schar(_data.data(), _n_dim, 5*i_face + 2 + i_side, con.direction.face_sign[i_side]);
+    put_packed_Schar(_data.data(), _n_dim, 5*i_face + 4, con.direction.rotate);
+  }
+}
+
 std::byte* Tree::Storage::data() {
   return _data.data();
 }
@@ -745,7 +776,6 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
 , _total_index{-1}
 , _n_total{0}
 , _storage(n_dim)
-, _face_connections(2*n_dim)
 , _fake_parents(2*n_dim)
 , _status{unprocessed}
 , _is_graft{false}
@@ -763,9 +793,6 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
   #else
   _mpi_ptr = _storage.data();
   #endif
-  for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
-    _set_connection(i_face, {});
-  }
 }
 
 Tree::Tree(std::string file_name)
@@ -1001,11 +1028,11 @@ bool Tree::_is_fake() {
 }
 
 Tree::Connection Tree::_get_connection(int i_face) {
-  return *_face_connections[i_face];
+  return _storage.get_connection(i_face);
 }
 
 void Tree::_set_connection(int i_face, Connection con) {
-  _face_connections[i_face] = std::make_shared<Connection>(con);
+  _storage.set_connection(i_face, con);
 }
 
 void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction dir) {
