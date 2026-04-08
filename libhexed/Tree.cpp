@@ -89,6 +89,7 @@ Tree::Info Tree::Address::info() {
     MPI_Win_lock(MPI_LOCK_SHARED, _rank, 0, Mpi::dynamic_window());
     MPI_Get(data, sz, MPI_BYTE, _rank, _remote, sz, MPI_BYTE, Mpi::dynamic_window());
     MPI_Win_unlock(_rank, Mpi::dynamic_window());
+    i._fake_parents.resize(2*_n_dim);
   }
   i._ref_level.resize(_n_dim);
   i._coords.resize(_n_dim);

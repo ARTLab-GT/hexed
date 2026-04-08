@@ -259,6 +259,11 @@ TEST_CASE("Tree") {
           hexed::world_barrier();
           container.send(*uc[0], 3);
           hexed::world_barrier();
+          auto remote_uc = tree.info().children()[2].info().unique_children();
+          REQUIRE(tree.children()[0]->info().find_neighbor(1) == remote_uc[0]);
+          REQUIRE(remote_uc[1].info().find_neighbor(0) == tree.children()[0]);
+          REQUIRE(remote_uc[1].info().find_neighbor(hexed::Array<int>::make(-1, 1)) == tree.children()[1]);
+          REQUIRE_THAT(tree.children()[0]->info().find_neighbors(1), Catch::Matchers::RangeEquals(remote_uc));
           hexed::world_barrier();
           uc[0] = &container.recv(3);
           hexed::world_barrier();
@@ -298,6 +303,14 @@ TEST_CASE("Tree") {
           REQUIRE_THAT(uc0.ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 2}));
           REQUIRE_THAT(uc0.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1, 0}));
           REQUIRE(uc0.parent() == parent);
+          REQUIRE(uc1.info().find_neighbor(2) == uc0);
+          REQUIRE(uc0.find_neighbor(3) == uc1);
+          auto child3 = uc1.info().find_neighbor(3);
+          REQUIRE(child3);
+          REQUIRE(child3.address().rank() == 0);
+          REQUIRE_THAT(child3.ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
+          REQUIRE_THAT(child3.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1, 1}));
+          REQUIRE(!uc1.info().find_neighbor(1));
           hexed::world_barrier();
           hexed::world_barrier();
           hexed::world_barrier();
@@ -326,6 +339,8 @@ TEST_CASE("Tree") {
           REQUIRE_THAT(uc0.info().coords(), Catch::Matchers::RangeEquals(std::vector<int>{1, 0}));
           REQUIRE(uc0.info().parent() == &c);
           uc0.info().parent().local();
+          REQUIRE(uc1.info().find_neighbor(2) == uc0);
+          REQUIRE(uc0.info().find_neighbor(3) == uc1);
           hexed::world_barrier();
           hexed::world_barrier();
           container.send(c, 0);
