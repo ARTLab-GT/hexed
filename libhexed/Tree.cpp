@@ -738,6 +738,19 @@ void Tree::Storage::set_connection(int i_face, Connection con) {
   }
 }
 
+Tree::Address Tree::Storage::get_fake_parent(int i_face) {
+  return {
+    _n_dim,
+    get_packed_int(_data.data(), _n_dim, _n_dim + 1 + math::pow(2, _n_dim) + 4*_n_dim + i_face),
+    get_packed_Mpi_ptr(_data.data(), _n_dim, 1 + math::pow(2, _n_dim) + 4*_n_dim + i_face),
+  };
+}
+
+void Tree::Storage::set_fake_parent(int i_face, Address parent) {
+  put_packed_int(_data.data(), _n_dim, _n_dim + 1 + math::pow(2, _n_dim) + 4*_n_dim + i_face, parent.rank());
+  put_packed_Mpi_ptr(_data.data(), _n_dim, 1 + math::pow(2, _n_dim) + 4*_n_dim + i_face, parent.remote());
+}
+
 std::byte* Tree::Storage::data() {
   return _data.data();
 }

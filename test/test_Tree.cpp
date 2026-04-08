@@ -120,6 +120,9 @@ TEST_CASE("Tree") {
     REQUIRE(con.trees[0] == &child0);
     REQUIRE(con.trees[1] == child3.get());
     REQUIRE(con.direction == dir);
+    REQUIRE(!storage2.get_fake_parent(3));
+    storage2.set_fake_parent(3, parent);
+    REQUIRE(storage2.get_fake_parent(3) == parent);
   }
 
   SECTION("local addressing") {
