@@ -208,6 +208,8 @@ class Tree : public Mortal {
     bool has_children() const;
     Connection get_connection(int i_face);
     void set_connection(int i_face, Connection);
+    Address get_fake_parent(int i_face);
+    void set_fake_parent(int i_face, Address);
     std::byte* data();
     int size() const;
     private:
@@ -470,6 +472,8 @@ class Tree : public Mortal {
   bool _is_fake();
   Connection _get_connection(int i_face);
   void _set_connection(int i_face, Connection);
+  Address _get_fake_parent(int i_face);
+  void _set_fake_parent(int i_face, Address);
 
   Mat<> _orig;
   double _root_sz;

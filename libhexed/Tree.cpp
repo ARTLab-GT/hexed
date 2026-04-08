@@ -7,7 +7,7 @@
 namespace hexed {
 
 int rma_size(int n_dim) {
-  return sizeof(Tree*) + (1 + math::pow(2, n_dim) + 4*n_dim)*(sizeof(int) + sizeof(Mpi_ptr))
+  return sizeof(Tree*) + (1 + math::pow(2, n_dim) + 6*n_dim)*(sizeof(int) + sizeof(Mpi_ptr))
          + n_dim*(sizeof(int) + sizeof(Int)) + 5*2*n_dim*sizeof(signed char);
 }
 
@@ -23,7 +23,7 @@ int start_Mpi_ptr(int n_dim) {
 }
 
 int start_Int(int n_dim) {
-  return start_Mpi_ptr(n_dim) + (1 + math::pow(2, n_dim) + 4*n_dim)*sizeof(Mpi_ptr);
+  return start_Mpi_ptr(n_dim) + (1 + math::pow(2, n_dim) + 6*n_dim)*sizeof(Mpi_ptr);
 }
 
 int start_int(int n_dim) {
@@ -31,7 +31,7 @@ int start_int(int n_dim) {
 }
 
 int start_Schar(int n_dim) {
-  return start_int(n_dim) + (1 + math::pow(2, n_dim) + 5*n_dim)*sizeof(int);
+  return start_int(n_dim) + (1 + math::pow(2, n_dim) + 7*n_dim)*sizeof(int);
 }
 
 #define DEFINE_PACKING(data_t) \
@@ -85,8 +85,8 @@ Tree::Info Tree::Address::info() {
     i._element_index = _local->element_index;
     i._total_index = _local->total_index();
     i._n_total = _local->n_total();
-    i._fake_parents = _local->_fake_parents;
     for (int i_face = 0; i_face < 2*_n_dim; ++i_face) {
+      i._fake_parents.push_back(_local->_get_fake_parent(i_face));
       i._connections.push_back(_local->_get_connection(i_face));
     }
     i._desired_refinement = _local->_desired_refinement;
@@ -1021,7 +1021,7 @@ bool Tree::_is_fake() {
   if (is_leaf()) return false;
   for (int i_child = 0; i_child < _n_vert(); ++i_child) {
     for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
-      if (_storage.child_ptr(i_child)->_fake_parents[i_face] == this) return true;
+      if (_storage.child_ptr(i_child)->_get_fake_parent(i_face) == this) return true;
     }
   }
   return false;
@@ -1033,6 +1033,14 @@ Tree::Connection Tree::_get_connection(int i_face) {
 
 void Tree::_set_connection(int i_face, Connection con) {
   _storage.set_connection(i_face, con);
+}
+
+Tree::Address Tree::_get_fake_parent(int i_face) {
+  return _fake_parents[i_face];
+}
+
+void Tree::_set_fake_parent(int i_face, Address fp) {
+  _fake_parents[i_face] = fp;
 }
 
 void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction dir) {
@@ -1095,7 +1103,7 @@ void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction
           }
         }
         HEXED_ASSERT(child.use_count(), "Failed to obtain a shared pointer to `t`.")
-        t->_fake_parents[dir.i_face(i_side)] = *fake_root;
+        t->_set_fake_parent(dir.i_face(i_side), *fake_root);
         // reroute graft parenthood through `fake_root`
         // assign the appropriate children of `fake_root` to point to `t`
         for (int i_row = 0; i_row < 2; ++i_row) fake_root->_storage.set_child(ind.i_qpoint(i_row), child);
