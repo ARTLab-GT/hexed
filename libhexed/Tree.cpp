@@ -114,6 +114,10 @@ Tree& Tree::Address::local() {
   return *_local;
 }
 
+bool Tree::Address::is_local() const {
+  return _remote && _rank == world_rank();
+}
+
 Tree::Address::operator bool() const {
   return _remote;
 }

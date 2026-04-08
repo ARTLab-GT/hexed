@@ -127,8 +127,10 @@ TEST_CASE("Tree") {
     hexed::Tree::Address addr2(tree2);
     hexed::Tree::Address addr3;
     REQUIRE(addr0);
+    REQUIRE(addr0.is_local());
     REQUIRE(!addr3);
     REQUIRE(!addr3.info());
+    REQUIRE(!addr3.is_local());
     REQUIRE_THROWS(&addr3.local());
     REQUIRE(addr0 == addr0);
     REQUIRE(addr0 != addr1);
@@ -256,6 +258,8 @@ TEST_CASE("Tree") {
           container.send(*child, 2);
           REQUIRE(container.size() == 2); // tree and uc[0]
           REQUIRE(uc[0]->info().parent().rank() == 2);
+          REQUIRE(uc[0]->info().parent());
+          REQUIRE(!uc[0]->info().parent().is_local());
           hexed::world_barrier();
           container.send(*uc[0], 3);
           hexed::world_barrier();
@@ -264,6 +268,14 @@ TEST_CASE("Tree") {
           REQUIRE(remote_uc[1].info().find_neighbor(0) == tree.children()[0]);
           REQUIRE(remote_uc[1].info().find_neighbor(hexed::Array<int>::make(-1, 1)) == tree.children()[1]);
           REQUIRE_THAT(tree.children()[0]->info().find_neighbors(1), Catch::Matchers::RangeEquals(remote_uc));
+          for (hexed::Tree::Connection_neighbors con : {
+            tree.children()[0]->info().find_connection_neighbors(1),
+            remote_uc[0].info().find_connection_neighbors(0),
+            remote_uc[1].info().find_connection_neighbors(0),
+          }) {
+            REQUIRE_THAT(con.trees[0], Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>(2, tree.children()[0])));
+            REQUIRE_THAT(con.trees[1], Catch::Matchers::RangeEquals(remote_uc));
+          }
           hexed::world_barrier();
           uc[0] = &container.recv(3);
           hexed::world_barrier();
