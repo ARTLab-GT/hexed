@@ -79,7 +79,9 @@ Tree::Info Tree::Address::info() {
     i._total_index = _local->total_index();
     i._n_total = _local->n_total();
     i._fake_parents = _local->_fake_parents;
-    for (std::shared_ptr<Connection>& c : _local->_face_connections) if (c.use_count()) i._connections.push_back(*c);
+    for (int i_face = 0; i_face < 2*_n_dim; ++i_face) {
+      i._connections.push_back(_local->_get_connection(i_face));
+    }
     i._desired_refinement = _local->_desired_refinement;
     data = _local->_storage.data();
   } else {
@@ -90,6 +92,7 @@ Tree::Info Tree::Address::info() {
     MPI_Get(data, sz, MPI_BYTE, _rank, _remote, sz, MPI_BYTE, Mpi::dynamic_window());
     MPI_Win_unlock(_rank, Mpi::dynamic_window());
     i._fake_parents.resize(2*_n_dim);
+    i._connections.resize(2*_n_dim);
   }
   i._ref_level.resize(_n_dim);
   i._coords.resize(_n_dim);
@@ -160,6 +163,12 @@ std::vector<Tree::Address> Tree::Info::unique_children() {
     if (std::none_of(uc.begin(), uc.end(), [a](Address u){return u == a;})) uc.push_back(a);
   }
   return uc;
+}
+
+int Tree::Info::n_connections() const {
+  int n = 0;
+  for (int i_face = 0; i_face < 2*n_dim(); ++i_face) n += _connections[i_face];
+  return n;
 }
 
 Tree::Info Tree::Info::root() {
@@ -441,24 +450,16 @@ Tree::_Neighbor_result Tree::Info::_neighbor(Array<int> dir_arg) {
     Array<int> search_direction({n_dim()});
     while (this_root) {
       Address fp_addr = this_root.fake_parents()[i_face];
-      int i_face_con = -1;
-      auto face_cons = this_root.connections();
-      for (int i_con = 0; i_con < (int)face_cons.size(); ++i_con) {
-        for (int i_side = 0; i_side < 2; ++i_side) {
-          if (face_cons[i_con].trees[i_side] == this_root && face_cons[i_con].direction.i_face(i_side) == i_face) {
-            i_face_con = i_con;
-          }
-        }
-      }
+      Connection face_con = this_root.connections()[i_face];
       if (fp_addr) {
         this_root = fp_addr.info();
-      } else if (i_face_con >= 0) {
+      } else if (face_con) {
         Int scale = math::pow<Int>(2, _ref_level[i_face/2] - this_root.ref_level()[i_face/2]);
         if (_coords[i_face/2] + i_face%2 != (this_root.coords()[i_face/2] + i_face%2)*scale) {
           this_root = Address().info();
           break;
         }
-        auto trees = face_cons[i_face_con].trees;
+        auto trees = face_con.trees;
         trans.i_side = trees[1] == this_root;
         search_root = trees[!trans.i_side].info();
         trans.this_root = this_root;
@@ -468,7 +469,7 @@ Tree::_Neighbor_result Tree::Info::_neighbor(Array<int> dir_arg) {
           int rl_diff = _ref_level[k_dim] - this_root.ref_level()[k_dim];
           search_coords[k_dim] -= this_root.coords()[k_dim]*math::pow<Int>(2, rl_diff);
         }
-        trans.dir = face_cons[i_face_con].direction;
+        trans.dir = face_con.direction;
         int i_dim = trans.dir.i_dim[!trans.i_side];
         int j_dim = trans.dir.i_dim[trans.i_side];
         search_coords[j_dim] = search_coords[i_dim];
@@ -762,6 +763,9 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
   #else
   _mpi_ptr = _storage.data();
   #endif
+  for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
+    _set_connection(i_face, {});
+  }
 }
 
 Tree::Tree(std::string file_name)
@@ -904,8 +908,8 @@ bool Tree::is_refined(int i_dim) {
 }
 
 bool Tree::has_graft_connection() {
-  auto pred = [](std::shared_ptr<Connection>& c)->bool{return c.use_count();};
-  return std::any_of(_face_connections.begin(), _face_connections.end(), pred);
+  for (int i_face = 0; i_face < 2*n_dim; ++i_face) if (_get_connection(i_face)) return true;
+  return false;
 }
 
 std::vector<Tree*> Tree::refine(std::vector<bool> dims) {
@@ -958,7 +962,7 @@ Tree* Tree::graft(Array<int> ref_level, Array<Int> coords) {
 
 void Tree::delete_grafts() {
   auto task = [](Tree& t) {
-    for (std::shared_ptr<Connection>& c : t._face_connections) c.reset();
+    for (int i_face = 0; i_face < 2*t.n_dim; ++i_face) t._set_connection(i_face, {});
     t._grafts.clear();
   };
   traverse(task, true);
@@ -996,6 +1000,14 @@ bool Tree::_is_fake() {
   return false;
 }
 
+Tree::Connection Tree::_get_connection(int i_face) {
+  return *_face_connections[i_face];
+}
+
+void Tree::_set_connection(int i_face, Connection con) {
+  _face_connections[i_face] = std::make_shared<Connection>(con);
+}
+
 void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction dir) {
   HEXED_ASSERT(is_root() && !is_graft(), "Can only add graft connections to the root.")
   HEXED_ASSERT(dir.i_face(0) != dir.i_face(1), str_cat(dir, " is invalid."))
@@ -1003,9 +1015,9 @@ void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction
     HEXED_ASSERT((Int)trees[i_side].size() == math::pow(2, n_dim - 1), "Wrong number of trees provided for connection.")
   }
   std::array<Address, 2> addrs {trees[0][0]->info().address(), trees[1][0]->info().address()};
-  auto con = std::make_shared<Connection>(addrs, dir);
+  Connection con(addrs, dir);
   for (int i_side = 0; i_side < 2; ++i_side) {
-    auto predicate = [&con, i_side](Tree* t){return t == con->trees[i_side];};
+    auto predicate = [&con, i_side](Tree* t){return t == con.trees[i_side];};
     if (!std::all_of(trees[i_side].begin(), trees[i_side].end(), predicate)) {
       // determine refinement level and coordinates for fake root
       Tree* t0 = trees[i_side][0];
@@ -1040,7 +1052,7 @@ void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction
         }
       }
       Tree* fake_root = graft(rl, coords);
-      con->trees[i_side] = fake_root->info().address();
+      con.trees[i_side] = fake_root->info().address();
       fake_root->_storage.allocate_children();
       for (Row_index ind(n_dim, 2, dir.i_dim[i_side]); ind; ++ind) {
         Tree* t = trees[i_side][ind.i_face_qpoint()];
@@ -1062,8 +1074,8 @@ void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction
         for (int i_row = 0; i_row < 2; ++i_row) fake_root->_storage.set_child(ind.i_qpoint(i_row), child);
       }
     }
-    con->trees[i_side].local()._face_connections[con->direction.i_face(i_side)] = con;
   }
+  for (int i_side : {0, 1}) con.trees[i_side].local()._set_connection(con.direction.i_face(i_side), con);
 }
 
 void Tree::connect(std::array<Tree*, 2> trees, Connection_direction dir) {
@@ -1123,7 +1135,7 @@ void Tree::write(std::string file_name) {
   dims[0] = 0;
   auto count_cons = [&dims](Tree& t) {
     for (int i_face = 0; i_face < 2*t.n_dim; ++i_face) {
-      if (t._face_connections[i_face].use_count()) if (t._face_connections[i_face]->trees[0] == &t) ++dims[0];
+      if (t._get_connection(i_face)) if (t._get_connection(i_face).trees[0] == &t) ++dims[0];
     }
   };
   traverse(count_cons, true);
@@ -1131,8 +1143,8 @@ void Tree::write(std::string file_name) {
   auto connection_dset = file.createDataSet("/connections", hdf5_utils::type<Int>(), H5::DataSpace(2, dims));
   Int i_con = 0;
   auto write_cons = [&](Tree& t) {
-    for (int i_face = 0; i_face < 2*t.n_dim; ++i_face) if (t._face_connections[i_face].use_count()) {
-      auto& con = *t._face_connections[i_face];
+    for (int i_face = 0; i_face < 2*t.n_dim; ++i_face) if (t._get_connection(i_face)) {
+      auto con = t._get_connection(i_face);
       if (con.trees[0] == &t) {
         for (int i_side = 0; i_side < 2; ++i_side) {
           for (Row_index ind(n_dim, 2, con.direction.i_dim[i_side]); ind; ++ind) {
@@ -1285,7 +1297,9 @@ void Tree::_interchange_aniso_ref() {
   bool allowed = true;
   for (int i_child = 0; i_child < _n_vert(); ++i_child) {
     auto child = _storage.child_ptr(i_child);
-    for (std::shared_ptr<Connection>& c : child->_face_connections) allowed = allowed && !c.use_count();
+    for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
+      allowed = allowed && !child->_get_connection(i_face);
+    }
     for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
       bool ref = child->is_refined(i_dim);
       any_refined[i_dim] = any_refined[i_dim] || ref;
@@ -1335,7 +1349,9 @@ void Tree::_collapse_aniso_ref() {
     for (int i_child = 0; i_child < _n_vert(); ++i_child) {
       auto child = _storage.child_ptr(i_child);
       collapse = collapse && !child->is_leaf();
-      for (std::shared_ptr<Connection>& c : child->_face_connections) collapse = collapse && !c.use_count();
+      for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
+        collapse = collapse && !child->_get_connection(i_face);
+      }
       for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
         collapse = collapse && !(child->is_refined(i_dim) && is_refined(i_dim));
       }

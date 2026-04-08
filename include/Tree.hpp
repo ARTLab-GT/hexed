@@ -60,6 +60,9 @@ class Tree : public Mortal {
     friend bool operator==(const Address, const Tree*);
   };
   struct Connection {
+    inline Connection(std::array<Address, 2> t, Connection_direction d) : trees{t}, direction{d} {}
+    inline Connection() : direction{{0, 0}, {0, 0}} {}
+    inline operator bool() const {return trees[0] && trees[1];}
     std::array<Address, 2> trees;
     Connection_direction direction;
   };
@@ -85,6 +88,7 @@ class Tree : public Mortal {
     std::vector<Address> unique_children();
     inline std::vector<Address> fake_parents() {return _fake_parents;}
     inline std::vector<Connection> connections() {return _connections;}
+    int n_connections() const;
     //! \brief Fetches the root element of this tree.
     //! \details This will be only the _graft_ root.
     //! That is, it will traverse up the parent hierarchy,
@@ -159,6 +163,7 @@ class Tree : public Mortal {
     Info _find_parent(int i_face);
     _Neighbor_result _neighbor(Array<int> direction);
     static int _compare_ref_level(Info, Info, _Transformation);
+
     Address _address;
     Int _element_index;
     Int _total_index;
@@ -461,6 +466,8 @@ class Tree : public Mortal {
   inline int _n_vert() const {return math::pow(2, n_dim);}
   void _update_inds();
   bool _is_fake();
+  Connection _get_connection(int i_face);
+  void _set_connection(int i_face, Connection);
 
   Mat<> _orig;
   double _root_sz;

@@ -145,7 +145,7 @@ TEST_CASE("Tree") {
     REQUIRE(info1.children().empty());
     REQUIRE_THAT(info.fake_parents(),
                  Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>(4, hexed::Tree::Address())));
-    REQUIRE(info.connections().empty());
+    REQUIRE(info.n_connections() == 0);
   }
 
   // traversal
@@ -646,10 +646,10 @@ TEST_CASE("Tree") {
       REQUIRE(info.parent ()== hexed::Tree::Address());
       REQUIRE_THAT(info.fake_parents(),
                    Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>(4, hexed::Tree::Address())));
-      REQUIRE(info.connections().size() == 1);
-      REQUIRE_THAT(info.connections()[0].trees,
+      REQUIRE(info.n_connections() == 1);
+      REQUIRE_THAT(info.connections()[1].trees,
                    Catch::Matchers::RangeEquals(std::array<hexed::Tree*, 2>{graft0, &tree}));
-      REQUIRE(info.connections()[0].direction == hexed::Connection_direction{{0, 1}, {1, 0}});
+      REQUIRE(info.connections()[1].direction == hexed::Connection_direction{{0, 1}, {1, 0}});
     }
     graft0->refine();
     REQUIRE(graft0->children()[0]->info().root() == graft0);
@@ -1065,13 +1065,13 @@ TEST_CASE("Tree") {
         auto info = addr.info();
         REQUIRE(info.fake_parents()[5]);
         for (int i = 0; i < 6; ++i) if (i != 5) REQUIRE(!info.fake_parents()[i]);
-        REQUIRE(info.connections().empty());
+        REQUIRE(info.n_connections() == 0);
         auto info1 = info.fake_parents()[5].info();
-        REQUIRE(info1.connections().size() == 1);
-        REQUIRE(info1.connections()[0].trees[1] == &tree);
-        REQUIRE_THAT(info1.connections()[0].trees[0].local().unique_children(),
+        REQUIRE(info1.n_connections() == 1);
+        REQUIRE(info1.connections()[5].trees[1] == &tree);
+        REQUIRE_THAT(info1.connections()[5].trees[0].local().unique_children(),
                      Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0, graft1}));
-        REQUIRE(info1.connections()[0].direction == hexed::Connection_direction{{2, 1}, {1, 0}});
+        REQUIRE(info1.connections()[5].direction == hexed::Connection_direction{{2, 1}, {1, 0}});
       }
       graft1->refine();
       tree.refine();
