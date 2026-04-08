@@ -789,7 +789,6 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
 , _total_index{-1}
 , _n_total{0}
 , _storage(n_dim)
-, _fake_parents(2*n_dim)
 , _status{unprocessed}
 , _is_graft{false}
 , _desired_refinement{0}
@@ -806,6 +805,10 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
   #else
   _mpi_ptr = _storage.data();
   #endif
+  for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
+    _storage.set_connection(i_face, Connection());
+    _storage.set_fake_parent(i_face, Address());
+  }
 }
 
 Tree::Tree(std::string file_name)
@@ -1049,11 +1052,11 @@ void Tree::_set_connection(int i_face, Connection con) {
 }
 
 Tree::Address Tree::_get_fake_parent(int i_face) {
-  return _fake_parents[i_face];
+  return _storage.get_fake_parent(i_face);
 }
 
 void Tree::_set_fake_parent(int i_face, Address fp) {
-  _fake_parents[i_face] = fp;
+  _storage.set_fake_parent(i_face, fp);
 }
 
 void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction dir) {

@@ -483,7 +483,6 @@ class Tree : public Mortal {
   Int _n_total;
   Storage _storage;
   std::vector<std::shared_ptr<Tree>> _grafts;
-  std::vector<Address> _fake_parents;
   int _status;
   bool _is_graft;
   unsigned char _desired_refinement;
