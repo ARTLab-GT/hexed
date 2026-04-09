@@ -109,8 +109,7 @@ Tree::Info Tree::Address::info() {
     i._is_graft = false;
     return i;
   }
-  std::vector<std::byte> storage;
-  std::byte* data;
+  Storage storage(_n_dim);
   if (_rank == world_rank()) {
     HEXED_ASSERT(_local, "Local pointer should be available.")
     i._element_index = _local->element_index;
@@ -120,35 +119,29 @@ Tree::Info Tree::Address::info() {
       i._fake_parents.push_back(_local->_get_fake_parent(i_face));
     }
     i._desired_refinement = _local->_desired_refinement;
-    data = _local->_storage.data();
+    std::memcpy(storage.data(), _local->_storage.data(), storage.size());
   } else {
-    int sz = rma_size(_n_dim);
-    storage.resize(sz);
-    data = storage.data();
     MPI_Win_lock(MPI_LOCK_SHARED, _rank, 0, Mpi::dynamic_window());
-    MPI_Get(data, sz, MPI_BYTE, _rank, _remote, sz, MPI_BYTE, Mpi::dynamic_window());
+    MPI_Get(storage.data(), storage.size(), MPI_BYTE, _rank, _remote, storage.size(), MPI_BYTE, Mpi::dynamic_window());
     MPI_Win_unlock(_rank, Mpi::dynamic_window());
     i._fake_parents.resize(2*_n_dim);
   }
   i._ref_level.resize(_n_dim);
   i._coords.resize(_n_dim);
   for (int i_dim = 0; i_dim < _n_dim; ++i_dim) {
-    i._ref_level[i_dim] = get_packed_int(data, _n_dim, i_dim);
-    i._coords[i_dim] = get_packed_Int(data, _n_dim, i_dim);
+    i._ref_level[i_dim] = get_packed_int(storage.data(), _n_dim, i_dim);
+    i._coords[i_dim] = get_packed_Int(storage.data(), _n_dim, i_dim);
   }
   for (int i_child = 0; i_child < math::pow(2, _n_dim); ++i_child) {
-    int rank = get_packed_int(data, _n_dim, _n_dim + 1 + i_child);
-    Mpi_ptr ptr = get_packed_Mpi_ptr(data, _n_dim, 1 + i_child);
-    if (ptr) i._children.emplace_back(_n_dim, rank, ptr);
+    Address child = storage.child_addr(i_child);
+    if (child) i._children.push_back(child);
   }
-  int rank = get_packed_int(data, _n_dim, _n_dim);
-  Mpi_ptr ptr = get_packed_Mpi_ptr(data, _n_dim, 0);
-  i._parent = Address(_n_dim, rank, ptr);
+  i._parent = storage.parent();
   i._connections.resize(2*_n_dim);
   for (int i_face = 0; i_face < 2*_n_dim; ++i_face) {
-    i._connections[i_face] = read_connection(_n_dim, data, i_face);
+    i._connections[i_face] = storage.get_connection(i_face);
   }
-  i._is_graft = get_packed_Uchar(data, _n_dim, 0);
+  i._is_graft = storage.get_is_graft();
   return i;
 }
 
@@ -632,26 +625,22 @@ Tree& Tree::Container::recv(int rank) {
   MPI_Recv(&n_dim, 1, MPI_INT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   Array<double> data0({n_dim + 1});
   MPI_Recv(data0.data(), data0.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-  std::vector<std::byte> rma_data(rma_size(n_dim));
-  MPI_Recv(rma_data.data(), rma_data.size(), MPI_BYTE, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-  Array<int> ref_level({n_dim});
-  std::memcpy(ref_level.data(), &rma_data[start_int(n_dim)], n_dim*sizeof(int));
-  Array<Int> coords({n_dim});
-  std::memcpy(coords.data(), &rma_data[start_Int(n_dim)], n_dim*sizeof(Int));
-  Tree& tree = create(n_dim, data0[n_dim], data0(0, n_dim).vector(), ref_level, coords);
-  Address parent(n_dim, get_packed_int(rma_data.data(), n_dim, n_dim), get_packed_Mpi_ptr(rma_data.data(), n_dim, 0));
-  tree._storage.set_parent(parent);
+  Storage storage(n_dim);
+  MPI_Recv(storage.data(), storage.size(), MPI_BYTE, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  Tree& tree = create(n_dim, data0[n_dim], data0(0, n_dim).vector());
+  std::memcpy(tree._storage.data() + sizeof(Treestar), storage.data() + sizeof(Treestar),
+              storage.size() - sizeof(Treestar));
+  std::memcpy(tree._ref_level.data(), storage.data() + start_int(n_dim), n_dim*sizeof(int));
+  std::memcpy(tree._coords.data(), storage.data() + start_Int(n_dim), n_dim*sizeof(Int));
   Window_t win = Mpi::dynamic_window();
   for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
-    Address child(n_dim, get_packed_int(rma_data.data(), n_dim, n_dim + 1 + i_child),
-                  get_packed_Mpi_ptr(rma_data.data(), n_dim, 1 + i_child));
+    Address child = storage.child_addr(i_child);
     if (child) {
       tree._storage.allocate_children();
       if (child.rank() == world_rank()) {
         child.local()._storage.set_parent(tree);
         tree._storage.set_child(i_child, _trees[child.remote()]);
       } else {
-        tree._storage.set_child(i_child, child);
         MPI_Win_lock(MPI_LOCK_EXCLUSIVE, child.rank(), 0, win);
         Mpi_ptr target_addr = child.remote() + start_int(n_dim) + n_dim*sizeof(int);
         int r = world_rank();
@@ -664,17 +653,17 @@ Tree& Tree::Container::recv(int rank) {
   }
   if (tree._storage.has_children()) {
     for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
-      if (get_packed_int(rma_data.data(), n_dim, n_dim + 1 + i_child) == world_rank()) {
-        _trees.erase(get_packed_Mpi_ptr(rma_data.data(), n_dim, 1 + i_child));
+      Address child = storage.child_addr(i_child);
+      if (child.is_local()) {
+        _trees.erase(child.remote());
       }
     }
   }
-  put_packed_Uchar(tree._storage.data(), n_dim, 0, get_packed_Uchar(rma_data.data(), n_dim, 0));
   Mpi_ptr old_addr;
   MPI_Recv(&old_addr, 1, MPI_AINT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   Address new_addr(tree);
   for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
-    Connection con = read_connection(n_dim, rma_data.data(), i_face);
+    Connection con = storage.get_connection(i_face);
     if (con) {
       for (int i_side = 0; i_side < 2; ++i_side) if (con.trees[i_side] == Address(n_dim, rank, old_addr)) {
         con.trees[i_side] = Address(tree);
@@ -694,6 +683,7 @@ Tree& Tree::Container::recv(int rank) {
       }
     }
   }
+  Address parent = storage.parent();
   if (parent) {
     if (tree._storage.get_is_graft()) {
       if (parent.is_local()) parent.local()._grafts.push_back(_trees[tree._mpi_ptr]);
