@@ -728,6 +728,26 @@ Tree::Storage::~Storage() {
   #endif
 }
 
+Array<int> Tree::Storage::get_ref_level() {
+  Array<int> ref_level({_n_dim});
+  std::memcpy(ref_level.data(), _data.data() + start_int(_n_dim), _n_dim*sizeof(int));
+  return ref_level;
+}
+
+void Tree::Storage::set_ref_level(Array<int> ref_level) {
+  std::memcpy(_data.data() + start_int(_n_dim), ref_level.data(), _n_dim*sizeof(int));
+}
+
+Array<Int> Tree::Storage::get_coords() {
+  Array<Int> coords({_n_dim});
+  std::memcpy(coords.data(), _data.data() + start_Int(_n_dim), _n_dim*sizeof(Int));
+  return coords;
+}
+
+void Tree::Storage::set_coords(Array<Int> coords) {
+  std::memcpy(_data.data() + start_Int(_n_dim), coords.data(), _n_dim*sizeof(Int));
+}
+
 Tree::Address Tree::Storage::parent() {
   return {_n_dim, get_packed_int(_data.data(), _n_dim, _n_dim), get_packed_Mpi_ptr(_data.data(), _n_dim, 0)};
 }

@@ -199,6 +199,10 @@ class Tree : public Mortal {
     public:
     Storage(int n_dim);
     virtual ~Storage();
+    Array<int> get_ref_level();
+    void set_ref_level(Array<int>);
+    Array<Int> get_coords();
+    void set_coords(Array<Int>);
     Address parent();
     Address child_addr(int i_child);
     std::shared_ptr<Tree> child_ptr(int i_child);
