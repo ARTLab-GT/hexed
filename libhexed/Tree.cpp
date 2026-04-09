@@ -584,10 +584,10 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   auto parent = tree._storage.parent();
   for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
     auto addr = tree._storage.child_addr(i_child);
-    if (addr && addr.rank() == world_rank()) _trees[addr.remote()] = tree._storage.child_ptr(i_child);
+    if (addr.is_local()) _trees[addr.remote()] = tree._storage.child_ptr(i_child);
   }
   std::shared_ptr<Tree> tree_ptr;
-  if (parent && parent.rank() == world_rank()) {
+  if (parent.is_local()) {
     auto& par = parent.local();
     if (tree._is_graft) {
       for (int i_graft = par._grafts.size() - 1; i_graft >= 0; --i_graft) if (par._grafts[i_graft].get() == &tree) {
@@ -689,6 +689,7 @@ Tree& Tree::Container::recv(int rank) {
   }
   if (parent) {
     if (is_graft) {
+      if (parent.is_local()) parent.local()._grafts.push_back(_trees[tree._mpi_ptr]);
     } else {
       auto children = parent.info().children();
       for (int i_child = 0; i_child < int(children.size()); ++i_child) {
@@ -707,8 +708,8 @@ Tree& Tree::Container::recv(int rank) {
           }
         }
       }
-      if (parent.rank() == world_rank()) _trees.erase(tree._mpi_ptr);
     }
+    if (parent.is_local()) _trees.erase(tree._mpi_ptr);
   }
   MPI_Send(nullptr, 0, MPI_INT, rank, 0, MPI_COMM_WORLD); // let the other rank know we're done
   return tree;

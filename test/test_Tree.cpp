@@ -265,13 +265,11 @@ TEST_CASE("Tree") {
         REQUIRE(hexed::world_size() >= 4); // this test involves ranks [0, 4)
         if (hexed::world_rank() == 0) {
           container.send(uc[1]->info().address(), 1);
-          hexed::world_barrier();
           container.send(*child, 2);
           REQUIRE(container.size() == 2); // tree and uc[0]
           REQUIRE(uc[0]->info().parent().rank() == 2);
           REQUIRE(uc[0]->info().parent());
           REQUIRE(!uc[0]->info().parent().is_local());
-          hexed::world_barrier();
           container.send(*uc[0], 3);
           hexed::world_barrier();
           auto remote_uc = tree.info().children()[2].info().unique_children();
@@ -288,6 +286,8 @@ TEST_CASE("Tree") {
             REQUIRE_THAT(con.trees[1], Catch::Matchers::RangeEquals(remote_uc));
           }
           hexed::world_barrier();
+          // note that the sends are automatically synchronized because they all originate from the same rank,
+          // but the receives have to be separated by barriers so that two ranks don't try to send at the same time
           uc[0] = &container.recv(3);
           hexed::world_barrier();
           child = &container.recv(2);
@@ -301,8 +301,6 @@ TEST_CASE("Tree") {
         } else if (hexed::world_rank() == 1) {
           REQUIRE(container.size() == 1);
           auto& uc1 = container.recv(0);
-          hexed::world_barrier();
-          hexed::world_barrier();
           hexed::world_barrier();
           REQUIRE(container.size() == 2);
           REQUIRE_THAT(uc1.anisotropic_refinement_level(),
@@ -340,9 +338,7 @@ TEST_CASE("Tree") {
           container.send(uc1.info().address(), 0);
           REQUIRE(container.size() == 1);
         } else if (hexed::world_rank() == 2) {
-          hexed::world_barrier();
           hexed::Tree& c = container.recv(0);
-          hexed::world_barrier();
           hexed::world_barrier();
           auto unique_children = c.info().unique_children();
           REQUIRE(unique_children.size() == 2);
@@ -369,8 +365,6 @@ TEST_CASE("Tree") {
           container.send(c, 0);
           hexed::world_barrier();
         } else if (hexed::world_rank() == 3) {
-          hexed::world_barrier();
-          hexed::world_barrier();
           auto& uc0 = container.recv(0);
           hexed::world_barrier();
           REQUIRE(container.size() == 2);
@@ -392,8 +386,6 @@ TEST_CASE("Tree") {
           hexed::world_barrier();
           hexed::world_barrier();
         } else {
-          hexed::world_barrier();
-          hexed::world_barrier();
           hexed::world_barrier();
           hexed::world_barrier();
           hexed::world_barrier();
@@ -691,25 +683,22 @@ TEST_CASE("Tree") {
 
     if (hexed::world_size() >= 4) { // this section involves ranks [0, 4)
       if (hexed::world_rank() == 0) {
-        hexed::world_barrier();
         container.send(*graft0->children()[3], 1);
-        hexed::world_barrier();
         container.send(*tree.children()[0], 2);
-        hexed::world_barrier();
         container.send(*graft0, 3);
         hexed::world_barrier();
         hexed::world_barrier();
+        // note that the sends are automatically synchronized because they all originate from the same rank,
+        // but the receives have to be separated by barriers so that two ranks don't try to send at the same time
         container.recv(1);
         hexed::world_barrier();
         container.recv(2);
         hexed::world_barrier();
         graft0 = &container.recv(3);
+        REQUIRE(container.size() == 1);
         hexed::world_barrier();
       } else if (hexed::world_rank() == 1) {
-        hexed::world_barrier();
         auto& gc3 = container.recv(0);
-        hexed::world_barrier();
-        hexed::world_barrier();
         hexed::world_barrier();
         REQUIRE(gc3.info().parent());
         auto par_neighbor = gc3.info().parent().info().find_neighbor(1);
@@ -725,10 +714,7 @@ TEST_CASE("Tree") {
         hexed::world_barrier();
         hexed::world_barrier();
       } else if (hexed::world_rank() == 2) {
-        hexed::world_barrier();
-        hexed::world_barrier();
         auto& tc0 = container.recv(0);
-        hexed::world_barrier();
         hexed::world_barrier();
         auto neighbor = tc0.info().find_neighbor(2);
         REQUIRE(neighbor);
@@ -741,9 +727,6 @@ TEST_CASE("Tree") {
         hexed::world_barrier();
         hexed::world_barrier();
       } else if (hexed::world_rank() == 3) {
-        hexed::world_barrier();
-        hexed::world_barrier();
-        hexed::world_barrier();
         auto& g = container.recv(0);
         hexed::world_barrier();
         auto neighbor = g.info().find_neighbor(1);
@@ -757,9 +740,6 @@ TEST_CASE("Tree") {
         container.send(g, 0);
         hexed::world_barrier();
       } else {
-        hexed::world_barrier();
-        hexed::world_barrier();
-        hexed::world_barrier();
         hexed::world_barrier();
         hexed::world_barrier();
         hexed::world_barrier();
