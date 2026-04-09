@@ -83,12 +83,13 @@ class Tree : public Mortal {
     inline Int n_total() const {return _n_total;}
     Array<int> ref_level() const;
     Array<Int> coords() const;
-    inline Address parent() {return _parent;}
+    inline Address parent() {return _is_graft ? Address() : _parent;}
     inline std::vector<Address> children() {return _children;}
     std::vector<Address> unique_children();
     inline std::vector<Address> fake_parents() {return _fake_parents;}
     inline std::vector<Connection> connections() {return _connections;}
     int n_connections() const;
+    bool is_graft();
     //! \brief Fetches the root element of this tree.
     //! \details This will be only the _graft_ root.
     //! That is, it will traverse up the parent hierarchy,
@@ -175,6 +176,7 @@ class Tree : public Mortal {
     std::vector<Address> _fake_parents;
     std::vector<Connection> _connections;
     unsigned char _desired_refinement;
+    bool _is_graft;
     friend class Address;
   };
 
@@ -210,6 +212,8 @@ class Tree : public Mortal {
     void set_connection(int i_face, Connection);
     Address get_fake_parent(int i_face);
     void set_fake_parent(int i_face, Address);
+    bool get_is_graft() const;
+    void set_is_graft(bool);
     std::byte* data();
     int size() const;
     private:
@@ -484,7 +488,6 @@ class Tree : public Mortal {
   Storage _storage;
   std::vector<std::shared_ptr<Tree>> _grafts;
   int _status;
-  bool _is_graft;
   unsigned char _desired_refinement;
   Mpi_ptr _mpi_ptr;
 };

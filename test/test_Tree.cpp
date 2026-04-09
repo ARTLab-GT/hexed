@@ -647,7 +647,7 @@ TEST_CASE("Tree") {
     SECTION("graft addressing") {
       hexed::Tree::Address graft_addr(*graft0);
       auto info = graft_addr.info();
-      REQUIRE(info.parent ()== hexed::Tree::Address());
+      REQUIRE(info.parent()== hexed::Tree::Address());
       REQUIRE_THAT(info.fake_parents(),
                    Catch::Matchers::RangeEquals(std::vector<hexed::Tree::Address>(4, hexed::Tree::Address())));
       REQUIRE(info.n_connections() == 1);
@@ -701,6 +701,9 @@ TEST_CASE("Tree") {
         auto& gc3 = container.recv(0);
         hexed::world_barrier();
         REQUIRE(gc3.info().parent());
+        REQUIRE(gc3.is_graft());
+        REQUIRE(gc3.info().is_graft());
+        REQUIRE(gc3.info().root() == gc3.info().parent());
         auto par_neighbor = gc3.info().parent().info().find_neighbor(1);
         REQUIRE(par_neighbor);
         auto neighbor = gc3.info().find_neighbor(1);
@@ -716,6 +719,9 @@ TEST_CASE("Tree") {
       } else if (hexed::world_rank() == 2) {
         auto& tc0 = container.recv(0);
         hexed::world_barrier();
+        REQUIRE(!tc0.is_graft());
+        REQUIRE(!tc0.info().is_graft());
+        REQUIRE(tc0.info().root() == tc0.info().parent());
         auto neighbor = tc0.info().find_neighbor(2);
         REQUIRE(neighbor);
         REQUIRE(neighbor.address().rank() == 1);
@@ -729,6 +735,10 @@ TEST_CASE("Tree") {
       } else if (hexed::world_rank() == 3) {
         auto& g = container.recv(0);
         hexed::world_barrier();
+        REQUIRE(g.is_graft());
+        REQUIRE(g.info().is_graft());
+        REQUIRE(g.info().root() == &g);
+        REQUIRE(!g.info().parent());
         auto neighbor = g.info().find_neighbor(1);
         REQUIRE(neighbor);
         REQUIRE(neighbor.address().rank() == 2);

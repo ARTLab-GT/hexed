@@ -6,13 +6,14 @@
 
 namespace hexed {
 
-int rma_size(int n_dim) {
-  return sizeof(Tree*) + (1 + math::pow(2, n_dim) + 6*n_dim)*(sizeof(int) + sizeof(Mpi_ptr))
-         + n_dim*(sizeof(int) + sizeof(Int)) + 5*2*n_dim*sizeof(signed char);
-}
-
 typedef Tree* Treestar;
 typedef signed char Schar;
+typedef unsigned char Uchar;
+
+int rma_size(int n_dim) {
+  return sizeof(Treestar) + (1 + math::pow(2, n_dim) + 6*n_dim)*(sizeof(int) + sizeof(Mpi_ptr))
+         + n_dim*(sizeof(int) + sizeof(Int)) + 5*2*n_dim*sizeof(Schar) + sizeof(Uchar);
+}
 
 int start_Treestar(int n_dim) {
   return 0;
@@ -34,8 +35,12 @@ int start_Schar(int n_dim) {
   return start_int(n_dim) + (1 + math::pow(2, n_dim) + 7*n_dim)*sizeof(int);
 }
 
+int start_Uchar(int n_dim) {
+  return start_Schar(n_dim) + 2*n_dim*5*sizeof(Schar);
+}
+
 #define DEFINE_PACKING(data_t) \
-  data_t get_packed_##data_t(std::byte* data, int n_dim, int index) { \
+  data_t get_packed_##data_t(const std::byte* data, int n_dim, int index) { \
     data_t result; \
     std::memcpy(&result, data + start_##data_t(n_dim) + index*sizeof(data_t), sizeof(data_t)); \
     return result; \
@@ -48,6 +53,7 @@ DEFINE_PACKING(Mpi_ptr)
 DEFINE_PACKING(Int)
 DEFINE_PACKING(int)
 DEFINE_PACKING(Schar);
+DEFINE_PACKING(Uchar);
 #undef DEFINE_PACKING
 
 Tree::Connection read_connection(int n_dim, std::byte* data, int i_face) {
@@ -100,6 +106,7 @@ Tree::Info Tree::Address::info() {
     i._total_index = -1;
     i._n_total = 0;
     i._desired_refinement = 0;
+    i._is_graft = false;
     return i;
   }
   std::vector<std::byte> storage;
@@ -137,11 +144,11 @@ Tree::Info Tree::Address::info() {
   int rank = get_packed_int(data, _n_dim, _n_dim);
   Mpi_ptr ptr = get_packed_Mpi_ptr(data, _n_dim, 0);
   i._parent = Address(_n_dim, rank, ptr);
-  if (_local) if (_local->_is_graft) i._parent = Address();
   i._connections.resize(2*_n_dim);
   for (int i_face = 0; i_face < 2*_n_dim; ++i_face) {
     i._connections[i_face] = read_connection(_n_dim, data, i_face);
   }
+  i._is_graft = get_packed_Uchar(data, _n_dim, 0);
   return i;
 }
 
@@ -204,8 +211,12 @@ int Tree::Info::n_connections() const {
   return n;
 }
 
+bool Tree::Info::is_graft() {
+  return root()._is_graft;
+}
+
 Tree::Info Tree::Info::root() {
-  if (_parent) return _parent.info().root();
+  if (_parent && !_is_graft) return _parent.info().root();
   return *this;
 }
 
@@ -589,7 +600,7 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   std::shared_ptr<Tree> tree_ptr;
   if (parent.is_local()) {
     auto& par = parent.local();
-    if (tree._is_graft) {
+    if (tree._storage.get_is_graft()) {
       for (int i_graft = par._grafts.size() - 1; i_graft >= 0; --i_graft) if (par._grafts[i_graft].get() == &tree) {
         tree_ptr = par._grafts[i_graft];
         par._grafts.erase(par._grafts.begin() + i_graft);
@@ -603,8 +614,6 @@ void Tree::Container::send(Tree::Address addr, int rank) {
       }
     }
   }
-  int is_graft = tree._is_graft;
-  MPI_Send(&is_graft, 1, MPI_INT, rank, 0, MPI_COMM_WORLD);
   MPI_Send(&tree._mpi_ptr, 1, MPI_AINT, rank, 0, MPI_COMM_WORLD);
   // make sure the corresponding `Container::recv` has completed before deleting `tree`.
   MPI_Recv(nullptr, 0, MPI_INT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
@@ -660,9 +669,7 @@ Tree& Tree::Container::recv(int rank) {
       }
     }
   }
-  int is_graft;
-  MPI_Recv(&is_graft, 1, MPI_INT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-  tree._is_graft = is_graft;
+  put_packed_Uchar(tree._storage.data(), n_dim, 0, get_packed_Uchar(rma_data.data(), n_dim, 0));
   Mpi_ptr old_addr;
   MPI_Recv(&old_addr, 1, MPI_AINT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   Address new_addr(tree);
@@ -688,7 +695,7 @@ Tree& Tree::Container::recv(int rank) {
     }
   }
   if (parent) {
-    if (is_graft) {
+    if (tree._storage.get_is_graft()) {
       if (parent.is_local()) parent.local()._grafts.push_back(_trees[tree._mpi_ptr]);
     } else {
       auto children = parent.info().children();
@@ -776,6 +783,14 @@ void Tree::Storage::set_child(int i_child, std::shared_ptr<Tree> child) {
   _children[i_child] = child;
 }
 
+bool Tree::Storage::get_is_graft() const {
+  return get_packed_Uchar(_data.data(), _n_dim, 0);
+}
+
+void Tree::Storage::set_is_graft(bool is_graft) {
+  put_packed_Uchar(_data.data(), _n_dim, 0, is_graft);
+}
+
 bool Tree::Storage::has_children() const {return _children.size();}
 
 Tree::Connection Tree::Storage::get_connection(int i_face) {
@@ -838,7 +853,6 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
 , _n_total{0}
 , _storage(n_dim)
 , _status{unprocessed}
-, _is_graft{false}
 , _desired_refinement{0}
 {
   HEXED_ASSERT(origin.size() >= n_dim, "`origin` is too small")
@@ -962,8 +976,10 @@ void Tree::set_desired_refinement(int i_dim, int value) {
   _desired_refinement += ((value == -1 ? 2 : value) - orig)*math::pow(3, i_dim);
 }
 
-Tree* Tree::parent() {return (_is_graft || !_storage.parent()) ? nullptr : &_storage.parent().local();}
-Tree* Tree::graft_parent() {return (_is_graft && _storage.parent()) ? &_storage.parent().local() : nullptr;}
+Tree* Tree::parent() {return (_storage.get_is_graft() || !_storage.parent()) ? nullptr : &_storage.parent().local();}
+Tree* Tree::graft_parent() {
+  return (_storage.get_is_graft() && _storage.parent()) ? &_storage.parent().local() : nullptr;
+}
 Tree* Tree::any_parent() {return _storage.parent() ? &_storage.parent().local() : nullptr;}
 
 std::vector<Tree*> Tree::children() {
@@ -989,8 +1005,8 @@ std::vector<Tree*> Tree::unique_children() {
   return c;
 }
 
-bool Tree::is_root(bool graft) {return (graft && _is_graft) || !_storage.parent();}
-bool Tree::is_graft() {return info().root().address().local()._is_graft;}
+bool Tree::is_root(bool graft) {return (graft && _storage.get_is_graft()) || !_storage.parent();}
+bool Tree::is_graft() {return info().is_graft();}
 bool Tree::is_leaf() const {return !_storage.has_children();}
 
 bool Tree::is_refined(int i_dim) {
@@ -1046,7 +1062,7 @@ Tree* Tree::graft(Array<int> ref_level, Array<Int> coords) {
   HEXED_ASSERT(ref_level.size() == n_dim, "`ref_level` has wrong number of entries.")
   _grafts.push_back(std::make_shared<Tree>(n_dim, _root_sz, _orig, ref_level, coords));
   Tree* g = _grafts.back().get();
-  g->_is_graft = true;
+  g->_storage.set_is_graft(true);
   g->_storage.set_parent(*this);
   return g;
 }
@@ -1159,7 +1175,7 @@ void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction
         HEXED_ASSERT(par_addr && par_addr.rank() == world_rank(), "Trees must have a local parent when connected.")
         Tree& par = par_addr.local();
         std::shared_ptr<Tree> child;
-        if (t->_is_graft) {
+        if (t->_storage.get_is_graft()) {
           for (std::shared_ptr<Tree>& c : par._grafts) if (c.get() == t) child = c;
         } else {
           for (int i_child = 0; i_child < _n_vert(); ++i_child) {
@@ -1205,7 +1221,7 @@ void Tree::write(std::string file_name) {
   dims[1] = _n_vert() + 1;
   auto child_dset = file.createDataSet("/children", hdf5_utils::type<Int>(), H5::DataSpace(2, dims));
   dims[0] = 0;
-  traverse([&dims](Tree& t){dims[0] += t._is_graft;});
+  traverse([&dims](Tree& t){dims[0] += t._storage.get_is_graft();});
   dims[1] = 2 + 2*n_dim;
   // The following `DataSet` contains the ref levels and coordinates of grafted `Tree`s
   // in order of increasing `total_index`.
@@ -1220,7 +1236,7 @@ void Tree::write(std::string file_name) {
       }
     }
     hdf5_utils::write<Int>(child_dset, t.total_index(), t._n_vert(), t.get_status());
-    if (t._is_graft) {
+    if (t._storage.get_is_graft()) {
       hdf5_utils::write(graft_dset, graft_row, 0, t.total_index());
       hdf5_utils::write(graft_dset, graft_row, 1, t._storage.parent().info().total_index());
       for (int i_dim = 0; i_dim < t.n_dim; ++i_dim) {
