@@ -126,12 +126,10 @@ Tree::Info Tree::Address::info() {
     MPI_Win_unlock(_rank, Mpi::dynamic_window());
     i._fake_parents.resize(2*_n_dim);
   }
-  i._ref_level.resize(_n_dim);
-  i._coords.resize(_n_dim);
-  for (int i_dim = 0; i_dim < _n_dim; ++i_dim) {
-    i._ref_level[i_dim] = get_packed_int(storage.data(), _n_dim, i_dim);
-    i._coords[i_dim] = get_packed_Int(storage.data(), _n_dim, i_dim);
-  }
+  auto _ref_level = storage.get_ref_level();
+  auto _coords = storage.get_coords();
+  i._ref_level.assign(_ref_level.begin(), _ref_level.end());
+  i._coords.assign(_coords.begin(), _coords.end());
   for (int i_child = 0; i_child < math::pow(2, _n_dim); ++i_child) {
     Address child = storage.child_addr(i_child);
     if (child) i._children.push_back(child);
@@ -630,8 +628,6 @@ Tree& Tree::Container::recv(int rank) {
   Tree& tree = create(n_dim, data0[n_dim], data0(0, n_dim).vector());
   std::memcpy(tree._storage.data() + sizeof(Treestar), storage.data() + sizeof(Treestar),
               storage.size() - sizeof(Treestar));
-  std::memcpy(tree._ref_level.data(), storage.data() + start_int(n_dim), n_dim*sizeof(int));
-  std::memcpy(tree._coords.data(), storage.data() + start_Int(n_dim), n_dim*sizeof(Int));
   Window_t win = Mpi::dynamic_window();
   for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
     Address child = storage.child_addr(i_child);
@@ -728,7 +724,7 @@ Tree::Storage::~Storage() {
   #endif
 }
 
-Array<int> Tree::Storage::get_ref_level() {
+Array<int> Tree::Storage::get_ref_level() const {
   Array<int> ref_level({_n_dim});
   std::memcpy(ref_level.data(), _data.data() + start_int(_n_dim), _n_dim*sizeof(int));
   return ref_level;
@@ -738,7 +734,7 @@ void Tree::Storage::set_ref_level(Array<int> ref_level) {
   std::memcpy(_data.data() + start_int(_n_dim), ref_level.data(), _n_dim*sizeof(int));
 }
 
-Array<Int> Tree::Storage::get_coords() {
+Array<Int> Tree::Storage::get_coords() const {
   Array<Int> coords({_n_dim});
   std::memcpy(coords.data(), _data.data() + start_Int(_n_dim), _n_dim*sizeof(Int));
   return coords;
@@ -857,8 +853,6 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
 , elem(this)
 , element_index{-1}
 , _root_sz{root_size}
-, _ref_level{root_ref_level(0, n_dim).copy()}
-, _coords{root_coords(0, n_dim).copy()}
 , _total_index{-1}
 , _n_total{0}
 , _storage(n_dim)
@@ -868,10 +862,8 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
   HEXED_ASSERT(origin.size() >= n_dim, "`origin` is too small")
   _orig = origin(Eigen::seqN(0, n_dim));
   put_packed_Treestar(_storage.data(), n_dim, 0, this);
-  for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-    put_packed_int(_storage.data(), n_dim, i_dim, _ref_level[i_dim]);
-    put_packed_Int(_storage.data(), n_dim, i_dim, _coords[i_dim]);
-  }
+  _storage.set_ref_level(root_ref_level);
+  _storage.set_coords(root_coords);
   #if HEXED_USE_MPI
   MPI_Get_address(_storage.data(), &_mpi_ptr);
   #else
@@ -954,25 +946,21 @@ Tree::Tree(std::string file_name)
 }
 
 Mat<> Tree::origin() const {return _orig;}
-int Tree::refinement_level() const {return _ref_level.extreme(0);}
+int Tree::refinement_level() const {return _storage.get_ref_level().extreme(0);}
 
-Array<int> Tree::anisotropic_refinement_level() const {return _ref_level.copy();}
-Array<Int> Tree::coordinates() const {return _coords.copy();}
+Array<int> Tree::anisotropic_refinement_level() const {return _storage.get_ref_level();}
+Array<Int> Tree::coordinates() const {return _storage.get_coords();}
 double Tree::nominal_size() const {return nominal_shape().maxCoeff();}
 
 Mat<> Tree::nominal_shape() const {
   Mat<> nom_shape(n_dim);
-  for (int i_dim = 0; i_dim < n_dim; ++i_dim) nom_shape(i_dim) = _root_sz/math::pow(2., _ref_level[i_dim]);
+  auto ref_level = _storage.get_ref_level();
+  for (int i_dim = 0; i_dim < n_dim; ++i_dim) nom_shape(i_dim) = _root_sz/math::pow(2., ref_level[i_dim]);
   return nom_shape;
 }
 
 Mat<> Tree::nominal_position() const {
-  Mat<> pos = _orig;
-  auto shape = nominal_shape();
-  for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-    pos(i_dim) += shape(i_dim)*_coords[i_dim];
-  }
-  return pos;
+  return _orig + nominal_shape().cwiseProduct(coordinates().copy<double>().vector());
 }
 
 Mat<> Tree::center() const {return nominal_position() + .5*nominal_shape();}
@@ -1146,33 +1134,37 @@ void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction
     if (!std::all_of(trees[i_side].begin(), trees[i_side].end(), predicate)) {
       // determine refinement level and coordinates for fake root
       Tree* t0 = trees[i_side][0];
-      Array<int> rl = t0->_ref_level.copy();
-      Array<Int> coords = t0->_coords.copy();
+      Array<int> rl = t0->anisotropic_refinement_level();
+      Array<Int> coords = t0->coordinates();
       for (int i_tree = 0; i_tree < _n_vert()/2; ++i_tree) {
         Tree* t = trees[i_side][i_tree];
+        Array<int> arl = t->anisotropic_refinement_level();
+        Array<Int> c = t->coordinates();
         for (int i_dim = 0; i_dim < n_dim - 1; ++i_dim) {
           int j_dim = i_dim + (i_dim >= dir.i_dim[i_side]);
           int coord_diff = math::row_coordinate(n_dim - 1, 2, i_dim, i_tree);
           Tree* neighbor = trees[i_side][i_tree - coord_diff*math::stride(n_dim - 1, 2, i_dim)];
           if (coord_diff && (t != neighbor)) {
-            rl[j_dim] = t->_ref_level[j_dim] - 1;
-            HEXED_ASSERT(math::mod<Int>(t->_coords[j_dim], 2) == 1,
+            rl[j_dim] = arl[j_dim] - 1;
+            HEXED_ASSERT(math::mod<Int>(c[j_dim], 2) == 1,
                          "Coordinate of greater element in refined graft connection must be odd.")
-            coords[j_dim] = (t->_coords[j_dim] - 1)/2;
+            coords[j_dim] = (c[j_dim] - 1)/2;
           }
         }
       }
       // check that refinement levels and coordinates of other trees are compatible
       for (int i_tree = 0; i_tree < _n_vert()/2; ++i_tree) {
         Tree* t = trees[i_side][i_tree];
+        Array<int> arl = t->anisotropic_refinement_level();
+        Array<Int> c = t->coordinates();
         for (int i_dim = 0; i_dim < n_dim - 1; ++i_dim) {
           int j_dim = i_dim + (i_dim >= dir.i_dim[i_side]);
           int coord_diff = math::row_coordinate(n_dim - 1, 2, i_dim, i_tree);
           Tree* neighbor = trees[i_side][i_tree - math::sign(coord_diff)*math::stride(n_dim - 1, 2, i_dim)];
           int ref = t != neighbor;
-          HEXED_ASSERT(t->_ref_level[j_dim] == rl[j_dim] + ref,
+          HEXED_ASSERT(arl[j_dim] == rl[j_dim] + ref,
                        "Incompatible refinement level in graft connection.")
-          HEXED_ASSERT(t->_coords[j_dim] == coords[j_dim] + ref*(coords[j_dim] + coord_diff),
+          HEXED_ASSERT(c[j_dim] == coords[j_dim] + ref*(coords[j_dim] + coord_diff),
                        "Incompatible coordinates in graft connection.")
         }
       }
@@ -1249,9 +1241,11 @@ void Tree::write(std::string file_name) {
     if (t._storage.get_is_graft()) {
       hdf5_utils::write(graft_dset, graft_row, 0, t.total_index());
       hdf5_utils::write(graft_dset, graft_row, 1, t._storage.parent().info().total_index());
+      Array<int> arl = t.anisotropic_refinement_level();
+      Array<Int> c = t.coordinates();
       for (int i_dim = 0; i_dim < t.n_dim; ++i_dim) {
-        hdf5_utils::write<Int>(graft_dset, graft_row, 2 + i_dim, t._ref_level[i_dim]);
-        hdf5_utils::write(graft_dset, graft_row, 2 + t.n_dim + i_dim, t._coords[i_dim]);
+        hdf5_utils::write<Int>(graft_dset, graft_row, 2 + i_dim, arl[i_dim]);
+        hdf5_utils::write(graft_dset, graft_row, 2 + t.n_dim + i_dim, c[i_dim]);
       }
       ++graft_row;
     }
@@ -1393,8 +1387,8 @@ std::vector<Tree*> Tree::_refine(std::vector<bool> dims) {
       redundant = redundant || (!dims[i_dim] && math::row_coordinate(n_dim, 2, i_dim, i_child));
     }
     if (redundant) continue;
-    Array<int> ref_level = _ref_level.copy();
-    Array<Int> coords = _coords.copy();
+    Array<int> ref_level = anisotropic_refinement_level();
+    Array<Int> coords = coordinates();
     for (int i_dim = 0; i_dim < n_dim; ++i_dim) if (dims[i_dim]) {
       ref_level[i_dim] += 1;
       coords[i_dim] *= 2;

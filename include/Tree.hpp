@@ -199,9 +199,9 @@ class Tree : public Mortal {
     public:
     Storage(int n_dim);
     virtual ~Storage();
-    Array<int> get_ref_level();
+    Array<int> get_ref_level() const;
     void set_ref_level(Array<int>);
-    Array<Int> get_coords();
+    Array<Int> get_coords() const;
     void set_coords(Array<Int>);
     Address parent();
     Address child_addr(int i_child);
@@ -485,8 +485,6 @@ class Tree : public Mortal {
 
   Mat<> _orig;
   double _root_sz;
-  Array<int> _ref_level;
-  Array<Int> _coords;
   Int _total_index;
   Int _n_total;
   Storage _storage;
