@@ -620,7 +620,8 @@ TEST_CASE("Tree") {
   }
 
   SECTION("2D grafting") {
-    hexed::Tree tree(2, .9, hexed::Mat<2>{.2, .1});
+    hexed::Tree::Container container;
+    hexed::Tree& tree = container.create(2, .9, hexed::Mat<2>{.2, .1});
     REQUIRE(!tree.is_graft());
     auto graft0 = tree.graft(hexed::Array<int>::make(0, 0), hexed::Array<hexed::Int>::make(-1, -1));
     REQUIRE(graft0->is_root());
@@ -687,6 +688,86 @@ TEST_CASE("Tree") {
       REQUIRE(cn.direction == hexed::Connection_direction{{0, 1}, {1, 0}});
     }
     tree.refine();
+
+    if (hexed::world_size() >= 4) { // this section involves ranks [0, 4)
+      if (hexed::world_rank() == 0) {
+        hexed::world_barrier();
+        container.send(*graft0->children()[3], 1);
+        hexed::world_barrier();
+        container.send(*tree.children()[0], 2);
+        hexed::world_barrier();
+        container.send(*graft0, 3);
+        hexed::world_barrier();
+        hexed::world_barrier();
+        container.recv(1);
+        hexed::world_barrier();
+        container.recv(2);
+        hexed::world_barrier();
+        graft0 = &container.recv(3);
+        hexed::world_barrier();
+      } else if (hexed::world_rank() == 1) {
+        hexed::world_barrier();
+        auto& gc3 = container.recv(0);
+        hexed::world_barrier();
+        hexed::world_barrier();
+        hexed::world_barrier();
+        REQUIRE(gc3.info().parent());
+        auto par_neighbor = gc3.info().parent().info().find_neighbor(1);
+        REQUIRE(par_neighbor);
+        auto neighbor = gc3.info().find_neighbor(1);
+        REQUIRE(neighbor);
+        REQUIRE(neighbor.address().rank() == 2);
+        REQUIRE_THAT(neighbor.ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
+        REQUIRE_THAT(neighbor.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{0, 0}));
+        hexed::world_barrier();
+        container.send(gc3, 0);
+        hexed::world_barrier();
+        hexed::world_barrier();
+        hexed::world_barrier();
+      } else if (hexed::world_rank() == 2) {
+        hexed::world_barrier();
+        hexed::world_barrier();
+        auto& tc0 = container.recv(0);
+        hexed::world_barrier();
+        hexed::world_barrier();
+        auto neighbor = tc0.info().find_neighbor(2);
+        REQUIRE(neighbor);
+        REQUIRE(neighbor.address().rank() == 1);
+        REQUIRE_THAT(neighbor.ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
+        REQUIRE_THAT(neighbor.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{-1, -1}));
+        hexed::world_barrier();
+        hexed::world_barrier();
+        container.send(tc0, 0);
+        hexed::world_barrier();
+        hexed::world_barrier();
+      } else if (hexed::world_rank() == 3) {
+        hexed::world_barrier();
+        hexed::world_barrier();
+        hexed::world_barrier();
+        auto& g = container.recv(0);
+        hexed::world_barrier();
+        auto neighbor = g.info().find_neighbor(1);
+        REQUIRE(neighbor);
+        REQUIRE(neighbor.address().rank() == 2);
+        REQUIRE_THAT(neighbor.ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
+        REQUIRE_THAT(neighbor.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{0, 0}));
+        hexed::world_barrier();
+        hexed::world_barrier();
+        hexed::world_barrier();
+        container.send(g, 0);
+        hexed::world_barrier();
+      } else {
+        hexed::world_barrier();
+        hexed::world_barrier();
+        hexed::world_barrier();
+        hexed::world_barrier();
+        hexed::world_barrier();
+        hexed::world_barrier();
+        hexed::world_barrier();
+        hexed::world_barrier();
+      }
+    }
+
     REQUIRE(graft0->children()[2]->info().find_neighbor(1).address() == tree.children()[2]);
     REQUIRE_THAT(graft0->children()[2]->info().find_neighbors(1),
                  Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{tree.children()[2]}));
