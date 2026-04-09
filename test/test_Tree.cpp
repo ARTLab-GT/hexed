@@ -854,6 +854,44 @@ TEST_CASE("Tree") {
     REQUIRE_THAT(graft0->anisotropic_refinement_level(), Catch::Matchers::RangeEquals(std::vector<int>{0, 1}));
     tree.connect({tree.children()[1], graft0}, {{0, 1}, {0, 0}});
     graft0->refine();
+
+    if (hexed::world_size() >= 3) { // this section requires ranks [0, 3)
+      if (hexed::world_rank() == 0) {
+        auto orig_ref_level = tree.children()[1]->info().ref_level();
+        auto orig_coords = tree.children()[1]->info().coords();
+        container.send(*tree.children()[1], 1);
+        hexed::world_barrier();
+        auto neighbor = graft0->children()[0]->info().find_neighbor(2);
+        REQUIRE(neighbor);
+        REQUIRE(neighbor.address().rank() == 2);
+        REQUIRE_THAT(neighbor.ref_level(), Catch::Matchers::RangeEquals(orig_ref_level()));
+        REQUIRE_THAT(neighbor.coords(), Catch::Matchers::RangeEquals(orig_coords()));
+        hexed::world_barrier();
+        auto& child1 = container.recv(2);
+        REQUIRE(graft0->any_parent() == &child1);
+        REQUIRE(tree.children()[1] == &child1);
+        REQUIRE(container.size() == 1);
+      } else if (hexed::world_rank() == 1) {
+        auto& child1 = container.recv(0);
+        container.send(child1, 2);
+        hexed::world_barrier();
+        hexed::world_barrier();
+      } else if (hexed::world_rank() == 2) {
+        auto& child1 = container.recv(1);
+        hexed::world_barrier();
+        auto neighbor = child1.info().find_neighbor(0);
+        REQUIRE(neighbor);
+        REQUIRE(neighbor.address().rank() == 0);
+        REQUIRE_THAT(neighbor.ref_level(), Catch::Matchers::RangeEquals(graft0->children()[0]->info().ref_level()));
+        REQUIRE_THAT(neighbor.coords(), Catch::Matchers::RangeEquals(graft0->children()[0]->info().coords()));
+        hexed::world_barrier();
+        container.send(child1, 0);
+      } else {
+        hexed::world_barrier();
+        hexed::world_barrier();
+      }
+    }
+
     REQUIRE(!graft0->children()[1]->is_root(true));
     REQUIRE(!graft0->children()[1]->is_root(false));
     REQUIRE(graft0->children()[1]->info().root() == graft0);
