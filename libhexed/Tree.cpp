@@ -623,14 +623,12 @@ Tree& Tree::Container::recv(int rank) {
   MPI_Recv(&n_dim, 1, MPI_INT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   Array<double> data0({n_dim + 1});
   MPI_Recv(data0.data(), data0.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-  Storage storage(n_dim);
-  MPI_Recv(storage.data(), storage.size(), MPI_BYTE, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   Tree& tree = create(n_dim, data0[n_dim], data0(0, n_dim).vector());
-  std::memcpy(tree._storage.data() + sizeof(Treestar), storage.data() + sizeof(Treestar),
-              storage.size() - sizeof(Treestar));
+  MPI_Recv(tree._storage.data(), tree._storage.size(), MPI_BYTE, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  put_packed_Treestar(tree._storage.data(), n_dim, 0, &tree);
   Window_t win = Mpi::dynamic_window();
   for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
-    Address child = storage.child_addr(i_child);
+    Address child = tree._storage.child_addr(i_child);
     if (child) {
       tree._storage.allocate_children();
       if (child.rank() == world_rank()) {
@@ -649,7 +647,7 @@ Tree& Tree::Container::recv(int rank) {
   }
   if (tree._storage.has_children()) {
     for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
-      Address child = storage.child_addr(i_child);
+      Address child = tree._storage.child_addr(i_child);
       if (child.is_local()) {
         _trees.erase(child.remote());
       }
@@ -659,7 +657,7 @@ Tree& Tree::Container::recv(int rank) {
   MPI_Recv(&old_addr, 1, MPI_AINT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   Address new_addr(tree);
   for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
-    Connection con = storage.get_connection(i_face);
+    Connection con = tree._storage.get_connection(i_face);
     if (con) {
       for (int i_side = 0; i_side < 2; ++i_side) if (con.trees[i_side] == Address(n_dim, rank, old_addr)) {
         con.trees[i_side] = Address(tree);
@@ -679,7 +677,7 @@ Tree& Tree::Container::recv(int rank) {
       }
     }
   }
-  Address parent = storage.parent();
+  Address parent = tree._storage.parent();
   if (parent) {
     if (tree._storage.get_is_graft()) {
       if (parent.is_local()) parent.local()._grafts.push_back(_trees[tree._mpi_ptr]);
