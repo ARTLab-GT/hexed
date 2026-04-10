@@ -88,9 +88,12 @@ Tree::Address::Address(int n_dim, int rank, Mpi_ptr ptr) : _n_dim{n_dim}, _rank{
     int sz = sizeof(Tree*);
     std::vector<std::byte> data(sz);
     #if HEXED_USE_MPI
-    MPI_Win_lock(MPI_LOCK_SHARED, _rank, 0, Mpi::dynamic_window());
-    MPI_Get(data.data(), sz, MPI_BYTE, _rank, _remote, sz, MPI_BYTE, Mpi::dynamic_window());
-    MPI_Win_unlock(_rank, Mpi::dynamic_window());
+    #pragma omp critical(hexed_tree)
+    {
+      MPI_Win_lock(MPI_LOCK_SHARED, _rank, 0, Mpi::dynamic_window());
+      MPI_Get(data.data(), sz, MPI_BYTE, _rank, _remote, sz, MPI_BYTE, Mpi::dynamic_window());
+      MPI_Win_unlock(_rank, Mpi::dynamic_window());
+    }
     #else
     std::memcpy(data.data(), reinterpret_cast<std::byte*>(_remote), sz);
     #endif
@@ -744,6 +747,7 @@ Tree& Tree::Container::recv(int rank) {
 
 Tree::Storage::Storage(int n_dim) : _n_dim{n_dim}, _data(rma_size(n_dim), std::byte{0}) {
   #if HEXED_USE_MPI
+  #pragma omp critical(hexed_tree)
   HEXED_ASSERT(MPI_Win_attach(Mpi::dynamic_window(), _data.data(), _data.size()) == MPI_SUCCESS,
                "Window attach failed.")
   #endif
@@ -751,6 +755,7 @@ Tree::Storage::Storage(int n_dim) : _n_dim{n_dim}, _data(rma_size(n_dim), std::b
 
 Tree::Storage::~Storage() {
   #if HEXED_USE_MPI
+  #pragma omp critical(hexed_tree)
   MPI_Win_detach(Mpi::dynamic_window(), _data.data());
   #endif
 }
@@ -896,6 +901,7 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
   _storage.set_ref_level(root_ref_level);
   _storage.set_coords(root_coords);
   #if HEXED_USE_MPI
+  #pragma omp critical(hexed_tree)
   MPI_Get_address(_storage.data(), &_mpi_ptr);
   #else
   _mpi_ptr = reinterpret_cast<Mpi_ptr>(_storage.data());
