@@ -874,11 +874,34 @@ void Tree::Storage::set_child(int i_child, std::shared_ptr<Tree> child) {
 }
 
 bool Tree::Storage::get_is_graft() const {
-  return get_packed_Uchar(_data, _n_dim, 0);
+  return get_packed_Uchar(_data, _n_dim, 0)%2;
 }
 
 void Tree::Storage::set_is_graft(bool is_graft) {
-  put_packed_Uchar(_data, _n_dim, 0, is_graft);
+  Uchar packed = get_packed_Uchar(_data, _n_dim, 0);
+  packed += is_graft - packed%2;
+  put_packed_Uchar(_data, _n_dim, 0, packed);
+}
+
+Array<int> Tree::Storage::get_desired_refinement() const {
+  Uchar packed = get_packed_Uchar(_data, _n_dim, 0);
+  Array<int> des_ref({_n_dim});
+  for (int i_dim = 0; i_dim < _n_dim; ++i_dim) {
+    int component = packed/(2*math::pow(3, i_dim))%3;
+    des_ref = component == 2 ? -1 : component;
+  }
+  return des_ref;
+}
+
+void Tree::Storage::set_desired_refinement(Array<int> des_ref) {
+  HEXED_ASSERT(des_ref.size() == _n_dim, "Desired refinement has wrong dimensionality.")
+  Uchar packed = get_packed_Uchar(_data, _n_dim, 0);
+  for (int i_dim = 0; i_dim < _n_dim; ++i_dim) {
+    HEXED_ASSERT(des_ref[i_dim] >= -1 && des_ref[i_dim] <= 1, "invalid desired refinement value")
+    int orig = packed/(2*math::pow(3, i_dim))%3;
+    packed += ((des_ref[i_dim] == -1 ? 2 : des_ref[i_dim]) - orig)*2*math::pow(3, i_dim);
+  }
+  put_packed_Uchar(_data, _n_dim, 0, packed);
 }
 
 bool Tree::Storage::has_children() const {return _children.size();}

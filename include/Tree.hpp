@@ -224,6 +224,8 @@ class Tree : public Mortal {
     void set_fake_parent(int i_face, Address);
     bool get_is_graft() const;
     void set_is_graft(bool);
+    Array<int> get_desired_refinement() const;
+    void set_desired_refinement(Array<int>);
     std::byte* data();
     int size() const;
     static Int total_attached;

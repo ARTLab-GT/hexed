@@ -103,6 +103,8 @@ TEST_CASE("Tree") {
     storage2.set_connection(3, {{child0, *child3}, dir});
     auto con = storage2.get_connection(3);
     storage2.set_fake_parent(3, parent);
+    storage2.set_is_graft(true);
+    storage2.set_desired_refinement(hexed::Array<int>::make(-1, -1));
     // check data is read correctly
     REQUIRE_THAT(storage2.get_ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{3, 4}));
     REQUIRE_THAT(storage2.get_coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1309, 63}));
@@ -120,6 +122,11 @@ TEST_CASE("Tree") {
     REQUIRE(con.trees[1] == child3.get());
     REQUIRE(con.direction == dir);
     REQUIRE(storage2.get_fake_parent(3) == parent);
+    REQUIRE(storage2.get_is_graft());
+    REQUIRE_THAT(storage2.get_desired_refinement(), Catch::Matchers::RangeEquals(std::vector<int>{-1, -1}));
+    storage2.set_is_graft(false);
+    REQUIRE(!storage2.get_is_graft());
+    REQUIRE_THAT(storage2.get_desired_refinement(), Catch::Matchers::RangeEquals(std::vector<int>{-1, -1}));
     // test modifying things
     SECTION("overwriting children with another child") {
       storage2.set_child(3, child0);
