@@ -80,28 +80,28 @@ void write_connection(int n_dim, std::byte* data, int i_face, Tree::Connection c
   }
 }
 
-Tree::Address::Address() : _n_dim{0}, _rank{world_rank()}, _local{nullptr}, _remote{0} {}
+Tree::Address::Address() : _n_dim{0}, _rank{world_rank()}, _local{nullptr}, _remote{Mpi_nullptr} {}
 Tree::Address::Address(Tree& t) : _n_dim{t.n_dim}, _rank{world_rank()}, _local{&t}, _remote{t._mpi_ptr} {}
 
 Tree::Address::Address(int n_dim, int rank, Mpi_ptr ptr) : _n_dim{n_dim}, _rank{rank}, _local{nullptr}, _remote{ptr} {
-  #if HEXED_USE_MPI
-  if (_rank == world_rank() && _remote != 0) {
+  if (_rank == world_rank() && _remote != Mpi_nullptr) {
     int sz = sizeof(Tree*);
     std::vector<std::byte> data(sz);
+    #if HEXED_USE_MPI
     MPI_Win_lock(MPI_LOCK_SHARED, _rank, 0, Mpi::dynamic_window());
     MPI_Get(data.data(), sz, MPI_BYTE, _rank, _remote, sz, MPI_BYTE, Mpi::dynamic_window());
     MPI_Win_unlock(_rank, Mpi::dynamic_window());
+    #else
+    std::memcpy(data.data(), reinterpret_cast<std::byte*>(_remote), sz);
+    #endif
     _local = get_packed_Treestar(data.data(), n_dim, 0);
   }
-  #else
-  HEXED_THROW("Remote addresses require MPI.")
-  #endif
 }
 
 Tree::Info Tree::Address::info() {
   Info i;
   i._address = *this;
-  if (_remote == 0) {
+  if (_remote == Mpi_nullptr) {
     i._element_index = -1;
     i._total_index = -1;
     i._n_total = 0;
@@ -121,10 +121,14 @@ Tree::Info Tree::Address::info() {
     i._desired_refinement = _local->_desired_refinement;
     std::memcpy(storage.data(), _local->_storage.data(), storage.size());
   } else {
+    #if HEXED_USE_MPI
     MPI_Win_lock(MPI_LOCK_SHARED, _rank, 0, Mpi::dynamic_window());
     MPI_Get(storage.data(), storage.size(), MPI_BYTE, _rank, _remote, storage.size(), MPI_BYTE, Mpi::dynamic_window());
     MPI_Win_unlock(_rank, Mpi::dynamic_window());
     i._fake_parents.resize(2*_n_dim);
+    #else
+    HEXED_THROW("Remote addresses require MPI.")
+    #endif
   }
   auto _ref_level = storage.get_ref_level();
   auto _coords = storage.get_coords();
@@ -149,11 +153,11 @@ Tree& Tree::Address::local() {
 }
 
 bool Tree::Address::is_local() const {
-  return _remote && _rank == world_rank();
+  return _remote != Mpi_nullptr && _rank == world_rank();
 }
 
 Tree::Address::operator bool() const {
-  return _remote;
+  return _remote != Mpi_nullptr;
 }
 
 bool operator==(const Tree::Address addr0, const Tree::Address addr1) {
@@ -894,7 +898,7 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
   #if HEXED_USE_MPI
   MPI_Get_address(_storage.data(), &_mpi_ptr);
   #else
-  _mpi_ptr = _storage.data();
+  _mpi_ptr = reinterpret_cast<Mpi_ptr>(_storage.data());
   #endif
   for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
     _storage.set_connection(i_face, Connection());

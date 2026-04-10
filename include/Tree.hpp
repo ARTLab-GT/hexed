@@ -2,6 +2,7 @@
 #define HEXED_TREE_HPP_
 
 #include <memory>
+#include <map>
 #include "math.hpp"
 #include "Element.hpp"
 #include "Array.hpp"

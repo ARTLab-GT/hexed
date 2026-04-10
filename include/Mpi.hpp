@@ -11,9 +11,11 @@ namespace hexed {
 const MPI_Datatype mpi_Int = MPI_LONG;
 typedef MPI_Win Window_t;
 typedef MPI_Aint Mpi_ptr;
+const Mpi_ptr Mpi_nullptr = 0;
 #else
 typedef int Window_t;
 typedef std::uintptr_t Mpi_ptr;
+const Mpi_ptr Mpi_nullptr = reinterpret_cast<Mpi_ptr>(nullptr);
 #endif
 
 class Mpi {
