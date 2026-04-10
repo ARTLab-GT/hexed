@@ -82,7 +82,7 @@ TEST_CASE("Tree") {
   REQUIRE(children[1]->children().empty());
 
   SECTION("Storage") {
-    hexed::Tree::Storage storage2(2);
+    hexed::Tree::Storage storage2(2, true);
     // initial checks
     REQUIRE(!storage2.parent());
     REQUIRE(!storage2.has_children());

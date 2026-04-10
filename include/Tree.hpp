@@ -198,7 +198,12 @@ class Tree : public Mortal {
 
   class Storage {
     public:
-    Storage(int n_dim);
+    Storage(int n_dim, bool attach);
+    Storage(int n_dim, std::byte* data);
+    Storage(const Storage&) = delete;
+    Storage(Storage&&) = delete;
+    Storage& operator=(const Storage&) = delete;
+    Storage& operator=(Storage&&) = delete;
     virtual ~Storage();
     Array<int> get_ref_level() const;
     void set_ref_level(Array<int>);
@@ -221,9 +226,12 @@ class Tree : public Mortal {
     void set_is_graft(bool);
     std::byte* data();
     int size() const;
+    static Int total_attached;
     private:
     int _n_dim;
-    std::vector<std::byte> _data;
+    bool _attached;
+    std::vector<std::byte> _storage;
+    std::byte* _data;
     std::vector<std::shared_ptr<Tree>> _children;
   };
 

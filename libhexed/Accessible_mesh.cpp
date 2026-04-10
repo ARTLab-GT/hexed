@@ -1823,6 +1823,7 @@ bool Accessible_mesh::is_surface(Tree* t) {
 void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::shared_ptr<Flow_bc> surface_bc,
                                   Eigen::VectorXd flood_fill_start) {
   printers::info("  Incorporating surface geometry...\n");
+  printers::info("total attached: ", Tree::Storage::total_attached, "\n");
   // take ownership of the surface geometries (do this first to avoid memory leak)
   bound_conds.push_back(surface_bc);
   surf_geom = geometry;
