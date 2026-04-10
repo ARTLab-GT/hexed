@@ -12,7 +12,7 @@ typedef unsigned char Uchar;
 
 int rma_size(int n_dim) {
   return sizeof(Treestar) + (1 + math::pow(2, n_dim) + 6*n_dim)*(sizeof(int) + sizeof(Mpi_ptr))
-         + n_dim*(sizeof(int) + sizeof(Int)) + 5*2*n_dim*sizeof(Schar) + sizeof(Uchar);
+         + (n_dim + 1)*(sizeof(int) + sizeof(Int)) + 5*2*n_dim*sizeof(Schar) + sizeof(Uchar);
 }
 
 int start_Treestar(int n_dim) {
@@ -28,11 +28,11 @@ int start_Int(int n_dim) {
 }
 
 int start_int(int n_dim) {
-  return start_Int(n_dim) + n_dim*sizeof(Int);
+  return start_Int(n_dim) + (n_dim + 1)*sizeof(Int);
 }
 
 int start_Schar(int n_dim) {
-  return start_int(n_dim) + (1 + math::pow(2, n_dim) + 7*n_dim)*sizeof(int);
+  return start_int(n_dim) + (2 + math::pow(2, n_dim) + 7*n_dim)*sizeof(int);
 }
 
 int start_Uchar(int n_dim) {
@@ -108,13 +108,13 @@ Tree::Info Tree::Address::info() {
     i._element_index = -1;
     i._total_index = -1;
     i._n_total = 0;
+    i._status = unprocessed;
     i._is_graft = false;
     return i;
   }
   Storage storage(_n_dim, false);
   if (_rank == world_rank()) {
     HEXED_ASSERT(_local, "Local pointer should be available.")
-    i._element_index = _local->element_index;
     i._total_index = _local->total_index();
     i._n_total = _local->n_total();
     for (int i_face = 0; i_face < 2*_n_dim; ++i_face) {
@@ -134,6 +134,8 @@ Tree::Info Tree::Address::info() {
     HEXED_THROW("Remote addresses require MPI.")
     #endif
   }
+  i._element_index = storage.get_elem_index();
+  i._status = storage.get_status();
   auto rl = storage.get_ref_level();
   auto c = storage.get_coords();
   auto des_ref = storage.get_desired_refinement();
@@ -934,6 +936,22 @@ void Tree::Storage::set_fake_parent(int i_face, Address parent) {
   put_packed_Mpi_ptr(_data, _n_dim, 1 + math::pow(2, _n_dim) + 4*_n_dim + i_face, parent.remote());
 }
 
+Int Tree::Storage::get_elem_index() const {
+  return get_packed_Int(_data, _n_dim, _n_dim);
+}
+
+void Tree::Storage::set_elem_index(Int value) {
+  put_packed_Int(_data, _n_dim, _n_dim, value);
+}
+
+int Tree::Storage::get_status() const {
+  return get_packed_int(_data, _n_dim, 1 + math::pow(2, _n_dim) + 7*_n_dim);
+}
+
+void Tree::Storage::set_status(int value) {
+  put_packed_int(_data, _n_dim, 1 + math::pow(2, _n_dim) + 7*_n_dim, value);
+}
+
 std::byte* Tree::Storage::data() {
   return _data;
 }
@@ -965,12 +983,10 @@ bool Tree::Connection_neighbors::valid() {
 Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Array<Int> root_coords)
 : n_dim{nd}
 , elem(this)
-, element_index{-1}
 , _root_sz{root_size}
 , _total_index{-1}
 , _n_total{0}
 , _storage(n_dim, true)
-, _status{unprocessed}
 {
   HEXED_ASSERT(origin.size() >= n_dim, "`origin` is too small")
   _orig = origin(Eigen::seqN(0, n_dim));
@@ -987,6 +1003,8 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
     _storage.set_connection(i_face, Connection());
     _storage.set_fake_parent(i_face, Address());
   }
+  set_element_index(-1);
+  set_status(unprocessed);
 }
 
 Tree::Tree(std::string file_name)
@@ -1445,11 +1463,11 @@ void Tree::visualize(std::string format, std::string name) {
 }
 
 int Tree::get_status() {
-  return _status;
+  return _storage.get_status();
 }
 
 void Tree::set_status(int new_status) {
-  _status = new_status;
+  _storage.set_status(new_status);
 }
 
 void Tree::flood_fill(int new_status) {
@@ -1464,8 +1482,8 @@ void Tree::flood_fill(int new_status) {
     // if it isn't, set its _status and add all it's neighbors to the queue.
     // this could result in some cells being in the queue multiple times,
     // but that's not a problem.
-    if (t->_status == unprocessed) {
-      t->_status = new_status;
+    if (t->get_status() == unprocessed) {
+      t->set_status(new_status);
       for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
         for (int sign : {-1, 1}) {
           Array<int> direct({n_dim});
@@ -1481,7 +1499,7 @@ void Tree::flood_fill(int new_status) {
 }
 
 void Tree::clear_status() {
-  _status = unprocessed;
+  set_status(unprocessed);
   if (!is_leaf()) {
     for (int i_child = 0; i_child < _n_vert(); ++i_child) _storage.child_addr(i_child).local().clear_status();
   }

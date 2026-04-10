@@ -1331,8 +1331,8 @@ void Accessible_mesh::_update_indices() {
   tree->update_indices();
   Int i_elem = 0;
   auto task = [&i_elem](Tree& t){
-    if (t.elem) t.element_index = i_elem++;
-    else t.element_index = -1;
+    if (t.elem) t.set_element_index(i_elem++);
+    else t.set_element_index(-1);
   };
   tree->traverse(task);
 }
@@ -1873,12 +1873,12 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
 
 Element& Accessible_mesh::_find_element(Int index) {
   auto comp = [](const std::unique_ptr<Element>& ptr, Int index) {
-    return ptr->tree->element_index < index;
+    return ptr->tree->element_index() < index;
   };
   Element* elem = nullptr;
   for (bool is_def : {0, 1}) {
     auto it = std::lower_bound(_elements[is_def].begin(), _elements[is_def].end(), index, comp);
-    if (it != _elements[is_def].end()) if ((**it).tree->element_index == index) elem = it->get();
+    if (it != _elements[is_def].end()) if ((**it).tree->element_index() == index) elem = it->get();
   }
   HEXED_ASSERT(elem, str_cat("Element ", index, " not found on rank ", world_rank(), "."))
   return *elem;
@@ -1953,7 +1953,7 @@ void Accessible_mesh::connect_new() {
   if (world_rank() == 0) {
     std::vector<Int> n_cons(world_size(), 0);
     auto task = [&n_cons, &connect_indices, this](Tree& t) {
-      if (t.element_index < 0) return;
+      if (t.element_index() < 0) return;
       for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
         if (t.info().find_neighbor(i_face)) {
           Tree::Connection_neighbors neighbs;
@@ -1979,7 +1979,7 @@ void Accessible_mesh::connect_new() {
               }
             }
           }
-          if (valid && t.element_index == min_index) {
+          if (valid && t.element_index() == min_index) {
             if (ranks.count(0) == ranks.size()) {
               _connect(neighbs.elements(), neighbs.direction, "connect_new");
             } else {
@@ -2021,14 +2021,14 @@ void Accessible_mesh::connect_new() {
             }
           }
         } else {
-          int rank = _get_rank(t.element_index);
+          int rank = _get_rank(t.element_index());
           if (rank == 0) {
             if (t.elem->active_shape().boundary_face() != i_face) {
               _connect_boundary(*t.elem, i_face/2, i_face%2, i_face);
             }
           } else {
             #if HEXED_USE_MPI
-            std::vector<Int> data {t.element_index, i_face};
+            std::vector<Int> data {t.element_index(), i_face};
             MPI_Send(data.data(), data.size(), mpi_Int, rank, tag_boundary_connection, MPI_COMM_WORLD);
             #endif
           }
@@ -3439,7 +3439,7 @@ void Accessible_mesh::balance_load() {
       if (!t.elem) return;
       current_weight += elem_weight(*t.elem);
       auto& elem = *t.elem;
-      t.element_index = i_elem;
+      t.set_element_index(i_elem);
       if (rank == 0) {
         elem.record = 0;
       } else {
@@ -3492,7 +3492,7 @@ void Accessible_mesh::balance_load() {
     purge();
     for (auto& elems : _elements) {
       auto comp = [](std::unique_ptr<Element>& elem0, std::unique_ptr<Element>& elem1) {
-        return elem0->tree->element_index < elem1->tree->element_index;
+        return elem0->tree->element_index() < elem1->tree->element_index();
       };
       std::sort(elems.begin(), elems.end(), comp);
     }
@@ -3512,7 +3512,9 @@ void Accessible_mesh::balance_load() {
       auto& elem = _add_element(*_supporting_trees.back(), data_light[params.n_dim]);
       elem.set_mask(data_light[params.n_dim + 1]);
       int bf = data_light[params.n_dim + 2];
-      MPI_Recv(&elem.tree->element_index, 1, mpi_Int, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+      Int elem_ind;
+      MPI_Recv(&elem_ind, 1, mpi_Int, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+      elem.tree->set_element_index(elem_ind);
       MPI_Recv(elem.state(), state_size, MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
       if (elem.deformed()) {
         Array<double> shape_data({vert_size + 6 + 2*params.n_dim});

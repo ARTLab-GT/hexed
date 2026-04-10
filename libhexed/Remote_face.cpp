@@ -35,7 +35,7 @@ Remote_face::Remote_face(int rank, Storage_params params, Int i_elem, int i_face
 Int get_index(Face& f) {
   HEXED_ASSERT(f.element(), "Face is not associated with an element.")
   HEXED_ASSERT(f.element()->tree, "Element does not have a tree.")
-  return f.element()->tree->element_index;
+  return f.element()->tree->element_index();
 }
 
 Remote_face::Remote_face(int rank, Face& f)

@@ -146,11 +146,13 @@ TEST_CASE("Tree") {
   }
 
   SECTION("local addressing") {
-    tree2.element_index = 3;
+    tree2.set_element_index(3);
+    tree2.set_status(5);
     hexed::Tree::Address addr0(tree2);
     REQUIRE(&addr0.local() == &tree2);
     auto info = addr0.info();
     REQUIRE(info.element_index() == 3);
+    REQUIRE(info.get_status() == 5);
     REQUIRE(info.n_dim() == 2);
     REQUIRE_THAT(info.ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{0, 0}));
     REQUIRE_THAT(info.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{0, 0}));
@@ -286,6 +288,8 @@ TEST_CASE("Tree") {
         if (hexed::world_rank() == 0) {
           uc[1]->set_desired_refinement(0, -1);
           uc[1]->set_desired_refinement(1, -1);
+          uc[1]->set_element_index(109);
+          uc[1]->set_status(2);
           container.send(uc[1]->info().address(), 1);
           container.send(*child, 2);
           REQUIRE(container.size() == 2); // tree and uc[0]
@@ -356,6 +360,9 @@ TEST_CASE("Tree") {
           REQUIRE(!uc1.info().find_neighbor(1));
           REQUIRE(uc1.info().get_desired_refinement(0) == -1);
           REQUIRE(uc1.info().get_desired_refinement(1) == -1);
+          REQUIRE(uc1.info().element_index() == 109);
+          REQUIRE(uc1.element_index() == 109);
+          REQUIRE(uc1.info().get_status() == 2);
           hexed::world_barrier();
           hexed::world_barrier();
           hexed::world_barrier();
@@ -406,6 +413,8 @@ TEST_CASE("Tree") {
           REQUIRE_THAT(uc1.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1, 1}));
           REQUIRE(uc1.parent() == parent);
           REQUIRE_THAT(uc1.desired_refinement_level(), Catch::Matchers::RangeEquals(std::vector<int>{0, 1}));
+          REQUIRE(uc1.element_index() == 109);
+          REQUIRE(uc1.get_status() == 2);
           hexed::world_barrier();
           container.send(uc0, 0);
           hexed::world_barrier();

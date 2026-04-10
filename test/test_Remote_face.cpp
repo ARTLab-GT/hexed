@@ -22,7 +22,7 @@ TEST_CASE("Remote_face") {
     if (hexed::world_size() > 2 && hexed::world_rank() == 2) {
       hexed::Tree tree(2, .7);
       hexed::Element elem(params, tree, false);
-      tree.element_index = 60;
+      tree.set_element_index(60);
       hexed::Face& face = elem.face(2);
       hexed::Remote_face rf(1, face);
       REQUIRE(rf.rank() == 1);

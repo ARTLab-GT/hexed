@@ -82,6 +82,7 @@ class Tree : public Mortal {
     inline int n_dim() const {return _ref_level.size();}
     inline Int total_index() const {return _total_index;}
     inline Int n_total() const {return _n_total;}
+    inline int get_status() const {return _status;}
     Array<int> ref_level() const;
     Array<Int> coords() const;
     inline Address parent() {return _is_graft ? Address() : _parent;}
@@ -170,6 +171,7 @@ class Tree : public Mortal {
     Int _element_index;
     Int _total_index;
     Int _n_total;
+    int _status;
     std::vector<int> _ref_level;
     std::vector<Int> _coords;
     Address _parent;
@@ -227,6 +229,10 @@ class Tree : public Mortal {
     Array<int> get_desired_refinement() const;
     void set_desired_refinement(int i_dim, int value);
     void set_desired_refinement(Array<int>);
+    Int get_elem_index() const;
+    void set_elem_index(Int);
+    int get_status() const;
+    void set_status(int);
     std::byte* data();
     int size() const;
     static Int total_attached;
@@ -269,9 +275,6 @@ class Tree : public Mortal {
   const int n_dim;
   //! \brief `Element` generated from this tree (to be managed by the user of this class)
   Reciprocal_ptr<Tree, Element> elem;
-  //! \brief The index of the `Element` this tree is associated with, even if that element is on another process.
-  //! \details Initialized to -1 and populated by `Accessible_mesh`.
-  Int element_index;
   //! \brief As the name implies, used to store whatever random information you want
   std::vector<int> misc_data;
 
@@ -326,6 +329,8 @@ class Tree : public Mortal {
   //! \brief Sets the desired refinement for dimension `i_dim` relative to current refinement level.
   //! \details `value` must be either -1 (unrefine), 0 (do nothing), or 1 (refine).
   void set_desired_refinement(int i_dim, int value);
+  inline void set_element_index(Int index) {_storage.set_elem_index(index);}
+  Int element_index() const {return _storage.get_elem_index();}
   //!\}
 
   //! \name parent/child status
@@ -501,7 +506,6 @@ class Tree : public Mortal {
   Int _n_total;
   Storage _storage;
   std::vector<std::shared_ptr<Tree>> _grafts;
-  int _status;
   Mpi_ptr _mpi_ptr;
 };
 
