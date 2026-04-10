@@ -127,6 +127,9 @@ TEST_CASE("Tree") {
     storage2.set_is_graft(false);
     REQUIRE(!storage2.get_is_graft());
     REQUIRE_THAT(storage2.get_desired_refinement(), Catch::Matchers::RangeEquals(std::vector<int>{-1, -1}));
+    storage2.set_desired_refinement(0, 1);
+    REQUIRE(!storage2.get_is_graft());
+    REQUIRE_THAT(storage2.get_desired_refinement(), Catch::Matchers::RangeEquals(std::vector<int>{1, -1}));
     // test modifying things
     SECTION("overwriting children with another child") {
       storage2.set_child(3, child0);
@@ -281,6 +284,8 @@ TEST_CASE("Tree") {
       if (hexed::world_size() > 1) {
         REQUIRE(hexed::world_size() >= 4); // this test involves ranks [0, 4)
         if (hexed::world_rank() == 0) {
+          uc[1]->set_desired_refinement(0, -1);
+          uc[1]->set_desired_refinement(1, -1);
           container.send(uc[1]->info().address(), 1);
           container.send(*child, 2);
           REQUIRE(container.size() == 2); // tree and uc[0]
@@ -349,6 +354,8 @@ TEST_CASE("Tree") {
           REQUIRE_THAT(child3.ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
           REQUIRE_THAT(child3.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1, 1}));
           REQUIRE(!uc1.info().find_neighbor(1));
+          REQUIRE(uc1.info().get_desired_refinement(0) == -1);
+          REQUIRE(uc1.info().get_desired_refinement(1) == -1);
           hexed::world_barrier();
           hexed::world_barrier();
           hexed::world_barrier();
@@ -398,6 +405,7 @@ TEST_CASE("Tree") {
           REQUIRE_THAT(uc1.ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 2}));
           REQUIRE_THAT(uc1.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1, 1}));
           REQUIRE(uc1.parent() == parent);
+          REQUIRE_THAT(uc1.desired_refinement_level(), Catch::Matchers::RangeEquals(std::vector<int>{0, 1}));
           hexed::world_barrier();
           container.send(uc0, 0);
           hexed::world_barrier();

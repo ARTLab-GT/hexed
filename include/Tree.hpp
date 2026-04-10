@@ -176,7 +176,7 @@ class Tree : public Mortal {
     std::vector<Address> _children;
     std::vector<Address> _fake_parents;
     std::vector<Connection> _connections;
-    unsigned char _desired_refinement;
+    std::vector<int> _desired_refinement;
     bool _is_graft;
     friend class Address;
   };
@@ -225,6 +225,7 @@ class Tree : public Mortal {
     bool get_is_graft() const;
     void set_is_graft(bool);
     Array<int> get_desired_refinement() const;
+    void set_desired_refinement(int i_dim, int value);
     void set_desired_refinement(Array<int>);
     std::byte* data();
     int size() const;
@@ -501,7 +502,6 @@ class Tree : public Mortal {
   Storage _storage;
   std::vector<std::shared_ptr<Tree>> _grafts;
   int _status;
-  unsigned char _desired_refinement;
   Mpi_ptr _mpi_ptr;
 };
 

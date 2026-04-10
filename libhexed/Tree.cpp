@@ -108,7 +108,6 @@ Tree::Info Tree::Address::info() {
     i._element_index = -1;
     i._total_index = -1;
     i._n_total = 0;
-    i._desired_refinement = 0;
     i._is_graft = false;
     return i;
   }
@@ -121,7 +120,6 @@ Tree::Info Tree::Address::info() {
     for (int i_face = 0; i_face < 2*_n_dim; ++i_face) {
       i._fake_parents.push_back(_local->_get_fake_parent(i_face));
     }
-    i._desired_refinement = _local->_desired_refinement;
     std::memcpy(storage.data(), _local->_storage.data(), storage.size());
   } else {
     #if HEXED_USE_MPI
@@ -136,10 +134,12 @@ Tree::Info Tree::Address::info() {
     HEXED_THROW("Remote addresses require MPI.")
     #endif
   }
-  auto _ref_level = storage.get_ref_level();
-  auto _coords = storage.get_coords();
-  i._ref_level.assign(_ref_level.begin(), _ref_level.end());
-  i._coords.assign(_coords.begin(), _coords.end());
+  auto rl = storage.get_ref_level();
+  auto c = storage.get_coords();
+  auto des_ref = storage.get_desired_refinement();
+  i._ref_level.assign(rl.begin(), rl.end());
+  i._coords.assign(c.begin(), c.end());
+  i._desired_refinement.assign(des_ref.begin(), des_ref.end());
   for (int i_child = 0; i_child < math::pow(2, _n_dim); ++i_child) {
     Address child = storage.child_addr(i_child);
     if (child) i._children.push_back(child);
@@ -360,14 +360,13 @@ Tree::Info Tree::Info::find_leaf(int rl, Array<Int> c, Array<int> bias) {
 }
 
 int Tree::Info::get_desired_refinement(int i_dim) const {
-  int i = _desired_refinement/math::pow(3, i_dim)%3;
-  return i == 2 ? -1 : i;
+  return _desired_refinement[i_dim];
 }
 
 Array<int> Tree::Info::desired_refinement_level() const {
-  Array<int> rl = ref_level().copy();
-  for (int i_dim = 0; i_dim < n_dim(); ++i_dim) rl[i_dim] += get_desired_refinement(i_dim);
-  return rl;
+  Array<int> des_ref({n_dim()});
+  des_ref = _desired_refinement.data();
+  return des_ref + ref_level();
 }
 
 Array<int> Tree::Info::needs_refine(std::function<bool(Tree*)> include) {
@@ -888,9 +887,17 @@ Array<int> Tree::Storage::get_desired_refinement() const {
   Array<int> des_ref({_n_dim});
   for (int i_dim = 0; i_dim < _n_dim; ++i_dim) {
     int component = packed/(2*math::pow(3, i_dim))%3;
-    des_ref = component == 2 ? -1 : component;
+    des_ref[i_dim] = component == 2 ? -1 : component;
   }
   return des_ref;
+}
+
+void Tree::Storage::set_desired_refinement(int i_dim, int value) {
+  HEXED_ASSERT(value >= -1 && value <= 1, "invalid desired refinement value")
+  Uchar packed = get_packed_Uchar(_data, _n_dim, 0);
+  int orig = packed/(2*math::pow(3, i_dim))%3;
+  packed += ((value == -1 ? 2 : value) - orig)*2*math::pow(3, i_dim);
+  put_packed_Uchar(_data, _n_dim, 0, packed);
 }
 
 void Tree::Storage::set_desired_refinement(Array<int> des_ref) {
@@ -964,7 +971,6 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
 , _n_total{0}
 , _storage(n_dim, true)
 , _status{unprocessed}
-, _desired_refinement{0}
 {
   HEXED_ASSERT(origin.size() >= n_dim, "`origin` is too small")
   _orig = origin(Eigen::seqN(0, n_dim));
@@ -1077,9 +1083,7 @@ Int Tree::total_index() const {return _total_index;}
 Int Tree::n_total() const {return _n_total;}
 
 void Tree::set_desired_refinement(int i_dim, int value) {
-  HEXED_ASSERT(value >= -1 && value <= 1, "invalid `value`")
-  int orig = _desired_refinement/math::pow(3, i_dim)%3;
-  _desired_refinement += ((value == -1 ? 2 : value) - orig)*math::pow(3, i_dim);
+  _storage.set_desired_refinement(i_dim, value);
 }
 
 Tree* Tree::parent() {return (_storage.get_is_graft() || !_storage.parent()) ? nullptr : &_storage.parent().local();}
