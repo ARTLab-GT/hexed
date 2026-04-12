@@ -33,9 +33,9 @@ class Accessible_mesh : public Mesh {
   Window_t _remote_face_window;
   std::shared_ptr<Surface_geom> surf_geom;
   std::array<std::vector<Mortal_ptr<Neighbor_connection>>, 3> _extrude_cons;
-  std::unique_ptr<Tree> tree; // could be null! don't forget to check
+  Tree::Container _container;
+  Tree* _tree; // could be null! don't forget to check
   std::vector<int> tree_bcs;
-  bool verts_are_reset;
   int _mask_levels;
   Gauss_lobatto _basis;
   next::Mesh_blocks _blocks;
@@ -93,7 +93,6 @@ class Accessible_mesh : public Mesh {
                  std::function<void(next::Vertex&)> snap);
   void _fit_surface();
   void _optimize(int min_pow, int max_pow, bool check_snapping);
-  void _update_indices();
 
   public:
   //! \brief how far must the center of an element be from the geometry relative to the nominal size
