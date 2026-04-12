@@ -12,7 +12,7 @@ typedef unsigned char Uchar;
 
 int rma_size(int n_dim) {
   return sizeof(Treestar) + (1 + math::pow(2, n_dim) + 6*n_dim)*(sizeof(int) + sizeof(Mpi_ptr))
-         + (n_dim + 1)*(sizeof(int) + sizeof(Int)) + 5*2*n_dim*sizeof(Schar) + sizeof(Uchar);
+         + (n_dim + 1)*(sizeof(int) + sizeof(Int)) + 2*sizeof(Int) + 5*2*n_dim*sizeof(Schar) + sizeof(Uchar);
 }
 
 int start_Treestar(int n_dim) {
@@ -28,7 +28,7 @@ int start_Int(int n_dim) {
 }
 
 int start_int(int n_dim) {
-  return start_Int(n_dim) + (n_dim + 1)*sizeof(Int);
+  return start_Int(n_dim) + (n_dim + 3)*sizeof(Int);
 }
 
 int start_Schar(int n_dim) {
@@ -115,8 +115,6 @@ Tree::Info Tree::Address::info() {
   Storage storage(_n_dim, false);
   if (_rank == world_rank()) {
     HEXED_ASSERT(_local, "Local pointer should be available.")
-    i._total_index = _local->total_index();
-    i._n_total = _local->n_total();
     for (int i_face = 0; i_face < 2*_n_dim; ++i_face) {
       i._fake_parents.push_back(_local->_get_fake_parent(i_face));
     }
@@ -135,6 +133,8 @@ Tree::Info Tree::Address::info() {
     #endif
   }
   i._element_index = storage.get_elem_index();
+  i._n_total = storage.get_n_total();
+  i._total_index = storage.get_total_index();
   i._status = storage.get_status();
   auto rl = storage.get_ref_level();
   auto c = storage.get_coords();
@@ -944,6 +944,22 @@ void Tree::Storage::set_elem_index(Int value) {
   put_packed_Int(_data, _n_dim, _n_dim, value);
 }
 
+Int Tree::Storage::get_n_total() const {
+  return get_packed_Int(_data, _n_dim, _n_dim + 1);
+}
+
+void Tree::Storage::set_n_total(Int value) {
+  put_packed_Int(_data, _n_dim, _n_dim + 1, value);
+}
+
+Int Tree::Storage::get_total_index() const {
+  return get_packed_Int(_data, _n_dim, _n_dim + 2);
+}
+
+void Tree::Storage::set_total_index(Int value) {
+  put_packed_Int(_data, _n_dim, _n_dim + 2, value);
+}
+
 int Tree::Storage::get_status() const {
   return get_packed_int(_data, _n_dim, 1 + math::pow(2, _n_dim) + 7*_n_dim);
 }
@@ -984,8 +1000,6 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
 : n_dim{nd}
 , elem(this)
 , _root_sz{root_size}
-, _total_index{-1}
-, _n_total{0}
 , _storage(n_dim, true)
 {
   HEXED_ASSERT(origin.size() >= n_dim, "`origin` is too small")
@@ -1023,10 +1037,10 @@ Tree::Tree(std::string file_name)
   hsize_t dims[2];
   child_dset.getSpace().getSimpleExtentDims(dims);
   std::vector<Tree*> addr_lookup(dims[0], nullptr);
-  _total_index = 0;
+  _storage.set_total_index(0);
   auto task = [&child_dset, &addr_lookup](Tree& t) {
     std::vector<Int> child_inds(t._n_vert());
-    addr_lookup[t._total_index] = &t;
+    addr_lookup[t._storage.get_total_index()] = &t;
     for (int i_child = 0; i_child < t._n_vert(); ++i_child) {
       child_inds[i_child] = hdf5_utils::read<Int>(child_dset, t.total_index(), i_child);
     }
@@ -1037,10 +1051,10 @@ Tree::Tree(std::string file_name)
     if (std::any_of(ref_dims.begin(), ref_dims.end(), [](bool b){return b;})) {
       t._refine(ref_dims);
       for (int i_child = 0; i_child < t._n_vert(); ++i_child) {
-        t._storage.child_ptr(i_child)->_total_index = child_inds[i_child];
+        t._storage.child_ptr(i_child)->_storage.set_total_index(child_inds[i_child]);
       }
     }
-    t.set_status(hdf5_utils::read<Int>(child_dset, t._total_index, t._n_vert()));
+    t.set_status(hdf5_utils::read<Int>(child_dset, t._storage.get_total_index(), t._n_vert()));
   };
   traverse(task);
   auto graft_dset = file.openDataSet("/grafts");
@@ -1055,7 +1069,7 @@ Tree::Tree(std::string file_name)
       coords[i_dim] = hdf5_utils::read<Int>(graft_dset, i_graft, 2 + n_dim + i_dim);
     }
     Tree* g = addr_lookup[parent_index]->graft(ref_level, coords);
-    g->_total_index = child_index;
+    g->_storage.set_total_index(child_index);
     g->traverse(task);
   }
   auto con_dset = file.openDataSet("/connections");
@@ -1097,8 +1111,8 @@ Mat<> Tree::nominal_position() const {
 
 Mat<> Tree::center() const {return nominal_position() + .5*nominal_shape();}
 
-Int Tree::total_index() const {return _total_index;}
-Int Tree::n_total() const {return _n_total;}
+Int Tree::total_index() const {return _storage.get_total_index();}
+Int Tree::n_total() const {return _storage.get_n_total();}
 
 void Tree::set_desired_refinement(int i_dim, int value) {
   _storage.set_desired_refinement(i_dim, value);
@@ -1254,26 +1268,26 @@ void Tree::_update_inds(Int& n_recv) {
     MPI_Recv(&data, 1, mpi_Int, rank, tag, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
     return data;
   };
-  _total_index = 0;
+  _storage.set_total_index(0);
   auto par = _storage.parent();
   if (par) {
     if (par.is_local()) {
       Tree& p = par.local();
-      _total_index = p._total_index + p._n_total;
+      _storage.set_total_index(p._storage.get_total_index() + p._storage.get_n_total());
     } else {
-      _total_index = recv(par.rank(), Tag::update_inds_data);
+      _storage.set_total_index(recv(par.rank(), Tag::update_inds_data));
     }
   }
-  _n_total = 1;
+  _storage.set_n_total(1);
   auto call_child = [this, &n_recv, &recv](Address child) {
     if (child.is_local()) {
       child.local()._update_inds(n_recv);
     } else {
       Mpi_ptr remote = child.remote();
       MPI_Send(&remote, 1, MPI_AINT, child.rank(), Tag::update_inds_next, MPI_COMM_WORLD);
-      Int i = _total_index + _n_total;
+      Int i = _storage.get_total_index() + _storage.get_n_total();
       MPI_Send(&i, 1, mpi_Int, child.rank(), Tag::update_inds_data, MPI_COMM_WORLD);
-      _n_total += recv(child.rank(), Tag::update_inds_result);
+      _storage.set_n_total(_storage.get_n_total() + recv(child.rank(), Tag::update_inds_result));
     }
   };
   if (!is_leaf()) {
@@ -1298,10 +1312,12 @@ void Tree::_update_inds(Int& n_recv) {
     }
   }
   if (par) {
+    Int n = _storage.get_n_total();
     if (par.is_local()) {
-      par.local()._n_total += _n_total;
+      Tree& p = par.local();
+      p._storage.set_n_total(p._storage.get_n_total() + n);
     } else {
-      MPI_Send(&_n_total, 1, mpi_Int, par.rank(), Tag::update_inds_result, MPI_COMM_WORLD);
+      MPI_Send(&n, 1, mpi_Int, par.rank(), Tag::update_inds_result, MPI_COMM_WORLD);
     }
   }
 }
@@ -1510,8 +1526,8 @@ Tree* Tree::find_leaf(Mat<> nom_pos) {
 }
 
 Tree* Tree::find_index(Int index) {
-  Int i = _total_index;
-  Int n = _n_total;
+  Int i = _storage.get_total_index();
+  Int n = _storage.get_n_total();
   if (index < i || index >= i + n) return nullptr;
   if (index == i) return this;
   for (Tree* c : unique_children()) {

@@ -508,8 +508,6 @@ class Tree : public Mortal {
 
   Mat<> _orig;
   double _root_sz;
-  Int _total_index;
-  Int _n_total;
   Storage _storage;
   std::vector<std::shared_ptr<Tree>> _grafts;
   Mpi_ptr _mpi_ptr;

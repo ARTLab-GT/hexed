@@ -105,6 +105,10 @@ TEST_CASE("Tree") {
     storage2.set_fake_parent(3, parent);
     storage2.set_is_graft(true);
     storage2.set_desired_refinement(hexed::Array<int>::make(-1, -1));
+    storage2.set_elem_index(9);
+    storage2.set_status(8);
+    storage2.set_n_total(1000);
+    storage2.set_total_index(13);
     // check data is read correctly
     REQUIRE_THAT(storage2.get_ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{3, 4}));
     REQUIRE_THAT(storage2.get_coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1309, 63}));
@@ -124,6 +128,10 @@ TEST_CASE("Tree") {
     REQUIRE(storage2.get_fake_parent(3) == parent);
     REQUIRE(storage2.get_is_graft());
     REQUIRE_THAT(storage2.get_desired_refinement(), Catch::Matchers::RangeEquals(std::vector<int>{-1, -1}));
+    REQUIRE(storage2.get_elem_index() == 9);
+    REQUIRE(storage2.get_status() == 8);
+    REQUIRE(storage2.get_n_total() == 1000);
+    REQUIRE(storage2.get_total_index() == 13);
     storage2.set_is_graft(false);
     REQUIRE(!storage2.get_is_graft());
     REQUIRE_THAT(storage2.get_desired_refinement(), Catch::Matchers::RangeEquals(std::vector<int>{-1, -1}));
