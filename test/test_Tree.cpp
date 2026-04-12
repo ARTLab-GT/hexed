@@ -740,10 +740,13 @@ TEST_CASE("Tree") {
         hexed::world_barrier();
         REQUIRE(tree.total_index() == 0);
         REQUIRE(tree.n_total() == 10);
+        REQUIRE(tree.element_index() == -1);
         REQUIRE(tree.info().children()[0].info().total_index() == 1);
         REQUIRE(tree.info().children()[0].info().n_total() == 1);
+        REQUIRE(tree.info().children()[0].info().element_index() == 0);
         REQUIRE(tree.children()[1]->total_index() == 2);
         REQUIRE(tree.children()[1]->n_total() == 1);
+        REQUIRE(tree.children()[1]->element_index() == 1);
         REQUIRE(gc2->total_index() == 8);
         REQUIRE(gc2->n_total() == 1);
         hexed::world_barrier();
@@ -775,6 +778,7 @@ TEST_CASE("Tree") {
         REQUIRE_THAT(neighbor.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{0, 0}));
         REQUIRE(gc3.total_index() == 9);
         REQUIRE(gc3.n_total() == 1);
+        REQUIRE(gc3.element_index() == 4);
         hexed::world_barrier();
         container.send(gc3, 0);
         hexed::world_barrier();
@@ -796,6 +800,7 @@ TEST_CASE("Tree") {
         REQUIRE_THAT(neighbor.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{-1, -1}));
         REQUIRE(tc0.total_index() == 1);
         REQUIRE(tc0.n_total() == 1);
+        REQUIRE(tc0.element_index() == 0);
         hexed::world_barrier();
         hexed::world_barrier();
         container.send(tc0, 0);
@@ -817,6 +822,7 @@ TEST_CASE("Tree") {
         REQUIRE_THAT(neighbor.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{0, 0}));
         REQUIRE(g.total_index() == 5);
         REQUIRE(g.n_total() == 5);
+        REQUIRE(g.element_index() == -1);
         hexed::world_barrier();
         hexed::world_barrier();
         hexed::world_barrier();

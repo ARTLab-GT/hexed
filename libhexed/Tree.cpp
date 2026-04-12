@@ -1220,7 +1220,8 @@ void Tree::delete_grafts() {
 void Tree::update_indices() {
   HEXED_ASSERT(is_root(false), "Can only call `update_indices()` on the global root.")
   Int n_recv = 0;
-  _update_inds(n_recv);
+  Int i_elem = 0;
+  _update_inds(n_recv, i_elem);
 }
 
 void Tree::traverse(std::function<void(Tree&)> task, bool include_fake) {
@@ -1232,25 +1233,26 @@ void Tree::traverse(std::function<void(Tree&)> task, bool include_fake) {
 
 void Tree::Container::update_indices() {
   Int n_recv = 0;
+  Int i_elem = 0;
   for (auto& entry : _trees) {
     auto par = entry.second->info().any_parent();
     if (par) {
       n_recv += !par.is_local();
     } else {
-      entry.second->_update_inds(n_recv);
+      entry.second->_update_inds(n_recv, i_elem);
     }
   }
   while (n_recv > 0) {
     Mpi_ptr addr;
     MPI_Recv(&addr, 1, MPI_AINT, MPI_ANY_SOURCE, Tag::update_inds_next, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
     --n_recv;
-    _trees[addr]->_update_inds(n_recv);
+    _trees[addr]->_update_inds(n_recv, i_elem);
   }
 }
 
-void Tree::_update_inds(Int& n_recv) {
+void Tree::_update_inds(Int& n_recv, Int& i_elem) {
   if (_is_fake()) return;
-  auto recv = [this, &n_recv](int rank, int tag) {
+  auto recv = [this, &n_recv, &i_elem](int rank, int tag) {
     MPI_Status status;
     while (true) {
       MPI_Probe(MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
@@ -1258,14 +1260,14 @@ void Tree::_update_inds(Int& n_recv) {
         Mpi_ptr addr;
         MPI_Recv(&addr, 1, MPI_AINT, status.MPI_SOURCE, Tag::update_inds_next, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         --n_recv;
-        Address(n_dim, world_rank(), addr).local()._update_inds(n_recv);
+        Address(n_dim, world_rank(), addr).local()._update_inds(n_recv, i_elem);
       } else {
         break;
       }
     }
     HEXED_ASSERT(status.MPI_SOURCE == rank && status.MPI_TAG == tag, "Messages received out of order.")
-    Int data;
-    MPI_Recv(&data, 1, mpi_Int, rank, tag, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    std::array<Int, 2> data;
+    MPI_Recv(data.data(), 2, mpi_Int, rank, tag, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
     return data;
   };
   _storage.set_total_index(0);
@@ -1275,19 +1277,28 @@ void Tree::_update_inds(Int& n_recv) {
       Tree& p = par.local();
       _storage.set_total_index(p._storage.get_total_index() + p._storage.get_n_total());
     } else {
-      _storage.set_total_index(recv(par.rank(), Tag::update_inds_data));
+      auto data = recv(par.rank(), Tag::update_inds_data);
+      _storage.set_total_index(data[0]);
+      i_elem = data[1];
     }
   }
   _storage.set_n_total(1);
-  auto call_child = [this, &n_recv, &recv](Address child) {
+  if (elem) {
+    _storage.set_elem_index(i_elem++);
+  } else {
+    _storage.set_elem_index(-1);
+  }
+  auto call_child = [this, &n_recv, &recv, &i_elem](Address child) {
     if (child.is_local()) {
-      child.local()._update_inds(n_recv);
+      child.local()._update_inds(n_recv, i_elem);
     } else {
       Mpi_ptr remote = child.remote();
       MPI_Send(&remote, 1, MPI_AINT, child.rank(), Tag::update_inds_next, MPI_COMM_WORLD);
-      Int i = _storage.get_total_index() + _storage.get_n_total();
-      MPI_Send(&i, 1, mpi_Int, child.rank(), Tag::update_inds_data, MPI_COMM_WORLD);
-      _storage.set_n_total(_storage.get_n_total() + recv(child.rank(), Tag::update_inds_result));
+      std::array<Int, 2> data {_storage.get_total_index() + _storage.get_n_total(), i_elem};
+      MPI_Send(data.data(), 2, mpi_Int, child.rank(), Tag::update_inds_data, MPI_COMM_WORLD);
+      data = recv(child.rank(), Tag::update_inds_result);
+      _storage.set_n_total(_storage.get_n_total() + data[0]);
+      i_elem = data[1];
     }
   };
   if (!is_leaf()) {
@@ -1298,7 +1309,7 @@ void Tree::_update_inds(Int& n_recv) {
       if (call) call_child(child);
     }
   }
-  for (std::shared_ptr<Tree>& child : _grafts) child->_update_inds(n_recv);
+  for (std::shared_ptr<Tree>& child : _grafts) child->_update_inds(n_recv, i_elem);
   for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
     auto con = _storage.get_connection(i_face);
     for (int i_side = 0; i_side < 2; ++i_side) if (con.trees[i_side] == Address(*this)) {
@@ -1317,7 +1328,8 @@ void Tree::_update_inds(Int& n_recv) {
       Tree& p = par.local();
       p._storage.set_n_total(p._storage.get_n_total() + n);
     } else {
-      MPI_Send(&n, 1, mpi_Int, par.rank(), Tag::update_inds_result, MPI_COMM_WORLD);
+      std::array<Int, 2> data {n, i_elem};
+      MPI_Send(data.data(), 2, mpi_Int, par.rank(), Tag::update_inds_result, MPI_COMM_WORLD);
     }
   }
 }

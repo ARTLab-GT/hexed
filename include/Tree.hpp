@@ -499,7 +499,7 @@ class Tree : public Mortal {
   void _interchange_aniso_ref();
   void _simplify_aniso_ref();
   inline int _n_vert() const {return math::pow(2, n_dim);}
-  void _update_inds(Int& n_recv);
+  void _update_inds(Int& n_recv, Int& i_elem);
   bool _is_fake();
   Connection _get_connection(int i_face);
   void _set_connection(int i_face, Connection);
