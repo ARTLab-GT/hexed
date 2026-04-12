@@ -86,6 +86,7 @@ class Tree : public Mortal {
     Array<int> ref_level() const;
     Array<Int> coords() const;
     inline Address parent() {return _is_graft ? Address() : _parent;}
+    inline Address any_parent() {return _parent;}
     inline std::vector<Address> children() {return _children;}
     std::vector<Address> unique_children();
     inline std::vector<Address> fake_parents() {return _fake_parents;}
@@ -194,6 +195,7 @@ class Tree : public Mortal {
     void send(Address, int rank);
     Tree& recv(int rank);
     Int size() const;
+    void update_indices();
     private:
     std::map<Mpi_ptr, std::shared_ptr<Tree>> _trees;
   };
@@ -493,7 +495,7 @@ class Tree : public Mortal {
   void _interchange_aniso_ref();
   void _simplify_aniso_ref();
   inline int _n_vert() const {return math::pow(2, n_dim);}
-  void _update_inds();
+  void _update_inds(Int& n_recv);
   bool _is_fake();
   Connection _get_connection(int i_face);
   void _set_connection(int i_face, Connection);

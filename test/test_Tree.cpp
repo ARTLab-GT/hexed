@@ -721,6 +721,8 @@ TEST_CASE("Tree") {
         container.send(*tree.children()[0], 2);
         container.send(*graft0, 3);
         hexed::world_barrier();
+        container.update_indices();
+        hexed::world_barrier();
         hexed::world_barrier();
         // note that the sends are automatically synchronized because they all originate from the same rank,
         // but the receives have to be separated by barriers so that two ranks don't try to send at the same time
@@ -733,6 +735,8 @@ TEST_CASE("Tree") {
         hexed::world_barrier();
       } else if (hexed::world_rank() == 1) {
         auto& gc3 = container.recv(0);
+        hexed::world_barrier();
+        container.update_indices();
         hexed::world_barrier();
         REQUIRE(gc3.info().parent());
         REQUIRE(gc3.is_graft());
@@ -753,6 +757,8 @@ TEST_CASE("Tree") {
       } else if (hexed::world_rank() == 2) {
         auto& tc0 = container.recv(0);
         hexed::world_barrier();
+        container.update_indices();
+        hexed::world_barrier();
         REQUIRE(!tc0.is_graft());
         REQUIRE(!tc0.info().is_graft());
         REQUIRE(tc0.info().root() == tc0.info().parent());
@@ -769,6 +775,8 @@ TEST_CASE("Tree") {
       } else if (hexed::world_rank() == 3) {
         auto& g = container.recv(0);
         hexed::world_barrier();
+        container.update_indices();
+        hexed::world_barrier();
         REQUIRE(g.is_graft());
         REQUIRE(g.info().is_graft());
         REQUIRE(g.info().root() == &g);
@@ -784,6 +792,8 @@ TEST_CASE("Tree") {
         container.send(g, 0);
         hexed::world_barrier();
       } else {
+        hexed::world_barrier();
+        container.update_indices();
         hexed::world_barrier();
         hexed::world_barrier();
         hexed::world_barrier();

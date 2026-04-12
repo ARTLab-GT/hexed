@@ -1205,7 +1205,8 @@ void Tree::delete_grafts() {
 
 void Tree::update_indices() {
   HEXED_ASSERT(is_root(false), "Can only call `update_indices()` on the global root.")
-  _update_inds();
+  Int n_recv = 0;
+  _update_inds(n_recv);
 }
 
 void Tree::traverse(std::function<void(Tree&)> task, bool include_fake) {
@@ -1215,19 +1216,99 @@ void Tree::traverse(std::function<void(Tree&)> task, bool include_fake) {
   for (std::shared_ptr<Tree>& child : _grafts) child->traverse(task, include_fake);
 }
 
-void Tree::_update_inds() {
+void Tree::Container::update_indices() {
+  Int n_recv = 0;
+  for (auto& entry : _trees) {
+    auto par = entry.second->info().any_parent();
+    if (par) {
+      n_recv += !par.is_local();
+    } else {
+      entry.second->_update_inds(n_recv);
+    }
+  }
+  while (n_recv > 0) {
+    Mpi_ptr addr;
+    MPI_Recv(&addr, 1, MPI_AINT, MPI_ANY_SOURCE, Tag::update_inds_next, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    --n_recv;
+    _trees[addr]->_update_inds(n_recv);
+  }
+}
+
+void Tree::_update_inds(Int& n_recv) {
   if (_is_fake()) return;
+  auto recv = [this, &n_recv](int rank, int tag) {
+    MPI_Status status;
+    while (true) {
+      MPI_Probe(MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
+      if (status.MPI_TAG == Tag::update_inds_next) {
+        Mpi_ptr addr;
+        MPI_Recv(&addr, 1, MPI_AINT, status.MPI_SOURCE, Tag::update_inds_next, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        --n_recv;
+        Address(n_dim, world_rank(), addr).local()._update_inds(n_recv);
+      } else {
+        break;
+      }
+    }
+    HEXED_ASSERT(status.MPI_SOURCE == rank && status.MPI_TAG == tag, "Messages received out of order.")
+    Int data;
+    MPI_Recv(&data, 1, mpi_Int, rank, tag, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    return data;
+  };
   _total_index = 0;
-  if (_storage.parent()) _total_index = _storage.parent().local()._total_index + _storage.parent().local()._n_total;
+  auto par = _storage.parent();
+  if (par) {
+    if (par.is_local()) {
+      Tree& p = par.local();
+      _total_index = p._total_index + p._n_total;
+    } else {
+      _total_index = recv(par.rank(), Tag::update_inds_data);
+    }
+  }
   _n_total = 1;
-  for (Tree* child : unique_children()) child->_update_inds();
-  for (std::shared_ptr<Tree>& child : _grafts) child->_update_inds();
-  if (_storage.parent()) _storage.parent().local()._n_total += _n_total;
+  auto call_child = [this, &n_recv, &recv](Address child) {
+    if (child.is_local()) {
+      child.local()._update_inds(n_recv);
+    } else {
+      Mpi_ptr remote = child.remote();
+      MPI_Send(&remote, 1, MPI_AINT, child.rank(), Tag::update_inds_next, MPI_COMM_WORLD);
+      Int i = _total_index + _n_total;
+      MPI_Send(&i, 1, mpi_Int, child.rank(), Tag::update_inds_data, MPI_COMM_WORLD);
+      _n_total += recv(child.rank(), Tag::update_inds_result);
+    }
+  };
+  if (!is_leaf()) {
+    for (int i_child = 0; i_child < _n_vert(); ++i_child) {
+      Address child = _storage.child_addr(i_child);
+      bool call = true;
+      for (int j_child = 0; j_child < i_child; ++j_child) call = call && _storage.child_addr(j_child) != child;
+      if (call) call_child(child);
+    }
+  }
+  for (std::shared_ptr<Tree>& child : _grafts) child->_update_inds(n_recv);
+  for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
+    auto con = _storage.get_connection(i_face);
+    for (int i_side = 0; i_side < 2; ++i_side) if (con.trees[i_side] == Address(*this)) {
+      Address other = con.trees[!i_side];
+      if (other.info().any_parent() == Address(*this)) {
+        if (std::none_of(_grafts.begin(), _grafts.end(),
+            [&other](std::shared_ptr<Tree>& g){return g.get() == other;})) {
+          call_child(other);
+        }
+      }
+    }
+  }
+  if (par) {
+    if (par.is_local()) {
+      par.local()._n_total += _n_total;
+    } else {
+      MPI_Send(&_n_total, 1, mpi_Int, par.rank(), Tag::update_inds_result, MPI_COMM_WORLD);
+    }
+  }
 }
 
 bool Tree::_is_fake() {
   if (is_leaf()) return false;
-  for (int i_child = 0; i_child < _n_vert(); ++i_child) {
+  for (int i_child = 0; i_child < _n_vert(); ++i_child) if (_storage.child_ptr(i_child).use_count()) {
     for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
       if (_storage.child_ptr(i_child)->_get_fake_parent(i_face) == this) return true;
     }
