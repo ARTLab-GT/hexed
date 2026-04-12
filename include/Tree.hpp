@@ -233,6 +233,10 @@ class Tree : public Mortal {
     void set_desired_refinement(Array<int>);
     Int get_elem_index() const;
     void set_elem_index(Int);
+    Int get_n_total() const;
+    void set_n_total(Int);
+    Int get_total_index() const;
+    void set_total_index(Int);
     int get_status() const;
     void set_status(int);
     std::byte* data();

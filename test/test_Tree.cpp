@@ -716,13 +716,28 @@ TEST_CASE("Tree") {
     tree.refine();
 
     if (hexed::world_size() >= 4) { // this section involves ranks [0, 4)
+      hexed::Storage_params params {2, 4, 2, 2};
+      std::vector<std::unique_ptr<hexed::Element>> elems;
       if (hexed::world_rank() == 0) {
+        hexed::Tree* gc2 = graft0->children()[2];
+        hexed::Tree* gc1 = graft0->children()[1];
         container.send(*graft0->children()[3], 1);
         container.send(*tree.children()[0], 2);
         container.send(*graft0, 3);
+        elems.push_back(std::make_unique<hexed::Element>(params, *tree.children()[1], false));
+        elems.push_back(std::make_unique<hexed::Element>(params, *tree.children()[2], false));
+        elems.push_back(std::make_unique<hexed::Element>(params, *gc1, false));
         hexed::world_barrier();
         container.update_indices();
         hexed::world_barrier();
+        REQUIRE(tree.total_index() == 0);
+        REQUIRE(tree.n_total() == 10);
+        REQUIRE(tree.info().children()[0].info().total_index() == 1);
+        REQUIRE(tree.info().children()[0].info().n_total() == 1);
+        REQUIRE(tree.children()[1]->total_index() == 2);
+        REQUIRE(tree.children()[1]->n_total() == 1);
+        REQUIRE(gc2->total_index() == 8);
+        REQUIRE(gc2->n_total() == 1);
         hexed::world_barrier();
         // note that the sends are automatically synchronized because they all originate from the same rank,
         // but the receives have to be separated by barriers so that two ranks don't try to send at the same time
@@ -735,6 +750,7 @@ TEST_CASE("Tree") {
         hexed::world_barrier();
       } else if (hexed::world_rank() == 1) {
         auto& gc3 = container.recv(0);
+        elems.push_back(std::make_unique<hexed::Element>(params, gc3, false));
         hexed::world_barrier();
         container.update_indices();
         hexed::world_barrier();
@@ -749,6 +765,8 @@ TEST_CASE("Tree") {
         REQUIRE(neighbor.address().rank() == 2);
         REQUIRE_THAT(neighbor.ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
         REQUIRE_THAT(neighbor.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{0, 0}));
+        REQUIRE(gc3.total_index() == 9);
+        REQUIRE(gc3.n_total() == 1);
         hexed::world_barrier();
         container.send(gc3, 0);
         hexed::world_barrier();
@@ -756,6 +774,7 @@ TEST_CASE("Tree") {
         hexed::world_barrier();
       } else if (hexed::world_rank() == 2) {
         auto& tc0 = container.recv(0);
+        elems.push_back(std::make_unique<hexed::Element>(params, tc0, false));
         hexed::world_barrier();
         container.update_indices();
         hexed::world_barrier();
@@ -767,6 +786,8 @@ TEST_CASE("Tree") {
         REQUIRE(neighbor.address().rank() == 1);
         REQUIRE_THAT(neighbor.ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
         REQUIRE_THAT(neighbor.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{-1, -1}));
+        REQUIRE(tc0.total_index() == 1);
+        REQUIRE(tc0.n_total() == 1);
         hexed::world_barrier();
         hexed::world_barrier();
         container.send(tc0, 0);
@@ -786,6 +807,8 @@ TEST_CASE("Tree") {
         REQUIRE(neighbor.address().rank() == 2);
         REQUIRE_THAT(neighbor.ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
         REQUIRE_THAT(neighbor.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{0, 0}));
+        REQUIRE(g.total_index() == 5);
+        REQUIRE(g.n_total() == 5);
         hexed::world_barrier();
         hexed::world_barrier();
         hexed::world_barrier();
