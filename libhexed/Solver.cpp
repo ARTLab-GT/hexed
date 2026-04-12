@@ -1502,7 +1502,7 @@ class Vis_evaluator {
                  double time, const Basis& basis, std::function<bool(T&)> mask) {
     auto visualizer = Visualizer::create(format, _n_dim, wireframe ? 1 : _n_dim_topo, name, _var_names,
                                          time, Visualizer::block);
-    printers::info("[", visualizer->file_description());
+    if (world_rank() == 0) printers::info("[", visualizer->file_description());
     #if !HEXED_USE_MPI
     #pragma omp parallel for
     #endif
@@ -1524,7 +1524,7 @@ class Vis_evaluator {
         visualizer->write_block(interior(0, _n_dim), interior(_n_dim, _n_dim + _n_var));
       }
     }
-    printers::info("]");
+    if (world_rank() == 0) printers::info("]");
   }
 
   private:

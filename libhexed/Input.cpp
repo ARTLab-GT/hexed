@@ -165,7 +165,7 @@ std::string Input::iteration_suffix() {
 }
 
 void Input::visualize(std::string suffix) {
-  printers::info("visualizing...");
+  if (world_rank() == 0) printers::info("visualizing...");
   std::string wd = inter.variables->get<std::string>("working_dir");
   int n_sample = inter.variables->get<int>("vis_n_sample");
   std::vector<std::string> vis_objects {"surface", "field"};
@@ -215,7 +215,7 @@ void Input::visualize(std::string suffix) {
       }
     }
   }
-  printers::info(" done\n");
+  if (world_rank() == 0) printers::info(" done\n");
 }
 
 std::shared_ptr<Flow_bc> Input::make_bc(std::string name) {
