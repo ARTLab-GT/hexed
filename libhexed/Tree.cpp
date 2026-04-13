@@ -371,7 +371,7 @@ Array<int> Tree::Info::desired_refinement_level() const {
   return des_ref + ref_level();
 }
 
-Array<int> Tree::Info::needs_refine(std::function<bool(Tree*)> include) {
+Array<int> Tree::Info::needs_refine(bool only_elems) {
   Array<int> needs({n_dim()});
   needs = 0;
   for (int i_face = 0; i_face < 2*n_dim(); ++i_face) {
@@ -381,7 +381,7 @@ Array<int> Tree::Info::needs_refine(std::function<bool(Tree*)> include) {
     result.trans.reverse();
     auto neighbors = find_neighbors(i_face);
     auto check_neighbor = [&](Info i) {
-      if (include(&i.address().local())) {
+      if (!only_elems || i.element_index() >= 0) {
         Array<int> desired_rl_diff = result.trans.transform(i.desired_refinement_level()) - desired_refinement_level();
         Array<int> actual_rl_diff = result.trans.transform(i.ref_level()) - ref_level();
         for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
@@ -1242,17 +1242,21 @@ void Tree::Container::update_indices() {
       entry.second->_update_inds(n_recv, i_elem);
     }
   }
+  #if HEXED_USE_MPI
   while (n_recv > 0) {
     Mpi_ptr addr;
     MPI_Recv(&addr, 1, MPI_AINT, MPI_ANY_SOURCE, Tag::update_inds_next, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
     --n_recv;
     _trees[addr]->_update_inds(n_recv, i_elem);
   }
+  #endif
 }
 
 void Tree::_update_inds(Int& n_recv, Int& i_elem) {
   if (_is_fake()) return;
   auto recv = [this, &n_recv, &i_elem](int rank, int tag) {
+    std::array<Int, 2> data {0, 0};
+    #if HEXED_USE_MPI
     MPI_Status status;
     while (true) {
       MPI_Probe(MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
@@ -1266,8 +1270,8 @@ void Tree::_update_inds(Int& n_recv, Int& i_elem) {
       }
     }
     HEXED_ASSERT(status.MPI_SOURCE == rank && status.MPI_TAG == tag, "Messages received out of order.")
-    std::array<Int, 2> data;
     MPI_Recv(data.data(), 2, mpi_Int, rank, tag, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    #endif
     return data;
   };
   _storage.set_total_index(0);
@@ -1292,6 +1296,7 @@ void Tree::_update_inds(Int& n_recv, Int& i_elem) {
     if (child.is_local()) {
       child.local()._update_inds(n_recv, i_elem);
     } else {
+      #if HEXED_USE_MPI
       Mpi_ptr remote = child.remote();
       MPI_Send(&remote, 1, MPI_AINT, child.rank(), Tag::update_inds_next, MPI_COMM_WORLD);
       std::array<Int, 2> data {_storage.get_total_index() + _storage.get_n_total(), i_elem};
@@ -1299,6 +1304,7 @@ void Tree::_update_inds(Int& n_recv, Int& i_elem) {
       data = recv(child.rank(), Tag::update_inds_result);
       _storage.set_n_total(_storage.get_n_total() + data[0]);
       i_elem = data[1];
+      #endif
     }
   };
   if (!is_leaf()) {
@@ -1328,8 +1334,10 @@ void Tree::_update_inds(Int& n_recv, Int& i_elem) {
       Tree& p = par.local();
       p._storage.set_n_total(p._storage.get_n_total() + n);
     } else {
+      #if HEXED_USE_MPI
       std::array<Int, 2> data {n, i_elem};
       MPI_Send(data.data(), 2, mpi_Int, par.rank(), Tag::update_inds_result, MPI_COMM_WORLD);
+      #endif
     }
   }
 }

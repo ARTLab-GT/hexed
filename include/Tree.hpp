@@ -153,7 +153,11 @@ class Tree : public Mortal {
     int get_desired_refinement(int i_dim) const;
     //! \brief Total desired refinement level.
     Array<int> desired_refinement_level() const;
-    Array<int> needs_refine(std::function<bool(Tree*)> include);
+    //! \brief Determines whether the tree must be refined to satisfy mesh smoothness requirements.
+    //! \details Component i of the return value will be 1 iff `this` must be refined along dimension `i`,
+    //! and 0 otherwise.
+    //! If `only_elements` is `true`, then only neighbors that have a nonnegative `element_index()` will be considered.
+    Array<int> needs_refine(bool only_elements);
 
     private:
     Info() = default;

@@ -6,8 +6,10 @@ geom0 = {auto.csv}
 altitude = 0.
 freestream_mach = 0.3
 attack = 4*degree
+{
 amr = false
 working_dir = {hexed_out_mpi}
+}
 
 $simulate
 $print_force

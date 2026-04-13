@@ -2494,7 +2494,7 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     changed = false;
     for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
-      Array<int> need_ref = elem.tree->info().needs_refine([](Tree* t){return t->elem.get();});
+      Array<int> need_ref = elem.tree->info().needs_refine(true);
       for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
         int des_ref = elem.tree->info().get_desired_refinement(i_dim);
         if (need_ref[i_dim] > 0) {
