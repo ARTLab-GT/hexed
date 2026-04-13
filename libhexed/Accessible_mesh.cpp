@@ -3410,6 +3410,8 @@ void Accessible_mesh::balance_load() {
                    *params.n_qpoint();
   _rank_starts.resize(world_size() + 1, 0);
   if (world_rank() == 0) {
+    printers::info("a\n");
+    _container.update_indices();
     auto elem_weight = [](Element& elem){return 1. + .3*elem.deformed();};
     double total_weight = 0;
     _tree->traverse([&elem_weight, &total_weight](Tree& t){if (t.elem) total_weight += elem_weight(*t.elem);});
@@ -3419,14 +3421,19 @@ void Accessible_mesh::balance_load() {
     for (Int rank = 1; rank < world_size(); ++rank) {
       MPI_Send(global_data.data(), global_data.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
     }
-    Int i_elem = 0;
+    std::vector<Element*> elem_ptrs(elems.size());
+    auto assign_elems = [&](Tree& t) {
+      if (t.elem) elem_ptrs[t.element_index()] = t.elem.get();
+    };
+    _tree->traverse(assign_elems);
     int ws = world_size();
     Int rank = 0;
     double current_weight = 0;
-    auto send_elem = [&](Tree& t) {
-      if (!t.elem) return;
-      current_weight += elem_weight(*t.elem);
-      auto& elem = *t.elem;
+    printers::info("b\n");
+    for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+      Element& elem = *elem_ptrs[i_elem];
+      Tree& t = *elem.tree;
+      current_weight += elem_weight(elem);
       t.set_element_index(i_elem);
       if (rank == 0) {
         elem.record = 0;
@@ -3440,6 +3447,7 @@ void Accessible_mesh::balance_load() {
         Array<Int> coords = elem.tree->coordinates();
         MPI_Send(coords.data(), coords.size(), mpi_Int, rank, 0, MPI_COMM_WORLD);
         MPI_Send(&i_elem, 1, mpi_Int, rank, 0, MPI_COMM_WORLD);
+        _container.send(t, rank);
         MPI_Send(elem.state(), state_size, MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
         if (elem.deformed()) {
           Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
@@ -3465,18 +3473,17 @@ void Accessible_mesh::balance_load() {
         }
         elem.record = 2;
       }
-      ++i_elem;
-      if (current_weight > total_weight/ws || i_elem == elems.size()) {
+      if (current_weight > total_weight/ws || i_elem + 1 == elems.size()) {
         if (rank) {
           std::vector<int> data_light(params.n_dim + 3, -1);
           MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, 0, MPI_COMM_WORLD);
         }
         ++rank;
         current_weight = 0;
-        _rank_starts[rank] = i_elem;
+        _rank_starts[rank] = i_elem + 1;
       }
     };
-    _tree->traverse(send_elem);
+    printers::info("c\n");
     purge();
     for (auto& elems : _elements) {
       auto comp = [](std::unique_ptr<Element>& elem0, std::unique_ptr<Element>& elem1) {
@@ -3484,6 +3491,7 @@ void Accessible_mesh::balance_load() {
       };
       std::sort(elems.begin(), elems.end(), comp);
     }
+    printers::info("d\n");
   } else {
     std::vector<double> global_data(params.n_dim + 1);
     MPI_Recv(global_data.data(), global_data.size(), MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
@@ -3495,13 +3503,12 @@ void Accessible_mesh::balance_load() {
       if (data_light[0] == -1) break;
       Array<Int> coords({params.n_dim});
       MPI_Recv(coords.data(), coords.size(), mpi_Int, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-      _supporting_trees.push_back(std::make_unique<Tree>(params.n_dim, global_data[params.n_dim], o,
-                                                         data_light(0, params.n_dim), coords));
-      auto& elem = _add_element(*_supporting_trees.back(), data_light[params.n_dim]);
-      elem.set_mask(data_light[params.n_dim + 1]);
       int bf = data_light[params.n_dim + 2];
       Int elem_ind;
       MPI_Recv(&elem_ind, 1, mpi_Int, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+      Tree& elem_tree = _container.recv(0);
+      Element& elem = _add_element(elem_tree, data_light[params.n_dim]);
+      elem.set_mask(data_light[params.n_dim + 1]);
       elem.tree->set_element_index(elem_ind);
       MPI_Recv(elem.state(), state_size, MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
       if (elem.deformed()) {

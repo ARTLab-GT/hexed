@@ -606,9 +606,14 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   if (parent.is_local()) {
     auto& par = parent.local();
     if (tree._storage.get_is_graft()) {
-      for (int i_graft = par._grafts.size() - 1; i_graft >= 0; --i_graft) if (par._grafts[i_graft].get() == &tree) {
-        tree_ptr = par._grafts[i_graft];
-        par._grafts.erase(par._grafts.begin() + i_graft);
+      for (int i_graft = par._grafts.size() - 1; i_graft >= 0; --i_graft) {
+        if (par._grafts[i_graft].use_count()) {
+          if (par._grafts[i_graft].get() == &tree) {
+            tree_ptr = par._grafts[i_graft];
+            par._grafts.erase(par._grafts.begin() + i_graft);
+          }
+        } else {
+        }
       }
     } else {
       for (int i_child = 0; i_child < par._n_vert(); ++i_child) {
@@ -721,6 +726,8 @@ Tree& Tree::Container::recv(int rank) {
             Mpi_ptr par_remote;
             MPI_Get(&par_rank, sizeof(int), MPI_BYTE, other.rank(), target_rank, sizeof(int), MPI_BYTE, win);
             MPI_Get(&par_remote, sizeof(Mpi_ptr), MPI_BYTE, other.rank(), target_remote, sizeof(Mpi_ptr), MPI_BYTE, win);
+            MPI_Win_unlock(other.rank(), win);
+            MPI_Win_lock(MPI_LOCK_EXCLUSIVE, other.rank(), 0, win);
             if (par_rank == rank && par_remote == old_addr) {
               MPI_Put(&r, sizeof(int), MPI_BYTE, other.rank(), target_rank, sizeof(int), MPI_BYTE, win);
               MPI_Put(&remote, sizeof(Mpi_ptr), MPI_BYTE, other.rank(), target_remote, sizeof(Mpi_ptr), MPI_BYTE, win);
