@@ -319,6 +319,7 @@ TEST_CASE("Tree") {
             REQUIRE_THAT(con.trees[0], Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>(2, tree.children()[0])));
             REQUIRE_THAT(con.trees[1], Catch::Matchers::RangeEquals(remote_uc));
           }
+          REQUIRE(tree.info().children()[2].info().element_index() == -1);
           hexed::world_barrier();
           // note that the sends are automatically synchronized because they all originate from the same rank,
           // but the receives have to be separated by barriers so that two ranks don't try to send at the same time
@@ -399,6 +400,7 @@ TEST_CASE("Tree") {
           uc0.info().parent().local();
           REQUIRE(uc1.info().find_neighbor(2) == uc0);
           REQUIRE(uc0.info().find_neighbor(3) == uc1);
+          REQUIRE(c.element_index() == -1);
           hexed::world_barrier();
           hexed::world_barrier();
           container.send(c, 0);

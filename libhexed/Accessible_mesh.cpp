@@ -1941,12 +1941,15 @@ void Accessible_mesh::connect_new() {
     _connect_faces(faces, dir, context);
   };
   if (world_rank() == 0) {
+    printers::info("connect new 0\n");
     std::vector<Int> n_cons(world_size(), 0);
     for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& t = *elems[i_elem].tree;
       for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
         if (t.info().find_neighbor(i_face)) {
+          printers::info("  0\n");
           Tree::Connection_neighbors neighbs;
+          #if 0
           try {
             neighbs = t.info().find_connection_neighbors(i_face);
           } catch (const assert::Internal_error& except) {
@@ -1954,6 +1957,10 @@ void Accessible_mesh::connect_new() {
             t.visualize("default", "bad_tree");
             HEXED_THROW(str_cat(except.message(), "\ni_face = ", i_face, "\nIn `Accessible_mesh::connect_new"))
           }
+          #else
+          neighbs = t.info().find_connection_neighbors(i_face);
+          #endif
+          printers::info("  1\n");
           bool valid = true;
           std::multiset<Int> ranks;
           Int min_index = std::numeric_limits<Int>::max();
@@ -1968,6 +1975,10 @@ void Accessible_mesh::connect_new() {
                 valid = false;
               }
             }
+          }
+          printers::info("  2\n");
+          if (ranks.count(0) != ranks.size()) {
+            printers::info("remote connection ", t.element_index(), " ", min_index, "\n");
           }
           if (valid && t.element_index() == min_index) {
             if (ranks.count(0) == ranks.size()) {
@@ -2010,6 +2021,7 @@ void Accessible_mesh::connect_new() {
               #endif
             }
           }
+          printers::info("  3\n");
         } else {
           int rank = _get_rank(t.element_index());
           if (rank == 0) {
@@ -2032,6 +2044,7 @@ void Accessible_mesh::connect_new() {
       }
     }
     #endif
+    printers::info("connect new done\n");
   } else {
     #if HEXED_USE_MPI
     for (Int n_cons = 0, n_sent = std::numeric_limits<Int>::max(); n_cons < n_sent;) {

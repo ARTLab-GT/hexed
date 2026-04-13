@@ -323,7 +323,10 @@ Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
     }
   }
   for (int i_side = 0; i_side < 2; ++i_side) {
-    for (Info n : neighbors.trees[i_side]) HEXED_ASSERT(n, "Connection neighbor is null.")
+    for (Info n : neighbors.trees[i_side]) {
+      HEXED_ASSERT(n, "Connection neighbor is null.")
+      HEXED_ASSERT(n.element_index() >= -1, "Invalid element index\n")
+    }
   }
   neighbors.direction = result.trans.dir;
   return neighbors;
