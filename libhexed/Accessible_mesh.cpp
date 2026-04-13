@@ -1942,15 +1942,12 @@ void Accessible_mesh::connect_new() {
   };
   if (world_rank() != 0) HEXED_ASSERT(is_distributed(), "distributed mesh not recognized as such")
   for (int send_rank = 0; send_rank < (is_distributed() ? world_size() : 1); ++send_rank) {
-    if (is_distributed()) world_barrier();
-    printers::info("start ", world_rank(), " ", send_rank, "\n");
     if (world_rank() == send_rank) {
       std::vector<Int> n_cons(world_size(), 0);
       for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
         auto& t = *elems[i_elem].tree;
         for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
           if (t.info().find_neighbor(i_face)) {
-            //printers::info("  0\n");
             Tree::Connection_neighbors neighbs;
             #if 0
             try {
@@ -1963,7 +1960,6 @@ void Accessible_mesh::connect_new() {
             #else
             neighbs = t.info().find_connection_neighbors(i_face);
             #endif
-            //printers::info("  1\n");
             bool valid = true;
             std::multiset<Int> ranks;
             Int min_index = std::numeric_limits<Int>::max();
@@ -1980,14 +1976,9 @@ void Accessible_mesh::connect_new() {
                 }
               }
             }
-            //printers::info("  2\n");
-            if (ranks.count(world_rank()) != ranks.size()) {
-              //printers::info("remote connection ", t.element_index(), " ", min_index, "\n");
-            }
             if (valid && t.element_index() == min_index) {
               if (ranks.count(world_rank()) == ranks.size()) {
                 _connect(neighbs.elements(), neighbs.direction, "connect_new");
-                //printers::info("local connection ", world_rank(), "\n");
               } else {
                 #if HEXED_USE_MPI
                 auto comp = [&ranks](Int r0, Int r1) {return ranks.count(r0) < ranks.count(r1);};
@@ -2003,9 +1994,7 @@ void Accessible_mesh::connect_new() {
                       if (rank != host_rank && !repeat) {
                         //! \todo in 3D, for 2 on 2 faces, this could hang. Needs `MPI_Isend`
                         Int data [3] {index, neighbs.direction.i_face(i_side), host_rank};
-                        printers::info("send 0\n");
                         MPI_Send(data, 3, mpi_Int, rank, tag_face, MPI_COMM_WORLD);
-                        printers::info("done send 0\n");
                       }
                       data[i_side*params.n_vertices()/2 + i] = index;
                     }
@@ -2020,7 +2009,6 @@ void Accessible_mesh::connect_new() {
                 #endif
               }
             }
-            //printers::info("  3\n");
           } else {
             int rank = _get_rank(t.element_index());
             if (rank == world_rank()) {
@@ -2030,9 +2018,7 @@ void Accessible_mesh::connect_new() {
             } else {
               #if HEXED_USE_MPI
               std::vector<Int> data {t.element_index(), i_face};
-              printers::info("send 2\n");
               MPI_Send(data.data(), data.size(), mpi_Int, rank, tag_boundary_connection, MPI_COMM_WORLD);
-              printers::info("done send 2\n");
               #endif
             }
           }
@@ -2041,9 +2027,7 @@ void Accessible_mesh::connect_new() {
       #if HEXED_USE_MPI
       if (is_distributed()) {
         for (int rank = 0; rank < world_size(); ++rank) if (rank != world_rank()) {
-          printers::info("send 3\n");
           MPI_Send(&n_cons[rank], 1, mpi_Int, rank, tag_n, MPI_COMM_WORLD);
-          printers::info("done send 3\n");
         }
       }
       #endif
@@ -2075,11 +2059,7 @@ void Accessible_mesh::connect_new() {
       }
       #endif
     }
-    if (is_distributed()) world_barrier();
-    printers::info("done ", world_rank(), " ", send_rank, "\n");
-    if (is_distributed()) world_barrier();
   }
-  printers::info("actually done ", world_rank(), "\n");
 }
 
 void Accessible_mesh::refine_set_status(Tree* t) {
