@@ -490,13 +490,16 @@ void hexed::Case::_create_heisenbergs() {
    * Also creates a symlink `latest.mesh.h5` pointing to this file for convenience.
   "*/
   _create_heisenberg<std::string>("write_mesh", false, [this]() {
-    Task_message(printers::info, "writing mesh");
+    #if 0
+    printers::info("writing mesh...");
     std::string file_name = _vars("working_dir") + _input.iteration_suffix();
     _solver().mesh().write(file_name);
     for (std::string suffix : {"mesh", "tree"}) {
       force_symlink(_input.iteration_suffix() + "." + suffix + ".h5", _vars("working_dir")
                     + "latest." + suffix + ".h5");
     }
+    printers::info("done\n");
+    #endif
     return "";
   });
 

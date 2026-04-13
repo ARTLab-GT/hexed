@@ -9,6 +9,9 @@ freestream_mach = 0.3
 attack = 4*degree
 amr = false
 working_dir = {hexed_out_mpi}
+done = {iteration > 0}
+print_freq = 1
+flow_iters = 1
 
 $simulate
 $print_force

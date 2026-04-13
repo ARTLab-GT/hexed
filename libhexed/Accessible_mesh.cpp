@@ -1942,8 +1942,8 @@ void Accessible_mesh::connect_new() {
   };
   if (world_rank() == 0) {
     std::vector<Int> n_cons(world_size(), 0);
-    auto task = [&n_cons, &connect_indices, this](Tree& t) {
-      if (t.element_index() < 0) return;
+    for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+      auto& t = *elems[i_elem].tree;
       for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
         if (t.info().find_neighbor(i_face)) {
           Tree::Connection_neighbors neighbs;
@@ -2024,8 +2024,7 @@ void Accessible_mesh::connect_new() {
           }
         }
       }
-    };
-    _tree->traverse(task);
+    }
     #if HEXED_USE_MPI
     if (is_distributed()) {
       for (int rank = 1; rank < world_size(); ++rank) {
@@ -3080,6 +3079,7 @@ Storage_params read_params(std::string file_name) {
 
 void Accessible_mesh::write(std::string name) {
   H5::H5File file(name + ".mesh.h5", H5F_ACC_TRUNC);
+  #if 0
   hdf5_utils::add_attr(file, "version_major", config::version_major);
   hdf5_utils::add_attr(file, "version_minor", config::version_minor);
   hdf5_utils::add_attr(file, "version_patch", config::version_patch);
@@ -3177,6 +3177,7 @@ void Accessible_mesh::write(std::string name) {
     all_elems[i_elem].active_shape().record = 0;
     all_elems[i_elem].active_shape().is_new = false;
   }
+  #endif
 }
 
 Accessible_mesh::Accessible_mesh(std::string file_name, std::vector<std::shared_ptr<Flow_bc>> extremal_bcs,
@@ -3410,7 +3411,6 @@ void Accessible_mesh::balance_load() {
                    *params.n_qpoint();
   _rank_starts.resize(world_size() + 1, 0);
   if (world_rank() == 0) {
-    printers::info("a\n");
     _container.update_indices();
     auto elem_weight = [](Element& elem){return 1. + .3*elem.deformed();};
     double total_weight = 0;
@@ -3429,7 +3429,6 @@ void Accessible_mesh::balance_load() {
     int ws = world_size();
     Int rank = 0;
     double current_weight = 0;
-    printers::info("b\n");
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       Element& elem = *elem_ptrs[i_elem];
       Tree& t = *elem.tree;
@@ -3483,7 +3482,6 @@ void Accessible_mesh::balance_load() {
         _rank_starts[rank] = i_elem + 1;
       }
     };
-    printers::info("c\n");
     purge();
     for (auto& elems : _elements) {
       auto comp = [](std::unique_ptr<Element>& elem0, std::unique_ptr<Element>& elem1) {
@@ -3491,7 +3489,6 @@ void Accessible_mesh::balance_load() {
       };
       std::sort(elems.begin(), elems.end(), comp);
     }
-    printers::info("d\n");
   } else {
     std::vector<double> global_data(params.n_dim + 1);
     MPI_Recv(global_data.data(), global_data.size(), MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
