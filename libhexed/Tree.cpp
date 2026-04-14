@@ -392,10 +392,13 @@ Array<int> Tree::Info::needs_refine(bool only_elems) {
     auto check_neighbor = [&](Info i) {
       Array<int> desired_rl_diff = result.trans.transform(i.desired_refinement_level()) - desired_refinement_level();
       Array<int> actual_rl_diff = result.trans.transform(i.ref_level()) - ref_level();
-      bool check_diff = !only_elems || i.element_index() >= 0;
-      for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
-        needs[i_dim] = needs[i_dim] || (desired_rl_diff[i_dim] > 1 && check_diff);
-        check_con_neighbors = check_con_neighbors && (i_dim == i_face/2 || std::abs(actual_rl_diff[i_dim]) < 2);
+      if (!only_elems || i.element_index() >= 0) {
+        for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
+          needs[i_dim] = needs[i_dim] || desired_rl_diff[i_dim] > 1;
+          check_con_neighbors = check_con_neighbors && (i_dim == i_face/2 || std::abs(actual_rl_diff[i_dim]) < 2);
+        }
+      } else {
+        check_con_neighbors = false;
       }
     };
     for (auto n : neighbors) check_neighbor(n);
