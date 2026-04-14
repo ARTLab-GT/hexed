@@ -46,6 +46,8 @@ Compound_printer printers::error(std::vector<std::shared_ptr<Printer>> {
                                                                             .color = Stream_printer::red})
 });
 
+Compound_printer printers::log;
+
 Task_message::Task_message(Printer& p, std::string message, std::string sep0, std::string sep1)
 : _printer(p)
 , _sep1{sep1}

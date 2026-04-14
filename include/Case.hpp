@@ -43,6 +43,7 @@ class Case {
 
   Input _input;
   std::unique_ptr<std::ofstream> _output_file; // anything printed to cout will also be printed here
+  std::unique_ptr<std::ofstream> _log_file; // used to log information that will not be printed to the console
   std::time_t _start_time;
   std::vector<std::string> _monitor_vars;
   std::vector<std::string> _print_vars;

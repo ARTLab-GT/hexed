@@ -1896,17 +1896,7 @@ void Accessible_mesh::connect_new() {
         for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
           if (t.info().find_neighbor(i_face)) {
             Tree::Connection_neighbors neighbs;
-            #if 0
-            try {
-              neighbs = t.info().find_connection_neighbors(i_face);
-            } catch (const assert::Internal_error& except) {
-              _tree->visualize("default", "whole_tree");
-              t.visualize("default", "bad_tree");
-              HEXED_THROW(str_cat(except.message(), "\ni_face = ", i_face, "\nIn `Accessible_mesh::connect_new"))
-            }
-            #else
             neighbs = t.info().find_connection_neighbors(i_face);
-            #endif
             bool valid = true;
             std::multiset<Int> ranks;
             Int min_index = std::numeric_limits<Int>::max();
@@ -2382,6 +2372,7 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
   Stopwatch_tree::Starter starter(_stopwatch["adapt"]["plan"]);
   ++_stopwatch["adapt"].work_units_completed;
   ++_stopwatch["adapt"]["plan"].work_units_completed;
+  printers::log("start plan_adaptation\n");
   // decide which elements to (un)refine
   #if !HEXED_USE_MPI
   #pragma omp parallel for
@@ -2519,6 +2510,7 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     changed = changed || (p != 0);
     tot_inv_sz += math::pow(2., p)*new_inv_sz;
   }
+  printers::log("end plan_adaptation\n");
   return {Int(std::round(n_refine)), Int(std::round(n_coarsen)), Int(std::round(elems.size() + n_refine - n_coarsen)),
           changed};
 }
@@ -2527,6 +2519,7 @@ void Accessible_mesh::execute_adaptation() {
   Stopwatch_tree::Starter starter(_stopwatch["adapt"]["execute"]);
   ++_stopwatch["adapt"].work_units_completed;
   ++_stopwatch["adapt"]["execute"].work_units_completed;
+  printers::log("start execute_adaptation\n");
   Gauss_legendre solver_basis(params.row_size);
   auto populate_elements = [this, &solver_basis](bool is_def, bool ref_unref, std::vector<bool> is_modified,
                                                  std::vector<Element*> orig_elems, std::vector<Tree*> new_leaves) {
@@ -2675,6 +2668,7 @@ void Accessible_mesh::execute_adaptation() {
     }
   }
   if (is_distributed()) world_barrier();
+  printers::log("end execute_adaptation\n");
 }
 
 bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,

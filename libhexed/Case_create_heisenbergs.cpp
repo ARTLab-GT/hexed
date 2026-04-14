@@ -20,8 +20,10 @@ void hexed::Case::_create_heisenbergs() {
     std::string fname = _vars("working_dir") + "output" + (HEXED_USE_MPI ? str_cat(world_rank()) : "") + ".txt";
     _output_file = std::make_unique<std::ofstream>(fname);
     for (auto* printer : {&printers::info, &printers::warn, &printers::error}) {
-      printer->printers.emplace_back(std::make_shared<Stream_printer>(*_output_file));
+      printer->printers.push_back(std::make_shared<Stream_printer>(*_output_file));
     }
+    _log_file = std::make_unique<std::ofstream>(str_cat(_vars("working_dir"), "log_rank", world_rank(), ".txt"));
+    printers::log.printers.push_back(std::make_shared<Stream_printer>(*_log_file));
     if (world_rank()) return "";
     char utc [100];
     std::strftime(utc, 100, "%Y-%m-%d %H:%M:%S", std::gmtime(&_start_time));
@@ -208,6 +210,7 @@ void hexed::Case::_create_heisenbergs() {
     }
     if (world_rank() == 0) {
       _solver().mesh().add_tree(_input.make_extremal_bcs(), domain_size, origin);
+      _input.inter.variables->assign<int>("n_elements", 1);
     } else {
       auto bcs = _input.make_extremal_bcs();
       bcs.push_back(_input.make_bc(_input.inter.variables->get<std::string>("surface_bc")));
@@ -305,8 +308,9 @@ void hexed::Case::_create_heisenbergs() {
         if (!result.changed) break;
       }
       _input.inter.variables->assign("hexed_mesh_init", 1);
+      _input.inter.variables->assign<int>("n_elements", _solver().mesh().n_elements());
       printers::info.print(true, false,
-                           "Meshing complete with " + to_string(_solver().mesh().n_elements()) + " elements.\n");
+                           str_cat("Meshing complete with ", _vari("n_elements"), " elements.\n"));
       _solver().update_preti_iters();
       _solver().print_preti_iters();
     }
@@ -359,10 +363,12 @@ void hexed::Case::_create_heisenbergs() {
     }
     _input.inter.variables->assign("hexed_tol_factor", tol_factor);
     #if HEXED_USE_MPI
-    int sendbuf = result.changed;
-    int recvbuf = 0;
-    MPI_Allreduce(&sendbuf, &recvbuf, 1, MPI_INT, MPI_LOR, MPI_COMM_WORLD);
-    result.changed = recvbuf;
+    {
+      int sendbuf = result.changed;
+      int recvbuf = 0;
+      MPI_Allreduce(&sendbuf, &recvbuf, 1, MPI_INT, MPI_LOR, MPI_COMM_WORLD);
+      result.changed = recvbuf;
+    }
     #endif
     if (result.changed) {
       _solver().mesh().execute_adaptation();
@@ -373,14 +379,23 @@ void hexed::Case::_create_heisenbergs() {
       if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
     }
     _solver().compute_residual(false);
+    Int n_elem = _solver().mesh().n_elements();
+    #if HEXED_USE_MPI
+    {
+      Int sendbuf = n_elem;
+      MPI_Reduce(&sendbuf, &n_elem, 1, mpi_Int, MPI_SUM, 0, MPI_COMM_WORLD);
+    }
+    #endif
+    _input.inter.variables->assign<int>("n_elements", n_elem);
     _input.synch_variables();
-    printers::info(" done. Mesh now has ", _solver().mesh().n_elements(), " elements.\n");
+    if (world_rank() == 0) printers::info(" done. Mesh now has ", n_elem, " elements.\n");
     _solver().update_preti_iters();
     _solver().print_preti_iters();
     return "";
   });
 
   _create_heisenberg<std::string>("adapt_shock", false, [this]() {
+    HEXED_ASSERT(world_size() == 1, "`adapt_shock` still needs to be distributed", assert::Not_implemented_error)
     printers::info("Performing quick-response adaptation (artificial viscosity-based)...\n");
     for (Int sweep = 0; sweep < _vari("shock_refine_iters"); ++sweep) {
       printers::info("  coarsening sweep ", sweep, ":");
@@ -653,14 +668,6 @@ void hexed::Case::_create_heisenbergs() {
       _update_monitors();
     }
     return "";
-  });
-
-  /*"
-   * Number of elements in the mesh.
-  "*/
-  _create_heisenberg<int>("n_elements", false, [this]() {
-    //! \todo distribute this
-    return _solver().mesh().n_elements();
   });
 
   _create_heisenberg<std::string>("update_roughness", false, [this]() {
