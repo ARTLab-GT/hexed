@@ -600,7 +600,7 @@ final_refine_if = {(has_wall & ((i_dim == wall_dimension & (farthest_vert > max_
 Unrefinement criterion for final refinement.
 Like \ref final_refine_if, this is also anisotropic.
 "}
-final_unrefine_if = {false}
+final_unrefine_if = {(!has_wall & (ref_level > init_ref_level))}
 
 {"The minimum ratio of the element size to the shock capturing width in \ref shock_refine_if "shock refinement"."}
 shock_refinement_floor = 1.5

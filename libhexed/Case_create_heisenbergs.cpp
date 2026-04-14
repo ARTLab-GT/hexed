@@ -290,31 +290,43 @@ void hexed::Case::_create_heisenbergs() {
         _solver().init_wall_dist();
         _solver().update_wall_dist(_vari("wall_dist_iters_initial"));
       }
-      for (int i_ref = 0; i_ref < _vari("max_final_refine_iters"); ++i_ref) {
-        printers::info("  Final refinement sweep ", i_ref, "... ");
-        std::vector<std::string> crit_names {"_refine_if", "_unrefine_if"};
-        std::vector<std::function<bool(Element&, int)>> crits;
-        auto result = _solver().mesh().plan_adaptation(_ref_crit("final_refine_if"),
-                                                       _ref_crit("final_unrefine_if"), true);
-        if (result.changed) _solver().mesh().execute_adaptation();
-        _solver().calc_jacobian();
-        if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
-        printers::info("done. Mesh has ", _solver().mesh().n_elements(), " elements.\n");
-        _input.inter.variables->assign("flow_time", double(i_ref));
-        if (_vari("vis_initial_meshing")) {
-          printers::info("    ");
-          _input.visualize("_final_ref_sweep" + to_string(i_ref));
-        }
-        if (!result.changed) break;
-      }
-      _input.inter.variables->assign("hexed_mesh_init", 1);
-      _input.inter.variables->assign<int>("n_elements", _solver().mesh().n_elements());
-      printers::info.print(true, false,
-                           str_cat("Meshing complete with ", _vari("n_elements"), " elements.\n"));
-      _solver().update_preti_iters();
-      _solver().print_preti_iters();
     }
     _cheap_barrier();
+    _solver().mesh().balance_load();
+    Int n_elem = _solver().mesh().n_elements();
+    #if HEXED_USE_MPI
+    {
+      Int sendbuf = n_elem;
+      MPI_Reduce(&sendbuf, &n_elem, 1, mpi_Int, MPI_SUM, 0, MPI_COMM_WORLD);
+    }
+    #endif
+    for (int i_ref = 0; i_ref < _vari("max_final_refine_iters"); ++i_ref) {
+      if (world_rank() == 0) printers::info("  Final refinement sweep ", i_ref, "... ");
+      std::vector<std::string> crit_names {"_refine_if", "_unrefine_if"};
+      std::vector<std::function<bool(Element&, int)>> crits;
+      auto result = _solver().mesh().plan_adaptation(_ref_crit("final_refine_if"),
+                                                     _ref_crit("final_unrefine_if"), true);
+      if (result.changed) result += _solver().mesh().execute_adaptation();
+      _solver().calc_jacobian();
+      if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
+      if (world_rank() == 0) printers::info("done. Mesh has ", result.n_elements, " elements.\n");
+      _input.inter.variables->assign("flow_time", double(i_ref));
+      if (_vari("vis_initial_meshing")) {
+        if (world_rank() == 0) printers::info("    ");
+        _input.visualize("_final_ref_sweep" + to_string(i_ref));
+      }
+      std::swap(n_elem, result.n_elements);
+      if (n_elem - result.n_elements == 0) break;
+    }
+    _input.inter.variables->assign("hexed_mesh_init", 1);
+    _input.inter.variables->assign<int>("n_elements", n_elem);
+    if (world_rank() == 0) {
+      printers::info.print(true, false,
+                           str_cat("Meshing complete with ", _vari("n_elements"), " elements.\n"));
+    }
+    _input.synch_variables();
+    _solver().update_preti_iters();
+    _solver().print_preti_iters();
     return "";
   });
 
@@ -362,16 +374,8 @@ void hexed::Case::_create_heisenbergs() {
       result = _solver().mesh().plan_adaptation([](Element&, int){return false;}, _ref_crit("adapt_unrefine_if"), true);
     }
     _input.inter.variables->assign("hexed_tol_factor", tol_factor);
-    #if HEXED_USE_MPI
-    {
-      int sendbuf = result.changed;
-      int recvbuf = 0;
-      MPI_Allreduce(&sendbuf, &recvbuf, 1, MPI_INT, MPI_LOR, MPI_COMM_WORLD);
-      result.changed = recvbuf;
-    }
-    #endif
     if (result.changed) {
-      _solver().mesh().execute_adaptation();
+      result += _solver().mesh().execute_adaptation();
     }
     _solver().calc_jacobian();
     if (allow_ref) {
@@ -379,16 +383,9 @@ void hexed::Case::_create_heisenbergs() {
       if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
     }
     _solver().compute_residual(false);
-    Int n_elem = _solver().mesh().n_elements();
-    #if HEXED_USE_MPI
-    {
-      Int sendbuf = n_elem;
-      MPI_Reduce(&sendbuf, &n_elem, 1, mpi_Int, MPI_SUM, 0, MPI_COMM_WORLD);
-    }
-    #endif
-    _input.inter.variables->assign<int>("n_elements", n_elem);
+    _input.inter.variables->assign<int>("n_elements", result.n_elements);
     _input.synch_variables();
-    if (world_rank() == 0) printers::info(" done. Mesh now has ", n_elem, " elements.\n");
+    if (world_rank() == 0) printers::info(" done. Mesh now has ", result.n_elements, " elements.\n");
     _solver().update_preti_iters();
     _solver().print_preti_iters();
     return "";
@@ -426,7 +423,8 @@ void hexed::Case::_create_heisenbergs() {
   });
 
   /*" Initializes the state to \ref init_cond "*/
-  _create_heisenberg<std::string>("init_state", false, [this]() {
+  _create_heisenberg<std::string>("init_state", true, [this]() {
+    printers::log("start init_state\n");
     _solver().initialize(_vars("init_cond"));
     // implicit setup
     bool implicit = !_vari("steady") && _vari("implicit");
@@ -438,13 +436,7 @@ void hexed::Case::_create_heisenbergs() {
       _input.inter.variables->assign("flow_time", _vard("flow_time") + _vard("time_step"));
       _input.inter.variables->assign("hexed_next_flow_time", _vard("flow_time") + _vard("time_step"));
     }
-    return "";
-  });
-
-  /*" Balances the load accross MPI ranks. "*/
-  _create_heisenberg<std::string>("balance_load", true, [this]() {
-    _solver().mesh().balance_load();
-    _solver().calc_jacobian();
+    printers::log("end init_state\n");
     return "";
   });
 

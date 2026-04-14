@@ -1865,6 +1865,7 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
 
 // forms connections for new tree elements of type `element_t` starting with the `starting_at`th one
 void Accessible_mesh::connect_new() {
+  printers::log("start connect new\n");
   int face_size = (Storage_params::face_normal_offset(params.n_dim, params.n_var, params.row_size) + params.n_dim)
                   *params.n_face_qpoint();
   Int remote_face_start = 0;
@@ -1999,6 +2000,7 @@ void Accessible_mesh::connect_new() {
       #endif
     }
   }
+  printers::log("end connect new\n");
 }
 
 void Accessible_mesh::refine_set_status(Tree* t) {
@@ -2511,11 +2513,16 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     tot_inv_sz += math::pow(2., p)*new_inv_sz;
   }
   printers::log("end plan_adaptation\n");
-  return {Int(std::round(n_refine)), Int(std::round(n_coarsen)), Int(std::round(elems.size() + n_refine - n_coarsen)),
-          changed};
+  std::array<Int, 4> recv_buf {Int(std::round(n_refine)), Int(std::round(n_coarsen)),
+                               Int(std::round(elems.size() + n_refine - n_coarsen)), changed};
+  #if HEXED_USE_MPI
+  std::array<Int, 4> send_buf = recv_buf;
+  MPI_Allreduce(send_buf.data(), recv_buf.data(), 4, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
+  #endif
+  return {recv_buf[0], recv_buf[1], recv_buf[2], bool(recv_buf[3])};
 }
 
-void Accessible_mesh::execute_adaptation() {
+Mesh::Adaptation_result Accessible_mesh::execute_adaptation() {
   Stopwatch_tree::Starter starter(_stopwatch["adapt"]["execute"]);
   ++_stopwatch["adapt"].work_units_completed;
   ++_stopwatch["adapt"]["execute"].work_units_completed;
@@ -2591,8 +2598,9 @@ void Accessible_mesh::execute_adaptation() {
     }
   };
   for (int i = 0; i < 3; ++i) _extrude_cons[i].clear();
-  for (int changed = true; changed;) {
-    changed = false;
+  Adaptation_result update_result {0, 0, n_elements(), true};
+  while (update_result.changed) {
+    update_result.changed = false;
     #pragma omp parallel for
     for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) elems[i_elem].record = 0;
     // do coarsening first to minimize memory requirements
@@ -2647,16 +2655,12 @@ void Accessible_mesh::execute_adaptation() {
     }
     purge();
     if (is_distributed()) world_barrier();
-    changed = plan_adaptation([](Element&, int){return false;}, [](Element&, int){return false;}, false).changed;
-    #if HEXED_USE_MPI
-    if (is_distributed()) {
-      int send_buf = changed;
-      MPI_Allreduce(&send_buf, &changed, 1, MPI_INT, MPI_LOR, MPI_COMM_WORLD);
-    }
-    #endif
+    _container.update_indices();
+    update_result += plan_adaptation([](Element&, int){return false;}, [](Element&, int){return false;}, false);
   }
   purge();
   _container.update_indices();
+  if (is_distributed()) world_barrier();
   connect_new();
   connect_rest(2*params.n_dim);
   if (surf_geom) {
@@ -2669,6 +2673,7 @@ void Accessible_mesh::execute_adaptation() {
   }
   if (is_distributed()) world_barrier();
   printers::log("end execute_adaptation\n");
+  return update_result;
 }
 
 bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
