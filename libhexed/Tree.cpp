@@ -223,6 +223,11 @@ Tree::Info Tree::Info::root() {
   return *this;
 }
 
+bool Tree::Info::is_refined(int i_dim) {
+  if (!_children[0]) return false;
+  return _children[0] != _children[math::stride(n_dim(), 2, i_dim)];
+}
+
 Tree::Info Tree::Info::find_neighbor(Array<int> direction) {
   HEXED_ASSERT(direction.size() >= n_dim(), "`direction` has too few elements")
   return _neighbor(direction).neighbor;

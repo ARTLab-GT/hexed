@@ -314,19 +314,21 @@ void hexed::Case::_create_heisenbergs() {
     return "";
   });
 
-  _create_heisenberg<std::string>("adapt", false, [this]() {
+  _create_heisenberg<std::string>("adapt", true, [this]() {
     int iter = _vari("iteration");
     if (iter < _vari("adapt_start_iter") || iter > _vari("adapt_stop_iter")) return "";
     bool allow_ref = _vari("allow_refinement");
-    printers::info("Performing uncertainty-based mesh adaptation (");
-    if (allow_ref) {
-      printers::info.print(true, false, "refinement allowed");
-      _input.inter.variables->assign("next_refine_residual", _vard("normalized_residual")*_vard("adapt_residual_factor"));
-      _input.inter.variables->assign("last_refine_iter", iter);
-    } else {
-      printers::info("only coarsening allowed");
+    if (world_rank() == 0) {
+      printers::info("Performing uncertainty-based mesh adaptation (");
+      if (allow_ref) {
+        printers::info.print(true, false, "refinement allowed");
+        _input.inter.variables->assign("next_refine_residual", _vard("normalized_residual")*_vard("adapt_residual_factor"));
+        _input.inter.variables->assign("last_refine_iter", iter);
+      } else {
+        printers::info("only coarsening allowed");
+      }
+      printers::info(")...");
     }
-    printers::info(")...");
     _solver().compute_spectral_uncertainty();
     double tol_factor = 1;
     Mesh::Adaptation_result result;
@@ -356,6 +358,12 @@ void hexed::Case::_create_heisenbergs() {
       result = _solver().mesh().plan_adaptation([](Element&, int){return false;}, _ref_crit("adapt_unrefine_if"), true);
     }
     _input.inter.variables->assign("hexed_tol_factor", tol_factor);
+    #if HEXED_USE_MPI
+    int sendbuf = result.changed;
+    int recvbuf = 0;
+    MPI_Allreduce(&sendbuf, &recvbuf, 1, MPI_INT, MPI_LOR, MPI_COMM_WORLD);
+    result.changed = recvbuf;
+    #endif
     if (result.changed) {
       _solver().mesh().execute_adaptation();
     }
@@ -365,6 +373,7 @@ void hexed::Case::_create_heisenbergs() {
       if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
     }
     _solver().compute_residual(false);
+    _input.synch_variables();
     printers::info(" done. Mesh now has ", _solver().mesh().n_elements(), " elements.\n");
     _solver().update_preti_iters();
     _solver().print_preti_iters();

@@ -99,6 +99,7 @@ class Tree : public Mortal {
     //! but when it gets to the original grafted tree that was refined to create this tree,
     //! it will stop and return that tree.
     Tree::Info root();
+    bool is_refined(int i_dim);
 
     /*! \brief Finds a leaf neighbor of this element in the specified direction.
      * \details Recursively searches the entire `Tree` (all decendents of this element's root) for the nearest element

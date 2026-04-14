@@ -2433,6 +2433,7 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
   Stopwatch_tree::Starter starter(_stopwatch["adapt"]["plan"]);
   ++_stopwatch["adapt"].work_units_completed;
   ++_stopwatch["adapt"]["plan"].work_units_completed;
+  printers::info("starting plan ", world_rank(), "\n");
   // decide which elements to (un)refine
   #if !HEXED_USE_MPI
   #pragma omp parallel for
@@ -2493,29 +2494,39 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     changed = false;
     for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
-      Array<int> need_ref = elem.tree->info().needs_refine(true);
+      auto info = elem.tree->info();
+      Array<int> need_ref = info.needs_refine(true);
       for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-        int des_ref = elem.tree->info().get_desired_refinement(i_dim);
+        int des_ref = info.get_desired_refinement(i_dim);
         if (need_ref[i_dim] > 0) {
           HEXED_ASSERT(des_ref < 1, "Element requires refinement by more than 1 level")
           elem.tree->set_desired_refinement(i_dim, des_ref + 1);
+          info = elem.tree->info();
           changed = true;
         } else if (des_ref < 0) {
-          Tree* parent = elem.tree->parent();
+          Tree::Info parent = info.parent().info();
           bool can_unref = parent;
           if (parent) {
-            can_unref = can_unref && parent->is_refined(i_dim);
-            for (Tree* child : parent->unique_children()) {
-              if (!child->elem) {
-                can_unref = false;
-              } else {
-                can_unref = can_unref && child->elem->deformed() == elem.deformed()
-                                      && !child->has_graft_connection()
-                                      // make sure we don't coarsen an element with independent vertex locations
-                                      && (child->get_status() == Tree::unprocessed || !child->elem->deformed())
-                                      && child->info().get_desired_refinement(i_dim) < 0;
-                for (int j_dim = 0; j_dim < params.n_dim; ++j_dim) {
-                  can_unref = can_unref && child->info().get_desired_refinement(j_dim) <= 0;
+            can_unref = can_unref && parent.is_refined(i_dim);
+            if (can_unref) {
+              for (Tree::Address child_addr : parent.unique_children()) {
+                if (!child_addr.is_local()) {
+                  can_unref = false;
+                  break;
+                }
+                Tree* child = &child_addr.local();
+                if (!child->elem) {
+                  can_unref = false;
+                } else {
+                  can_unref = can_unref && child->elem->deformed() == elem.deformed()
+                                        && !child->has_graft_connection()
+                                        // make sure we don't coarsen an element with independent vertex locations
+                                        && (child->get_status() == Tree::unprocessed || !child->elem->deformed())
+                                        && child->info().get_desired_refinement(i_dim) < 0;
+                  auto child_info = child->info();
+                  for (int j_dim = 0; j_dim < params.n_dim; ++j_dim) {
+                    can_unref = can_unref && child_info.get_desired_refinement(j_dim) <= 0;
+                  }
                 }
               }
             }
@@ -2541,9 +2552,10 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     int p = 0;
     double new_inv_sz = 0;
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-      int des_ref = elems[i_elem].tree->info().get_desired_refinement(i_dim);
+      auto info = elems[i_elem].tree->info();
+      int des_ref = info.get_desired_refinement(i_dim);
       p += des_ref;
-      int arl = elems[i_elem].tree->anisotropic_refinement_level()[i_dim];
+      int arl = info.ref_level()[i_dim];
       new_inv_sz += std::pow(2., arl + des_ref);
       if (set_floor) {
         int& floor = elems[i_elem].refinement_floor()[i_dim];
@@ -2559,6 +2571,7 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     changed = changed || (p != 0);
     tot_inv_sz += math::pow(2., p)*new_inv_sz;
   }
+  printers::info("done plan ", world_rank(), "\n");
   return {Int(std::round(n_refine)), Int(std::round(n_coarsen)), Int(std::round(elems.size() + n_refine - n_coarsen)),
           changed};
 }
@@ -2567,6 +2580,7 @@ void Accessible_mesh::execute_adaptation() {
   Stopwatch_tree::Starter starter(_stopwatch["adapt"]["execute"]);
   ++_stopwatch["adapt"].work_units_completed;
   ++_stopwatch["adapt"]["execute"].work_units_completed;
+  printers::info("starting execute ", world_rank(), "\n");
   Gauss_legendre solver_basis(params.row_size);
   auto populate_elements = [this, &solver_basis](bool is_def, bool ref_unref, std::vector<bool> is_modified,
                                                  std::vector<Element*> orig_elems, std::vector<Tree*> new_leaves) {
@@ -2703,6 +2717,7 @@ void Accessible_mesh::execute_adaptation() {
                             - surf_geom->nearest_point(vert.point({})).point()).norm();
     }
   }
+  printers::info("done execute ", world_rank(), "\n");
 }
 
 bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
