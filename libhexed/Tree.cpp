@@ -1181,7 +1181,7 @@ bool Tree::has_graft_connection() {
 
 std::vector<Tree*> Tree::refine(std::vector<bool> dims) {
   auto ptrs = _refine(dims);
-  if (_storage.parent()) _storage.parent().local()._simplify_aniso_ref();
+  if (_storage.parent().is_local()) _storage.parent().local()._simplify_aniso_ref();
   return ptrs;
 }
 
@@ -1680,6 +1680,7 @@ void Tree::_interchange_aniso_ref() {
   std::vector<bool> all_refined(n_dim, true);
   bool allowed = true;
   for (int i_child = 0; i_child < _n_vert(); ++i_child) {
+    if (!_storage.child_addr(i_child).is_local()) return;
     auto child = _storage.child_ptr(i_child);
     for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
       allowed = allowed && !child->_get_connection(i_face);
@@ -1704,6 +1705,7 @@ void Tree::_interchange_aniso_ref() {
   // at this point it is guaranteed that all children have children
   for (int i_child = 0; i_child < _n_vert(); ++i_child) {
     for (int j_child = 0; j_child < _n_vert(); ++j_child) {
+      if (!_storage.child_ptr(i_child)->_storage.child_addr(j_child).is_local()) return;
       grandchildren[i_child].push_back(_storage.child_ptr(i_child)->_storage.child_ptr(j_child));
     }
   }
@@ -1731,6 +1733,7 @@ void Tree::_collapse_aniso_ref() {
   bool collapse = true;
   while (collapse) {
     for (int i_child = 0; i_child < _n_vert(); ++i_child) {
+      if (!_storage.child_addr(i_child).is_local()) return;
       auto child = _storage.child_ptr(i_child);
       collapse = collapse && !child->is_leaf();
       for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
