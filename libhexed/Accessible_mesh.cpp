@@ -1339,6 +1339,8 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 , _dereferenced_elems{_elements[0], _elements[1]}
 , elems{_dereferenced_elems[0], _dereferenced_elems[1]}
 , kernel_elems{elems}
+, _remote_face_data{nullptr}
+, _remote_face_window{0}
 , _tree{nullptr}
 , _mask_levels{0}
 , _basis(params.row_size)
@@ -1363,7 +1365,7 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 
 Accessible_mesh::~Accessible_mesh() {
   #if HEXED_USE_MPI
-  if (is_distributed()) MPI_Win_free(&_remote_face_window);
+  if (_remote_face_data) MPI_Win_free(&_remote_face_window);
   #endif
 }
 
@@ -1871,15 +1873,19 @@ void Accessible_mesh::connect_new() {
   const int tag_n = 1;
   const int tag_face = 2;
   if (is_distributed()) {
-    MPI_Win_allocate(win_size*sizeof(double), sizeof(double), MPI_INFO_NULL, MPI_COMM_WORLD, &_remote_face_data,
-                     &_remote_face_window);
-    int* model;
-    int flag;
-    MPI_Win_get_attr(_remote_face_window, MPI_WIN_MODEL, &model, &flag);
-    HEXED_ASSERT(flag && (*model == MPI_WIN_UNIFIED), "System does not support unified memory model..")
+    for (bool is_def : {0, 1}) _neighbor_cons[is_def].clear();
+    _face_refs.clear();
+    _bound_cons.clear();
+    _remote_faces.clear();
+    if (!_remote_face_data) {
+      MPI_Win_allocate(win_size*sizeof(double), sizeof(double), MPI_INFO_NULL, MPI_COMM_WORLD, &_remote_face_data,
+                       &_remote_face_window);
+      int* model;
+      int flag;
+      MPI_Win_get_attr(_remote_face_window, MPI_WIN_MODEL, &model, &flag);
+      HEXED_ASSERT(flag && (*model == MPI_WIN_UNIFIED), "System does not support unified memory model..")
+    }
   }
-  #else
-  _remote_face_window = 0;
   #endif
   if (world_rank() != 0) HEXED_ASSERT(is_distributed(), "distributed mesh not recognized as such")
   for (int send_rank = 0; send_rank < (is_distributed() ? world_size() : 1); ++send_rank) {
@@ -1925,10 +1931,6 @@ void Accessible_mesh::connect_new() {
                 auto comp = [&ranks](Int r0, Int r1) {return ranks.count(r0) < ranks.count(r1);};
                 int host_rank = *std::max_element(ranks.begin(), ranks.end(), comp);
                 if (host_rank == world_rank()) {
-
-
-
-
                   std::vector<Mortal_ptr<Face>> faces;
                   std::string context = "connect_new";
                   bool remote = false;
@@ -1964,10 +1966,6 @@ void Accessible_mesh::connect_new() {
                   }
                   if (remote) context += " (remote)";
                   _connect_faces(faces, neighbs.direction, context);
-
-
-
-
                 }
                 #else
                 HEXED_THROW("Nonzero MPI rank calculated.")
@@ -2384,7 +2382,6 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
   Stopwatch_tree::Starter starter(_stopwatch["adapt"]["plan"]);
   ++_stopwatch["adapt"].work_units_completed;
   ++_stopwatch["adapt"]["plan"].work_units_completed;
-  printers::info("starting plan ", world_rank(), "\n");
   // decide which elements to (un)refine
   #if !HEXED_USE_MPI
   #pragma omp parallel for
@@ -2522,7 +2519,6 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     changed = changed || (p != 0);
     tot_inv_sz += math::pow(2., p)*new_inv_sz;
   }
-  printers::info("done plan ", world_rank(), "\n");
   return {Int(std::round(n_refine)), Int(std::round(n_coarsen)), Int(std::round(elems.size() + n_refine - n_coarsen)),
           changed};
 }
@@ -2531,7 +2527,6 @@ void Accessible_mesh::execute_adaptation() {
   Stopwatch_tree::Starter starter(_stopwatch["adapt"]["execute"]);
   ++_stopwatch["adapt"].work_units_completed;
   ++_stopwatch["adapt"]["execute"].work_units_completed;
-  printers::info("starting execute ", world_rank(), "\n");
   Gauss_legendre solver_basis(params.row_size);
   auto populate_elements = [this, &solver_basis](bool is_def, bool ref_unref, std::vector<bool> is_modified,
                                                  std::vector<Element*> orig_elems, std::vector<Tree*> new_leaves) {
@@ -2671,7 +2666,7 @@ void Accessible_mesh::execute_adaptation() {
   _container.update_indices();
   connect_new();
   connect_rest(2*params.n_dim);
-  {
+  if (surf_geom) {
     auto verts = _blocks.verts();
     #pragma omp parallel for
     for (auto& vert : verts) {
@@ -2679,7 +2674,7 @@ void Accessible_mesh::execute_adaptation() {
                             - surf_geom->nearest_point(vert.point({})).point()).norm();
     }
   }
-  printers::info("done execute ", world_rank(), "\n");
+  if (is_distributed()) world_barrier();
 }
 
 bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
