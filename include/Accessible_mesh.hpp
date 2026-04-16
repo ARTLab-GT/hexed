@@ -41,8 +41,7 @@ class Accessible_mesh : public Mesh {
   int _n_verts;
   Stopwatch_tree _stopwatch;
   Turbulence_model _turb;
-  // the following is populated by `balance_load()`
-  std::vector<Int> _rank_starts;
+  bool _is_distributed;
 
   // masked sequences
   template <typename view_t, typename storage_t>

@@ -241,7 +241,7 @@ Case::Case()
 }
 
 Case::~Case() {
-  for (auto* printer : {&printers::info, &printers::warn, &printers::error}) {
+  for (auto* printer : {&printers::info, &printers::warn, &printers::error, &printers::log}) {
     printer->printers.pop_back();
   }
 }
