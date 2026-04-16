@@ -83,6 +83,7 @@ class Tree : public Mortal {
     inline Int total_index() const {return _total_index;}
     inline Int n_total() const {return _n_total;}
     inline int get_status() const {return _status;}
+    inline int get_target_rank() const {return _target_rank;}
     Array<int> ref_level() const;
     Array<Int> coords() const;
     inline Address parent() {return _is_graft ? Address() : _parent;}
@@ -178,6 +179,7 @@ class Tree : public Mortal {
     Int _total_index;
     Int _n_total;
     int _status;
+    int _target_rank;
     std::vector<int> _ref_level;
     std::vector<Int> _coords;
     Address _parent;
@@ -248,6 +250,8 @@ class Tree : public Mortal {
     void set_total_index(Int);
     int get_status() const;
     void set_status(int);
+    int get_target_rank() const;
+    void set_target_rank(int);
     std::byte* data();
     int size() const;
     static Int total_attached;
@@ -456,6 +460,8 @@ class Tree : public Mortal {
   static constexpr int unprocessed = -1;
   int get_status(); //!< gets the flood fill status value (initialized to `unprocessed`).
   void set_status(int); //!< sets the flood fill status value
+  inline int get_target_rank() const {return _storage.get_target_rank();}
+  inline void set_target_rank(int rank) {_storage.set_target_rank(rank);}
   /*! \brief Executes flood fill algorithm starting with this element.
    * \details Sets this element's status to the specified value.
    * It will then check the status of all face neighbors.

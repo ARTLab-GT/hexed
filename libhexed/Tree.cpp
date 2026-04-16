@@ -11,8 +11,14 @@ typedef signed char Schar;
 typedef unsigned char Uchar;
 
 int rma_size(int n_dim) {
-  return sizeof(Treestar) + (1 + math::pow(2, n_dim) + 6*n_dim)*(sizeof(int) + sizeof(Mpi_ptr))
-         + (n_dim + 1)*(sizeof(int) + sizeof(Int)) + 2*sizeof(Int) + 5*2*n_dim*sizeof(Schar) + sizeof(Uchar);
+  return sizeof(Treestar) // local address
+         + (1 + math::pow(2, n_dim) + 6*n_dim)*(sizeof(int) + sizeof(Mpi_ptr)) // parent, child, connection addresses
+         + n_dim*(sizeof(int) + sizeof(Int)) // ref level and coords
+         + 2*sizeof(int) // status and target rank
+         + 3*sizeof(Int) // element index, total index, and n total
+         + 5*2*n_dim*sizeof(Schar) // connection directions
+         + sizeof(Uchar) // desired refinement and graft status
+  ;
 }
 
 int start_Treestar(int n_dim) {
@@ -32,7 +38,7 @@ int start_int(int n_dim) {
 }
 
 int start_Schar(int n_dim) {
-  return start_int(n_dim) + (2 + math::pow(2, n_dim) + 7*n_dim)*sizeof(int);
+  return start_int(n_dim) + (3 + math::pow(2, n_dim) + 7*n_dim)*sizeof(int);
 }
 
 int start_Uchar(int n_dim) {
@@ -136,6 +142,7 @@ Tree::Info Tree::Address::info() {
   i._n_total = storage.get_n_total();
   i._total_index = storage.get_total_index();
   i._status = storage.get_status();
+  i._target_rank = storage.get_target_rank();
   auto rl = storage.get_ref_level();
   auto c = storage.get_coords();
   auto des_ref = storage.get_desired_refinement();
@@ -985,6 +992,14 @@ void Tree::Storage::set_status(int value) {
   put_packed_int(_data, _n_dim, 1 + math::pow(2, _n_dim) + 7*_n_dim, value);
 }
 
+int Tree::Storage::get_target_rank() const {
+  return get_packed_int(_data, _n_dim, 2 + math::pow(2, _n_dim) + 7*_n_dim);
+}
+
+void Tree::Storage::set_target_rank(int value) {
+  put_packed_int(_data, _n_dim, 2 + math::pow(2, _n_dim) + 7*_n_dim, value);
+}
+
 std::byte* Tree::Storage::data() {
   return _data;
 }
@@ -1008,11 +1023,8 @@ void Tree::Container::traverse(Tree& tree, std::function<void(Tree&)> before, st
                                bool include_fake) {
   if (!include_fake && tree._is_fake()) return;
   before(tree);
-  if (tree._storage.has_children()) {
-    for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
-      Address child = tree._storage.child_addr(i_child);
-      if (child.is_local()) traverse(child.local(), before, after, include_fake);
-    }
+  for (Address child : tree.info().unique_children()) {
+    if (child.is_local()) traverse(child.local(), before, after, include_fake);
   }
   for (std::shared_ptr<Tree>& graft_ptr : tree._grafts) {
     Tree& graft_ref = *graft_ptr;
@@ -1063,6 +1075,7 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
   }
   set_element_index(-1);
   set_status(unprocessed);
+  set_target_rank(world_rank());
 }
 
 Tree::Tree(std::string file_name)
@@ -1273,7 +1286,11 @@ void Tree::traverse(std::function<void(Tree&)> before, std::function<void(Tree&)
   before(*this);
   if (_storage.has_children()) {
     for (int i_child = 0; i_child < _n_vert(); ++i_child) if (_storage.child_addr(i_child).is_local()) {
-      _storage.child_ptr(i_child)->traverse(before, after, include_fake);
+      bool already_done = false;
+      for (int j_child = 0; j_child < i_child; ++j_child) {
+        already_done = already_done || _storage.child_addr(j_child) == _storage.child_addr(i_child);
+      }
+      if (!already_done) _storage.child_ptr(i_child)->traverse(before, after, include_fake);
     }
   }
   for (std::shared_ptr<Tree>& child : _grafts) child->traverse(before, after, include_fake);

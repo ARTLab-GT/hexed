@@ -22,6 +22,7 @@ TEST_CASE("Tree") {
   REQUIRE_THAT(tree3.nominal_shape(), Catch::Matchers::RangeEquals(std::vector<double>{.8, .8, .8}, hexed::math::Approx_equal()));
   REQUIRE_THAT(tree3.nominal_position(), Catch::Matchers::RangeEquals(hexed::Mat<3>::Zero(),
                                                                       hexed::math::Approx_equal(0., 1e-16)));
+  REQUIRE(tree3.get_target_rank() == hexed::world_rank());
   SECTION("root refinement level") {
     hexed::Tree t(2, .3, hexed::Mat<>::Zero(2), hexed::Array<int>::make(3, 4));
     REQUIRE_THAT(t.anisotropic_refinement_level(), Catch::Matchers::RangeEquals(std::vector<int>{3, 4}));
@@ -107,6 +108,7 @@ TEST_CASE("Tree") {
     storage2.set_desired_refinement(hexed::Array<int>::make(-1, -1));
     storage2.set_elem_index(9);
     storage2.set_status(8);
+    storage2.set_target_rank(2);
     storage2.set_n_total(1000);
     storage2.set_total_index(13);
     // check data is read correctly
@@ -130,6 +132,7 @@ TEST_CASE("Tree") {
     REQUIRE_THAT(storage2.get_desired_refinement(), Catch::Matchers::RangeEquals(std::vector<int>{-1, -1}));
     REQUIRE(storage2.get_elem_index() == 9);
     REQUIRE(storage2.get_status() == 8);
+    REQUIRE(storage2.get_target_rank() == 2);
     REQUIRE(storage2.get_n_total() == 1000);
     REQUIRE(storage2.get_total_index() == 13);
     storage2.set_is_graft(false);
@@ -298,6 +301,9 @@ TEST_CASE("Tree") {
           uc[1]->set_desired_refinement(1, -1);
           uc[1]->set_element_index(109);
           uc[1]->set_status(2);
+          REQUIRE(uc[1]->get_target_rank() == 0);
+          uc[1]->set_target_rank(1);
+          REQUIRE(uc[1]->get_target_rank() == 1);
           container.send(uc[1]->info().address(), 1);
           container.send(*child, 2);
           REQUIRE(container.size() == 2); // tree and uc[0]
@@ -372,6 +378,8 @@ TEST_CASE("Tree") {
           REQUIRE(uc1.info().element_index() == 109);
           REQUIRE(uc1.element_index() == 109);
           REQUIRE(uc1.info().get_status() == 2);
+          REQUIRE(uc1.get_target_rank() == 1);
+          REQUIRE(uc1.info().get_target_rank() == 1);
           hexed::world_barrier();
           hexed::world_barrier();
           hexed::world_barrier();
@@ -425,6 +433,7 @@ TEST_CASE("Tree") {
           REQUIRE_THAT(uc1.desired_refinement_level(), Catch::Matchers::RangeEquals(std::vector<int>{0, 1}));
           REQUIRE(uc1.element_index() == 109);
           REQUIRE(uc1.get_status() == 2);
+          REQUIRE(uc1.get_target_rank() == 1);
           hexed::world_barrier();
           container.send(uc0, 0);
           hexed::world_barrier();

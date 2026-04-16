@@ -3384,9 +3384,27 @@ void Accessible_mesh::balance_load() {
   _rank_starts.resize(world_size() + 1, 0);
   if (world_rank() == 0) {
     _container.update_indices();
-    auto elem_weight = [](Element& elem){return 1. + .3*elem.deformed();};
-    double total_weight = 0;
-    _tree->traverse([&elem_weight, &total_weight](Tree& t){if (t.elem) total_weight += elem_weight(*t.elem);});
+    Int n_elem = elems.size();
+    Int n_per_proc = (n_elem + world_size() - 1)/world_size();
+    auto set_leaf_ranks = [n_elem](Tree& t) {
+    };
+    _container.traverse(set_leaf_ranks);
+    auto set_target_ranks = [n_elem, n_per_proc](Tree& t) {
+      Tree::Info info = t.info();
+      std::multiset<int> ranks;
+      if (!info.any_parent()) return;
+      Int i_elem = t.element_index();
+      if (i_elem >= 0) t.set_target_rank(i_elem/n_per_proc);
+      auto children = info.children();
+      if (children.empty()) return;
+      for (Tree::Address child : children) ranks.insert(child.info().get_target_rank());
+      if (ranks.count(world_rank()) < children.size()/2) {
+        auto comp = [&ranks](Int r0, Int r1) {return ranks.count(r0) < ranks.count(r1);};
+        int target_rank = *std::max_element(ranks.begin(), ranks.end(), comp);
+        if (t.get_target_rank() != target_rank) t.set_target_rank(target_rank);
+      }
+    };
+    _container.traverse([](Tree&){}, set_target_ranks);
     std::vector<double> global_data(params.n_dim + 1);
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) global_data[i_dim] = _tree->origin()(i_dim);
     global_data[params.n_dim] = _tree->nominal_size();
@@ -3399,13 +3417,11 @@ void Accessible_mesh::balance_load() {
     };
     _tree->traverse(assign_elems);
     int ws = world_size();
-    Int rank = 0;
-    double current_weight = 0;
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       Element& elem = *elem_ptrs[i_elem];
       Tree& t = *elem.tree;
-      current_weight += elem_weight(elem);
-      if (rank == 0) {
+      int rank = t.get_target_rank();
+      if (rank == world_rank()) {
         elem.record = 0;
       } else {
         Array<int> data_light({params.n_dim + 3});
@@ -3442,28 +3458,14 @@ void Accessible_mesh::balance_load() {
         }
         elem.record = 2;
       }
-      if (current_weight > total_weight/ws || i_elem + 1 == elems.size()) {
-        if (rank) {
-          std::vector<int> data_light(params.n_dim + 3, -1);
-          MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, 0, MPI_COMM_WORLD);
-        }
-        ++rank;
-        current_weight = 0;
-        _rank_starts[rank] = i_elem + 1;
-      }
+    }
+    for (int rank = 1; rank < world_size(); ++rank) {
+      std::vector<int> data_light(params.n_dim + 3, -1);
+      MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, 0, MPI_COMM_WORLD);
     }
     printers::log("start send parents\n");
-    auto after = [&](Tree& t) {
-      Tree::Info info = t.info();
-      std::multiset<int> ranks;
-      auto children = info.children();
-      if (!children.size()) return;
-      for (Tree::Address child : children) ranks.insert(child.rank());
-      if (ranks.count(world_rank()) < children.size()/2) {
-        auto comp = [&ranks](Int r0, Int r1) {return ranks.count(r0) < ranks.count(r1);};
-        int target_rank = *std::max_element(ranks.begin(), ranks.end(), comp);
-        if (target_rank != world_rank()) _container.send(t, target_rank);
-      }
+    auto after = [ws, this](Tree& t) {
+      if (t.get_target_rank() != world_rank()) _container.send(t, t.get_target_rank());
     };
     _container.traverse([](Tree&){}, after, true);
     printers::log("end send parents. start barrier\n");
