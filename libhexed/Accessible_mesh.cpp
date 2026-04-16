@@ -3377,6 +3377,7 @@ void Accessible_mesh::visualize(std::string format, std::string file_name, doubl
 
 void Accessible_mesh::balance_load() {
   #if HEXED_USE_MPI
+  printers::log("start balance_load\n");
   int vert_size = 3*params.n_vertices();
   int state_size = (params.n_var + 3 + params.n_forcing + params.n_offset*params.n_advection(params.row_size))
                    *params.n_qpoint();
@@ -3450,7 +3451,26 @@ void Accessible_mesh::balance_load() {
         current_weight = 0;
         _rank_starts[rank] = i_elem + 1;
       }
+    }
+    printers::log("start send parents\n");
+    auto after = [&](Tree& t) {
+      Tree::Info info = t.info();
+      std::multiset<int> ranks;
+      auto children = info.children();
+      if (!children.size()) return;
+      for (Tree::Address child : children) ranks.insert(child.rank());
+      if (ranks.count(world_rank()) < children.size()/2) {
+        auto comp = [&ranks](Int r0, Int r1) {return ranks.count(r0) < ranks.count(r1);};
+        int target_rank = *std::max_element(ranks.begin(), ranks.end(), comp);
+        if (target_rank != world_rank()) _container.send(t, target_rank);
+      }
     };
+    _container.traverse([](Tree&){}, after, true);
+    printers::log("end send parents. start barrier\n");
+    MPI_Request request;
+    MPI_Ibarrier(MPI_COMM_WORLD, &request);
+    MPI_Wait(&request, MPI_STATUS_IGNORE);
+    printers::log("end barrier\n");
     purge();
     for (auto& elems : _elements) {
       auto comp = [](std::unique_ptr<Element>& elem0, std::unique_ptr<Element>& elem1) {
@@ -3498,10 +3518,27 @@ void Accessible_mesh::balance_load() {
         elem.glue_shape(shape, glued_corners);
       }
     }
+    MPI_Request request;
+    MPI_Ibarrier(MPI_COMM_WORLD, &request);
+    printers::log("start receiving parents\n");
+    while (true) {
+      int flag;
+      MPI_Test(&request, &flag, MPI_STATUS_IGNORE);
+      if (flag) break;
+      MPI_Status status;
+      MPI_Iprobe(MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &flag, &status);
+      if (flag) {
+        _container.recv(status.MPI_SOURCE);
+      }
+    }
+    printers::log("end receiving parents. start wait barrier\n");
+    MPI_Wait(&request, MPI_STATUS_IGNORE);
+    printers::log("end wait barrier\n");
   }
   MPI_Bcast(_rank_starts.data(), _rank_starts.size(), mpi_Int, 0, MPI_COMM_WORLD);
   connect_new();
   connect_rest(2*params.n_dim);
+  printers::log("end balance_load\n");
   #endif
 }
 

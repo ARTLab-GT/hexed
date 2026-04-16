@@ -201,6 +201,10 @@ class Tree : public Mortal {
     Tree& recv(int rank);
     Int size() const;
     void update_indices();
+    void traverse(std::function<void(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
+                  bool include_fake = false);
+    void traverse(Tree&, std::function<void(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
+                  bool include_fake = false);
     private:
     std::map<Mpi_ptr, std::shared_ptr<Tree>> _trees;
   };
@@ -480,7 +484,8 @@ class Tree : public Mortal {
   //! which are automatically created to facilitate hanging-node graft connections
   //! but are not assigned `total_index` values or accessible by neighbor-finding algorithms.
   //! By default, these trees are skipped.
-  void traverse(std::function<void(Tree&)> task, bool include_fake = false);
+  void traverse(std::function<void(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
+                bool include_fake = false);
 
   private:
   struct _Transformation {

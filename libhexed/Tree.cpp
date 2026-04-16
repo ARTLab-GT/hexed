@@ -623,7 +623,6 @@ void Tree::Container::send(Tree::Address addr, int rank) {
             tree_ptr = par._grafts[i_graft];
             par._grafts.erase(par._grafts.begin() + i_graft);
           }
-        } else {
         }
       }
     } else {
@@ -657,7 +656,7 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   if (_trees.count(tree._mpi_ptr)) tree_ptr = _trees[tree._mpi_ptr];
   _trees.erase(tree._mpi_ptr);
   HEXED_ASSERT(tree_ptr.use_count() == 1,
-               str_cat(tree_ptr.use_count(), " dangling `shared_ptr`s to tree after sending."))
+               str_cat(tree_ptr.use_count() - 1, " dangling `shared_ptr`s to tree after sending."))
   #else
   HEXED_THROW("Sending trees requires MPI.")
   #endif
@@ -996,6 +995,33 @@ int Tree::Storage::size() const {
 
 Int Tree::Container::size() const {return _trees.size();}
 
+void Tree::Container::traverse(std::function<void(Tree&)> before, std::function<void(Tree&)> after,
+                               bool include_fake) {
+  // all this is designed to work with `send` without creating lingering `shared_ptr`s
+  // or accessing dangling references
+  std::vector<Address> to_process;
+  for (auto& pair : _trees) to_process.emplace_back(*pair.second);
+  for (Address& addr : to_process) traverse(addr.local(), before, after, include_fake);
+}
+
+void Tree::Container::traverse(Tree& tree, std::function<void(Tree&)> before, std::function<void(Tree&)> after,
+                               bool include_fake) {
+  if (!include_fake && tree._is_fake()) return;
+  before(tree);
+  if (tree._storage.has_children()) {
+    for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
+      Address child = tree._storage.child_addr(i_child);
+      if (child.is_local()) traverse(child.local(), before, after, include_fake);
+    }
+  }
+  for (std::shared_ptr<Tree>& graft_ptr : tree._grafts) {
+    Tree& graft_ref = *graft_ptr;
+    traverse(graft_ref, before, after, include_fake);
+  }
+  after(tree);
+}
+
+
 std::array<std::vector<Element*>, 2> Tree::Connection_neighbors::elements() {
   std::array<std::vector<Element*>, 2> elems;
   for (int i_side = 0; i_side < 2; ++i_side) {
@@ -1232,7 +1258,7 @@ void Tree::delete_grafts() {
     for (int i_face = 0; i_face < 2*t.n_dim; ++i_face) t._set_connection(i_face, {});
     t._grafts.clear();
   };
-  traverse(task, true);
+  traverse(task, [](Tree&){}, true);
 }
 
 void Tree::update_indices() {
@@ -1242,11 +1268,16 @@ void Tree::update_indices() {
   _update_inds(n_recv, i_elem);
 }
 
-void Tree::traverse(std::function<void(Tree&)> task, bool include_fake) {
+void Tree::traverse(std::function<void(Tree&)> before, std::function<void(Tree&)> after, bool include_fake) {
   if (!include_fake && _is_fake()) return;
-  task(*this);
-  for (Tree* child : unique_children()) child->traverse(task, include_fake);
-  for (std::shared_ptr<Tree>& child : _grafts) child->traverse(task, include_fake);
+  before(*this);
+  if (_storage.has_children()) {
+    for (int i_child = 0; i_child < _n_vert(); ++i_child) if (_storage.child_addr(i_child).is_local()) {
+      _storage.child_ptr(i_child)->traverse(before, after, include_fake);
+    }
+  }
+  for (std::shared_ptr<Tree>& child : _grafts) child->traverse(before, after, include_fake);
+  after(*this);
 }
 
 void Tree::Container::update_indices() {
@@ -1522,7 +1553,7 @@ void Tree::write(std::string file_name) {
       if (t._get_connection(i_face)) if (t._get_connection(i_face).trees[0] == &t) ++dims[0];
     }
   };
-  traverse(count_cons, true);
+  traverse(count_cons, [](Tree&){}, true);
   dims[1] = _n_vert() + 7;
   auto connection_dset = file.createDataSet("/connections", hdf5_utils::type<Int>(), H5::DataSpace(2, dims));
   Int i_con = 0;
@@ -1546,7 +1577,7 @@ void Tree::write(std::string file_name) {
       }
     }
   };
-  traverse(write_cons, true);
+  traverse(write_cons, [](Tree&){}, true);
 }
 
 Tree* Tree::find_leaf(Mat<> nom_pos) {
