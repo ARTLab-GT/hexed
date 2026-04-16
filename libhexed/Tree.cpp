@@ -607,14 +607,14 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   auto& tree = addr.local();
   int n_dim = tree.n_dim;
   #pragma omp critical(hexed_tree)
-  MPI_Send(&n_dim, 1, MPI_INT, rank, 0, MPI_COMM_WORLD);
+  MPI_Send(&n_dim, 1, MPI_INT, rank, tag::container_send, MPI_COMM_WORLD);
   Array<double> data0({n_dim + 1});
   data0(0, n_dim).vector() = tree.origin();
   data0[n_dim] = tree.root_size();
   #pragma omp critical(hexed_tree)
-  MPI_Send(data0.data(), data0.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
+  MPI_Send(data0.data(), data0.size(), MPI_DOUBLE, rank, tag::container_send, MPI_COMM_WORLD);
   #pragma omp critical(hexed_tree)
-  MPI_Send(tree._storage.data(), tree._storage.size(), MPI_BYTE, rank, 0, MPI_COMM_WORLD);
+  MPI_Send(tree._storage.data(), tree._storage.size(), MPI_BYTE, rank, tag::container_send, MPI_COMM_WORLD);
   auto parent = tree._storage.parent();
   for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
     auto addr = tree._storage.child_addr(i_child);
@@ -656,10 +656,10 @@ void Tree::Container::send(Tree::Address addr, int rank) {
     }
   }
   #pragma omp critical(hexed_tree)
-  MPI_Send(&tree._mpi_ptr, 1, MPI_AINT, rank, 0, MPI_COMM_WORLD);
+  MPI_Send(&tree._mpi_ptr, 1, MPI_AINT, rank, tag::container_send, MPI_COMM_WORLD);
   // make sure the corresponding `Container::recv` has completed before deleting `tree`.
   #pragma omp critical(hexed_tree)
-  MPI_Recv(nullptr, 0, MPI_INT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  MPI_Recv(nullptr, 0, MPI_INT, rank, tag::container_send, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   if (_trees.count(tree._mpi_ptr)) tree_ptr = _trees[tree._mpi_ptr];
   _trees.erase(tree._mpi_ptr);
   HEXED_ASSERT(tree_ptr.use_count() == 1,
@@ -673,13 +673,14 @@ Tree& Tree::Container::recv(int rank) {
   #if HEXED_USE_MPI
   int n_dim;
   #pragma omp critical(hexed_tree)
-  MPI_Recv(&n_dim, 1, MPI_INT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  MPI_Recv(&n_dim, 1, MPI_INT, rank, tag::container_send, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   Array<double> data0({n_dim + 1});
   #pragma omp critical(hexed_tree)
-  MPI_Recv(data0.data(), data0.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  MPI_Recv(data0.data(), data0.size(), MPI_DOUBLE, rank, tag::container_send, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   Tree& tree = create(n_dim, data0[n_dim], data0(0, n_dim).vector());
   #pragma omp critical(hexed_tree)
-  MPI_Recv(tree._storage.data(), tree._storage.size(), MPI_BYTE, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  MPI_Recv(tree._storage.data(), tree._storage.size(), MPI_BYTE, rank, tag::container_send, MPI_COMM_WORLD,
+           MPI_STATUS_IGNORE);
   put_packed_Treestar(tree._storage.data(), n_dim, 0, &tree);
   Window_t win = Mpi::dynamic_window();
   std::vector<Mpi_ptr> to_erase;
@@ -707,7 +708,7 @@ Tree& Tree::Container::recv(int rank) {
   }
   Mpi_ptr old_addr;
   #pragma omp critical(hexed_tree)
-  MPI_Recv(&old_addr, 1, MPI_AINT, rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  MPI_Recv(&old_addr, 1, MPI_AINT, rank, tag::container_send, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   Address new_addr(tree);
   for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
     Connection con = tree._storage.get_connection(i_face);
@@ -785,7 +786,7 @@ Tree& Tree::Container::recv(int rank) {
   }
   for (Mpi_ptr ptr : to_erase) _trees.erase(ptr);
   #pragma omp critical(hexed_tree)
-  MPI_Send(nullptr, 0, MPI_INT, rank, 0, MPI_COMM_WORLD); // let the other rank know we're done
+  MPI_Send(nullptr, 0, MPI_INT, rank, tag::container_send, MPI_COMM_WORLD); // let the other rank know we're done
   return tree;
   #else
   HEXED_THROW("Sending trees requires MPI.") throw;
@@ -1311,7 +1312,7 @@ void Tree::Container::update_indices() {
   #if HEXED_USE_MPI
   while (n_recv > 0) {
     Mpi_ptr addr;
-    MPI_Recv(&addr, 1, MPI_AINT, MPI_ANY_SOURCE, Tag::update_inds_next, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    MPI_Recv(&addr, 1, MPI_AINT, MPI_ANY_SOURCE, tag::update_inds_next, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
     --n_recv;
     _trees[addr]->_update_inds(n_recv, i_elem);
   }
@@ -1326,9 +1327,9 @@ void Tree::_update_inds(Int& n_recv, Int& i_elem) {
     MPI_Status status;
     while (true) {
       MPI_Probe(MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
-      if (status.MPI_TAG == Tag::update_inds_next) {
+      if (status.MPI_TAG == tag::update_inds_next) {
         Mpi_ptr addr;
-        MPI_Recv(&addr, 1, MPI_AINT, status.MPI_SOURCE, Tag::update_inds_next, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        MPI_Recv(&addr, 1, MPI_AINT, status.MPI_SOURCE, tag::update_inds_next, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         --n_recv;
         Address(n_dim, world_rank(), addr).local()._update_inds(n_recv, i_elem);
       } else {
@@ -1347,7 +1348,7 @@ void Tree::_update_inds(Int& n_recv, Int& i_elem) {
       Tree& p = par.local();
       _storage.set_total_index(p._storage.get_total_index() + p._storage.get_n_total());
     } else {
-      auto data = recv(par.rank(), Tag::update_inds_data);
+      auto data = recv(par.rank(), tag::update_inds_data);
       _storage.set_total_index(data[0]);
       i_elem = data[1];
     }
@@ -1364,10 +1365,10 @@ void Tree::_update_inds(Int& n_recv, Int& i_elem) {
     } else {
       #if HEXED_USE_MPI
       Mpi_ptr remote = child.remote();
-      MPI_Send(&remote, 1, MPI_AINT, child.rank(), Tag::update_inds_next, MPI_COMM_WORLD);
+      MPI_Send(&remote, 1, MPI_AINT, child.rank(), tag::update_inds_next, MPI_COMM_WORLD);
       std::array<Int, 2> data {_storage.get_total_index() + _storage.get_n_total(), i_elem};
-      MPI_Send(data.data(), 2, mpi_Int, child.rank(), Tag::update_inds_data, MPI_COMM_WORLD);
-      data = recv(child.rank(), Tag::update_inds_result);
+      MPI_Send(data.data(), 2, mpi_Int, child.rank(), tag::update_inds_data, MPI_COMM_WORLD);
+      data = recv(child.rank(), tag::update_inds_result);
       _storage.set_n_total(_storage.get_n_total() + data[0]);
       i_elem = data[1];
       #endif
@@ -1402,7 +1403,7 @@ void Tree::_update_inds(Int& n_recv, Int& i_elem) {
     } else {
       #if HEXED_USE_MPI
       std::array<Int, 2> data {n, i_elem};
-      MPI_Send(data.data(), 2, mpi_Int, par.rank(), Tag::update_inds_result, MPI_COMM_WORLD);
+      MPI_Send(data.data(), 2, mpi_Int, par.rank(), tag::update_inds_result, MPI_COMM_WORLD);
       #endif
     }
   }

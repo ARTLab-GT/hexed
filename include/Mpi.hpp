@@ -35,11 +35,14 @@ int world_size();
 //! \brief If compiled with MPI, performs a barrier on `MPI_COMM_WORLD`. If not, does nothing.
 void world_barrier();
 
-namespace Tag {
-  const int null = 0;
-  const int update_inds_next = 1;
-  const int update_inds_data = 2;
-  const int update_inds_result = 3;
+namespace tag {
+  const int null /******************************/ = 0;
+  const int update_inds_next /******************/ = 1;
+  const int update_inds_data /******************/ = 2;
+  const int update_inds_result /****************/ = 3;
+  const int container_send /********************/ = 4;
+  const int send_elem /*************************/ = 5;
+  const int send_shape /************************/ = 6;
 }
 
 }

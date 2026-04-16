@@ -3466,11 +3466,12 @@ void Accessible_mesh::balance_load() {
           data_light[params.n_dim] = elem.deformed();
           data_light[params.n_dim + 1] = elem.mask();
           data_light[params.n_dim + 2] = elem.active_shape().boundary_face();
-          MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, 0, MPI_COMM_WORLD);
+          HEXED_ASSERT(data_light[0] >= 0, "invalid ARL")
+          MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, tag::send_elem, MPI_COMM_WORLD);
           Array<Int> coords = elem.tree->coordinates();
-          MPI_Send(coords.data(), coords.size(), mpi_Int, rank, 0, MPI_COMM_WORLD);
+          MPI_Send(coords.data(), coords.size(), mpi_Int, rank, tag::send_elem, MPI_COMM_WORLD);
           _container.send(t, rank);
-          MPI_Send(elem.state(), state_size, MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
+          MPI_Send(elem.state(), state_size, MPI_DOUBLE, rank, tag::send_elem, MPI_COMM_WORLD);
           if (elem.deformed()) {
             Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
             auto& ac = elem.active_shape();
@@ -3487,10 +3488,10 @@ void Accessible_mesh::balance_load() {
                 shape_data[3*params.n_vertices() + 6 + sign*params.n_dim + i_dim] = gc[sign][i_dim];
               }
             }
-            MPI_Send(shape_data.data(), shape_data.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
+            MPI_Send(shape_data.data(), shape_data.size(), MPI_DOUBLE, rank, tag::send_shape, MPI_COMM_WORLD);
             if (elem.active_shape().boundary_face() != next::Mesh_blocks::no_face) {
               Array<double> points = elem.active_shape().boundary_block()->points();
-              MPI_Send(points.data(), points.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
+              MPI_Send(points.data(), points.size(), MPI_DOUBLE, rank, tag::send_shape, MPI_COMM_WORLD);
             }
           }
           elem.record = 2;
@@ -3498,7 +3499,7 @@ void Accessible_mesh::balance_load() {
       }
       for (int rank = 0; rank < ws; ++rank) if (rank != world_rank()) {
         std::vector<int> data_light(params.n_dim + 3, -1);
-        MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, 0, MPI_COMM_WORLD);
+        MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, tag::send_elem, MPI_COMM_WORLD);
       }
       printers::log("start send parents\n");
       auto after = [ws, this](Tree& t) {
@@ -3520,19 +3521,21 @@ void Accessible_mesh::balance_load() {
     } else {
       while (true) {
         Array<int> data_light({params.n_dim + 3});
-        MPI_Recv(data_light.data(), data_light.size(), MPI_INT, send_rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        MPI_Recv(data_light.data(), data_light.size(), MPI_INT, send_rank, tag::send_elem, MPI_COMM_WORLD,
+                 MPI_STATUS_IGNORE);
         if (data_light[0] == -1) break;
         Array<Int> coords({params.n_dim});
-        MPI_Recv(coords.data(), coords.size(), mpi_Int, send_rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        MPI_Recv(coords.data(), coords.size(), mpi_Int, send_rank, tag::send_elem, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         int bf = data_light[params.n_dim + 2];
         Tree& elem_tree = _container.recv(send_rank);
         Element& elem = _add_element(elem_tree, data_light[params.n_dim]);
         elem.set_mask(data_light[params.n_dim + 1]);
         elem.record = 0;
-        MPI_Recv(elem.state(), state_size, MPI_DOUBLE, send_rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        MPI_Recv(elem.state(), state_size, MPI_DOUBLE, send_rank, tag::send_elem, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         if (elem.deformed()) {
           Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
-          MPI_Recv(shape_data.data(), shape_data.size(), MPI_DOUBLE, send_rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+          MPI_Recv(shape_data.data(), shape_data.size(), MPI_DOUBLE, send_rank, tag::send_shape, MPI_COMM_WORLD,
+                   MPI_STATUS_IGNORE);
           Mat<3> nom_pos = resize(shape_data(vert_size, vert_size + params.n_dim).vector(), 3);
           Mat<3> nom_shape = resize(shape_data(vert_size + params.n_dim, vert_size + 2*params.n_dim).vector(), 3);
           auto shape = std::make_shared<next::Element_shape>(_blocks.create_element(nom_pos, nom_shape, bf));
@@ -3542,7 +3545,8 @@ void Accessible_mesh::balance_load() {
           }
           if (bf != next::Mesh_blocks::no_face) {
             Array<double> points({3, math::pow(shape->row_size(), params.n_dim - 1)});
-            MPI_Recv(points.data(), points.size(), MPI_DOUBLE, send_rank, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+            MPI_Recv(points.data(), points.size(), MPI_DOUBLE, send_rank, tag::send_shape, MPI_COMM_WORLD,
+                     MPI_STATUS_IGNORE);
             shape->boundary_block()->set_points(points());
           }
           std::array<std::vector<double>, 2> glued_corners;
@@ -3554,9 +3558,9 @@ void Accessible_mesh::balance_load() {
           elem.glue_shape(shape, glued_corners);
         }
       }
+      printers::log("start receiving parents\n");
       MPI_Request request;
       MPI_Ibarrier(MPI_COMM_WORLD, &request);
-      printers::log("start receiving parents\n");
       while (true) {
         int flag;
         MPI_Test(&request, &flag, MPI_STATUS_IGNORE);
@@ -3564,6 +3568,7 @@ void Accessible_mesh::balance_load() {
         MPI_Status status;
         MPI_Iprobe(MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &flag, &status);
         if (flag) {
+          HEXED_ASSERT(status.MPI_TAG == tag::container_send, str_cat("unexpected tag ", status.MPI_TAG))
           _container.recv(status.MPI_SOURCE);
         }
       }
@@ -3571,6 +3576,7 @@ void Accessible_mesh::balance_load() {
       MPI_Wait(&request, MPI_STATUS_IGNORE);
       printers::log("end wait barrier\n");
     }
+    MPI_Barrier(MPI_COMM_WORLD);
   }
   connect_new();
   connect_rest(2*params.n_dim);
