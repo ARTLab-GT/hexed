@@ -316,7 +316,7 @@ void hexed::Case::_create_heisenbergs() {
         _input.visualize("_final_ref_sweep" + to_string(i_ref));
       }
       n_elem = result.n_elements;
-      if (result.n_refine == 0) break;
+      if (result.changed == false) break;
     }
     _input.inter.variables->assign("hexed_mesh_init", 1);
     _input.inter.variables->assign<int>("n_elements", n_elem);

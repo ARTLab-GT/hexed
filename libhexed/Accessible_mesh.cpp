@@ -1867,9 +1867,9 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
 // forms connections for new tree elements of type `element_t` starting with the `starting_at`th one
 void Accessible_mesh::connect_new() {
   printers::log("start connect new\n");
+  #if HEXED_USE_MPI
   int face_size = (Storage_params::face_normal_offset(params.n_dim, params.n_var, params.row_size) + params.n_dim)
                   *params.n_face_qpoint();
-  #if HEXED_USE_MPI
   Int remote_face_start = 0;
   Int win_size = 100*face_size;
   const int tag_n = 1;
@@ -3076,7 +3076,7 @@ Storage_params read_params(std::string file_name) {
 
 void Accessible_mesh::write(std::string name) {
   H5::H5File file(name + ".mesh.h5", H5F_ACC_TRUNC);
-  #if 0
+  #if !HEXED_USE_MPI
   hdf5_utils::add_attr(file, "version_major", config::version_major);
   hdf5_utils::add_attr(file, "version_minor", config::version_minor);
   hdf5_utils::add_attr(file, "version_patch", config::version_patch);
