@@ -3396,12 +3396,23 @@ void Accessible_mesh::balance_load() {
       Int i_elem = t.element_index();
       if (i_elem >= 0) t.set_target_rank(i_elem/n_per_proc);
       auto children = info.children();
-      if (children.empty()) return;
-      for (Tree::Address child : children) ranks.insert(child.info().get_target_rank());
-      if (ranks.count(world_rank()) < children.size()/2) {
-        auto comp = [&ranks](Int r0, Int r1) {return ranks.count(r0) < ranks.count(r1);};
-        int target_rank = *std::max_element(ranks.begin(), ranks.end(), comp);
-        if (t.get_target_rank() != target_rank) t.set_target_rank(target_rank);
+      if (children.empty()) {
+        // make sure that any complete set of element siblings is on the same rank to permit coarsening
+        auto par_info = info.parent().info();
+        if (par_info) {
+          std::vector<Tree::Info> siblings;
+          for (Tree::Address child : par_info.children()) siblings.push_back(child.info());
+          if (std::all_of(siblings.begin(), siblings.end(), [](Tree::Info& i){return i.element_index() >= 0;})) {
+            t.set_target_rank(siblings[0].get_target_rank());
+          }
+        }
+      } else {
+        for (Tree::Address child : children) ranks.insert(child.info().get_target_rank());
+        if (ranks.count(world_rank()) < children.size()/2) {
+          auto comp = [&ranks](Int r0, Int r1) {return ranks.count(r0) < ranks.count(r1);};
+          int target_rank = *std::max_element(ranks.begin(), ranks.end(), comp);
+          t.set_target_rank(target_rank);
+        }
       }
     };
     _container.traverse([](Tree&){}, set_target_ranks);
