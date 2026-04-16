@@ -306,7 +306,7 @@ void hexed::Case::_create_heisenbergs() {
       std::vector<std::function<bool(Element&, int)>> crits;
       auto result = _solver().mesh().plan_adaptation(_ref_crit("final_refine_if"),
                                                      _ref_crit("final_unrefine_if"), true);
-      if (result.changed) result += _solver().mesh().execute_adaptation();
+      if (result.changed) _solver().mesh().execute_adaptation();
       _solver().calc_jacobian();
       if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
       if (world_rank() == 0) printers::info("done. Mesh has ", result.n_elements, " elements.\n");
@@ -315,8 +315,8 @@ void hexed::Case::_create_heisenbergs() {
         if (world_rank() == 0) printers::info("    ");
         _input.visualize("_final_ref_sweep" + to_string(i_ref));
       }
-      std::swap(n_elem, result.n_elements);
-      if (n_elem - result.n_elements == 0) break;
+      n_elem = result.n_elements;
+      if (result.n_refine == 0) break;
     }
     _input.inter.variables->assign("hexed_mesh_init", 1);
     _input.inter.variables->assign<int>("n_elements", n_elem);
@@ -360,7 +360,7 @@ void hexed::Case::_create_heisenbergs() {
                                                     _ref_crit("adapt_unrefine_if"), true);
           break;
         }
-        if (_solver().mesh().n_elements() + result.n_refine - result.n_coarsen < _vard("max_n_elements")) {
+        if (result.n_elements < _vard("max_n_elements")) {
           break;
         } else {
           tol_factor *= 1.2;
@@ -375,7 +375,7 @@ void hexed::Case::_create_heisenbergs() {
     }
     _input.inter.variables->assign("hexed_tol_factor", tol_factor);
     if (result.changed) {
-      result += _solver().mesh().execute_adaptation();
+      _solver().mesh().execute_adaptation();
     }
     _solver().calc_jacobian();
     if (allow_ref) {

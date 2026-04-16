@@ -646,7 +646,6 @@ residual_stagnation_tol = 1e-2
 adapt_if = {(iteration%adapt_freq == 0 & hexed_time_step_done)}
 monitor_criterion = {(iteration > min_prints*print_freq & monitors_converged & (!amr | n_refined <= round(n_elements_tol*n_elements)))}
 
-
 {"
 Termination condition.
 This should be a macro that evaluates to an integer.

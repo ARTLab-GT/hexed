@@ -133,7 +133,7 @@ class Accessible_mesh : public Mesh {
   Adaptation_result plan_adaptation(std::function<bool(Element&, int)> refine_criterion,
                                     std::function<bool(Element&, int)> unrefine_criterion,
                                     bool set_floor) override;
-  Adaptation_result execute_adaptation() override;
+  void execute_adaptation() override;
   inline Surface_geom& surface_geometry() {return *surf_geom;}
 
   /*! \brief Creates a mask that allows kernel operations to be performed on a subset of the elements.

@@ -409,9 +409,8 @@ Array<int> Tree::Info::needs_refine(bool only_elems) {
       }
     };
     for (auto n : neighbors) check_neighbor(n);
-    if (check_con_neighbors && !needs.extreme(1) && neighbors.size()) {
+    if (check_con_neighbors && neighbors.size()) {
       auto con_neighbors = find_connection_neighbors(i_face);
-      Array<int> old_needs = needs.copy();
       for (Info n : con_neighbors.trees[!i_side]) check_neighbor(n);
     }
   }
