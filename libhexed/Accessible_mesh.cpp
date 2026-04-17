@@ -1817,7 +1817,6 @@ bool Accessible_mesh::is_surface(Tree* t) {
 void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::shared_ptr<Flow_bc> surface_bc,
                                   Eigen::VectorXd flood_fill_start) {
   printers::info("  Incorporating surface geometry...\n");
-  printers::info("total attached: ", Tree::Storage::total_attached, "\n");
   // take ownership of the surface geometries (do this first to avoid memory leak)
   bound_conds.push_back(surface_bc);
   surf_geom = geometry;
@@ -1907,7 +1906,7 @@ void Accessible_mesh::connect_new() {
               auto neighb_vec = t_info.find_neighbors(i_face);
               for (int i_neighb = 0; i_neighb < int(neighb_vec.size()); ++i_neighb) {
                 auto& n = neighb_vec[i_neighb];
-                printers::info("elem index: ", n.element_index(), " ", n.coords(), "\n");
+                printers::info("elem index: ", n->element_index(), " ", n.coords(), "\n");
                 if (n.address().is_local()) {
                   n.address().local().visualize("default", str_cat("bad_neighbor", i_neighb));
                 } else {
@@ -1928,7 +1927,7 @@ void Accessible_mesh::connect_new() {
             for (int i_side = 0; i_side < 2; ++i_side) {
               for (int i = 0; i < params.n_vertices()/2; ++i) {
                 if (neighbs.trees[i_side][i]) {
-                  Int index = neighbs.trees[i_side][i].element_index();
+                  Int index = neighbs.trees[i_side][i]->element_index();
                   valid = valid && index >= 0;
                   int rank = neighbs.trees[i_side][i].address().rank();
                   ranks.insert(rank);
@@ -2446,7 +2445,7 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     if (direction.abs().extreme(1)) { // if the element is on an extremal boundary
       Tree::Info n = elem.tree->info().find_neighbor(direction);
       if (!n) continue;
-      if (n.element_index() < 0) continue;
+      if (n->element_index() < 0) continue;
       Array<int> des_ref = n.desired_refinement_level() - elem.tree->anisotropic_refinement_level();
       for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
         if (direction[i_dim] != 0) {

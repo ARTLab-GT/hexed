@@ -69,19 +69,40 @@ class Tree : public Mortal {
   };
   class Connection_neighbors;
 
+  class Reader {
+    public:
+    inline Reader() : _data{nullptr}, _n_dim{0} {}
+    inline Reader(int n_dim, std::byte* data) : _data{data}, _n_dim{n_dim} {}
+    inline int n_dim() const {return _n_dim;}
+    inline std::byte* data() {return _data;}
+    Array<int> ref_level() const;
+    Array<Int> coords() const;
+    Address parent();
+    Address child_addr(int i_child);
+    Connection connection(int i_face);
+    Address fake_parent(int i_face);
+    bool is_graft() const;
+    Array<int> desired_refinement() const;
+    Int element_index() const;
+    Int n_total() const;
+    Int total_index() const;
+    int status() const;
+    int target_rank() const;
+    private:
+    std::byte* _data;
+    int _n_dim;
+  };
+
   struct Info {
     Info(const Info&) = default;
     Info(Info&&) = default;
     constexpr Info& operator=(const Info&) = default;
     constexpr Info& operator=(Info&&) = default;
-    ~Info() = default;
+    ~Info();
     inline Address address() {return _address;}
     inline const Address address() const {return _address;}
     inline operator bool() {return _address;}
-    inline Int element_index() const {return _element_index;}
-    inline int n_dim() const {return _ref_level.size();}
-    inline Int total_index() const {return _total_index;}
-    inline Int n_total() const {return _n_total;}
+    inline int n_dim() const {return _reader.n_dim();}
     inline int get_status() const {return _status;}
     inline int get_target_rank() const {return _target_rank;}
     Array<int> ref_level() const;
@@ -160,6 +181,8 @@ class Tree : public Mortal {
     //! and 0 otherwise.
     //! If `only_elements` is `true`, then only neighbors that have a nonnegative `element_index()` will be considered.
     Array<int> needs_refine(bool only_elements);
+    Reader* operator->() {return &_reader;}
+    const Reader* operator->() const {return &_reader;}
 
     private:
     Info() = default;
@@ -175,6 +198,8 @@ class Tree : public Mortal {
     static int _compare_ref_level(Info, Info, _Transformation);
 
     Address _address;
+    Reader _reader;
+    bool _owns = false;
     Int _element_index;
     Int _total_index;
     Int _n_total;
@@ -220,9 +245,7 @@ class Tree : public Mortal {
     Storage& operator=(const Storage&) = delete;
     Storage& operator=(Storage&&) = delete;
     virtual ~Storage();
-    Array<int> get_ref_level() const;
     void set_ref_level(Array<int>);
-    Array<Int> get_coords() const;
     void set_coords(Array<Int>);
     Address parent();
     Address child_addr(int i_child);
@@ -233,34 +256,27 @@ class Tree : public Mortal {
     void set_child(int i_child, Address child);
     void set_child(int i_child, std::shared_ptr<Tree> child);
     bool has_children() const;
-    Connection get_connection(int i_face);
     void set_connection(int i_face, Connection);
-    Address get_fake_parent(int i_face);
     void set_fake_parent(int i_face, Address);
-    bool get_is_graft() const;
     void set_is_graft(bool);
-    Array<int> get_desired_refinement() const;
     void set_desired_refinement(int i_dim, int value);
     void set_desired_refinement(Array<int>);
-    Int get_elem_index() const;
     void set_elem_index(Int);
-    Int get_n_total() const;
     void set_n_total(Int);
-    Int get_total_index() const;
     void set_total_index(Int);
-    int get_status() const;
     void set_status(int);
-    int get_target_rank() const;
     void set_target_rank(int);
     std::byte* data();
     int size() const;
-    static Int total_attached;
+    inline Reader reader() {return _reader;}
+    inline const Reader& reader() const {return _reader;}
     private:
     int _n_dim;
     bool _attached;
     std::vector<std::byte> _storage;
     std::byte* _data;
     std::vector<std::shared_ptr<Tree>> _children;
+    Reader _reader;
   };
 
   struct Connection_neighbors {
@@ -349,7 +365,7 @@ class Tree : public Mortal {
   //! \details `value` must be either -1 (unrefine), 0 (do nothing), or 1 (refine).
   void set_desired_refinement(int i_dim, int value);
   inline void set_element_index(Int index) {_storage.set_elem_index(index);}
-  Int element_index() const {return _storage.get_elem_index();}
+  Int element_index() const {return _storage.reader().element_index();}
   //!\}
 
   //! \name parent/child status
@@ -460,7 +476,7 @@ class Tree : public Mortal {
   static constexpr int unprocessed = -1;
   int get_status(); //!< gets the flood fill status value (initialized to `unprocessed`).
   void set_status(int); //!< sets the flood fill status value
-  inline int get_target_rank() const {return _storage.get_target_rank();}
+  inline int get_target_rank() const {return _storage.reader().target_rank();}
   inline void set_target_rank(int rank) {_storage.set_target_rank(rank);}
   /*! \brief Executes flood fill algorithm starting with this element.
    * \details Sets this element's status to the specified value.

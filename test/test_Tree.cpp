@@ -89,8 +89,8 @@ TEST_CASE("Tree") {
     REQUIRE(!storage2.parent());
     REQUIRE(!storage2.has_children());
     for (int i_child = 0; i_child < 4; ++i_child) REQUIRE(!storage2.child_addr(i_child));
-    REQUIRE(!storage2.get_connection(3));
-    REQUIRE(!storage2.get_fake_parent(3));
+    REQUIRE(!storage2.reader().connection(3));
+    REQUIRE(!storage2.reader().fake_parent(3));
     // peform all writes before checking any reads to make sure that the writes didn't overlap
     storage2.set_ref_level(hexed::Array<int>::make(3, 4));
     storage2.set_coords(hexed::Array<hexed::Int>::make(1309, 63));
@@ -103,7 +103,7 @@ TEST_CASE("Tree") {
     storage2.set_child(3, child3);
     hexed::Connection_direction dir {{1, 1}, {0, 1}, 2};
     storage2.set_connection(3, {{child0, *child3}, dir});
-    auto con = storage2.get_connection(3);
+    auto con = storage2.reader().connection(3);
     storage2.set_fake_parent(3, parent);
     storage2.set_is_graft(true);
     storage2.set_desired_refinement(hexed::Array<int>::make(-1, -1));
@@ -113,8 +113,8 @@ TEST_CASE("Tree") {
     storage2.set_n_total(1000);
     storage2.set_total_index(13);
     // check data is read correctly
-    REQUIRE_THAT(storage2.get_ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{3, 4}));
-    REQUIRE_THAT(storage2.get_coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1309, 63}));
+    REQUIRE_THAT(storage2.reader().ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{3, 4}));
+    REQUIRE_THAT(storage2.reader().coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1309, 63}));
     REQUIRE(storage2.has_children());
     REQUIRE(storage2.parent() == &parent);
     REQUIRE(storage2.child_addr(0) == &child0);
@@ -128,20 +128,20 @@ TEST_CASE("Tree") {
     REQUIRE(con.trees[0] == &child0);
     REQUIRE(con.trees[1] == child3.get());
     REQUIRE(con.direction == dir);
-    REQUIRE(storage2.get_fake_parent(3) == parent);
-    REQUIRE(storage2.get_is_graft());
-    REQUIRE_THAT(storage2.get_desired_refinement(), Catch::Matchers::RangeEquals(std::vector<int>{-1, -1}));
-    REQUIRE(storage2.get_elem_index() == 9);
-    REQUIRE(storage2.get_status() == 8);
-    REQUIRE(storage2.get_target_rank() == 2);
-    REQUIRE(storage2.get_n_total() == 1000);
-    REQUIRE(storage2.get_total_index() == 13);
+    REQUIRE(storage2.reader().fake_parent(3) == parent);
+    REQUIRE(storage2.reader().is_graft());
+    REQUIRE_THAT(storage2.reader().desired_refinement(), Catch::Matchers::RangeEquals(std::vector<int>{-1, -1}));
+    REQUIRE(storage2.reader().element_index() == 9);
+    REQUIRE(storage2.reader().status() == 8);
+    REQUIRE(storage2.reader().target_rank() == 2);
+    REQUIRE(storage2.reader().n_total() == 1000);
+    REQUIRE(storage2.reader().total_index() == 13);
     storage2.set_is_graft(false);
-    REQUIRE(!storage2.get_is_graft());
-    REQUIRE_THAT(storage2.get_desired_refinement(), Catch::Matchers::RangeEquals(std::vector<int>{-1, -1}));
+    REQUIRE(!storage2.reader().is_graft());
+    REQUIRE_THAT(storage2.reader().desired_refinement(), Catch::Matchers::RangeEquals(std::vector<int>{-1, -1}));
     storage2.set_desired_refinement(0, 1);
-    REQUIRE(!storage2.get_is_graft());
-    REQUIRE_THAT(storage2.get_desired_refinement(), Catch::Matchers::RangeEquals(std::vector<int>{1, -1}));
+    REQUIRE(!storage2.reader().is_graft());
+    REQUIRE_THAT(storage2.reader().desired_refinement(), Catch::Matchers::RangeEquals(std::vector<int>{1, -1}));
     // test modifying things
     SECTION("overwriting children with another child") {
       storage2.set_child(3, child0);
@@ -163,7 +163,7 @@ TEST_CASE("Tree") {
     hexed::Tree::Address addr0(tree2);
     REQUIRE(&addr0.local() == &tree2);
     auto info = addr0.info();
-    REQUIRE(info.element_index() == 3);
+    REQUIRE(info->element_index() == 3);
     REQUIRE(info.get_status() == 5);
     REQUIRE(info.n_dim() == 2);
     REQUIRE_THAT(info.ref_level(), Catch::Matchers::RangeEquals(std::vector<int>{0, 0}));
@@ -326,7 +326,7 @@ TEST_CASE("Tree") {
             REQUIRE_THAT(con.trees[0], Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>(2, tree.children()[0])));
             REQUIRE_THAT(con.trees[1], Catch::Matchers::RangeEquals(remote_uc));
           }
-          REQUIRE(tree.info().children()[2].info().element_index() == -1);
+          REQUIRE(tree.info().children()[2].info()->element_index() == -1);
           hexed::world_barrier();
           // note that the sends are automatically synchronized because they all originate from the same rank,
           // but the receives have to be separated by barriers so that two ranks don't try to send at the same time
@@ -376,7 +376,7 @@ TEST_CASE("Tree") {
           REQUIRE(!uc1.info().find_neighbor(1));
           REQUIRE(uc1.info().get_desired_refinement(0) == -1);
           REQUIRE(uc1.info().get_desired_refinement(1) == -1);
-          REQUIRE(uc1.info().element_index() == 109);
+          REQUIRE(uc1.info()->element_index() == 109);
           REQUIRE(uc1.element_index() == 109);
           REQUIRE(uc1.info().get_status() == 2);
           REQUIRE(uc1.get_target_rank() == 1);
@@ -432,7 +432,7 @@ TEST_CASE("Tree") {
           REQUIRE_THAT(uc1.coords(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1, 1}));
           REQUIRE(uc1.parent() == parent);
           REQUIRE_THAT(uc1.desired_refinement_level(), Catch::Matchers::RangeEquals(std::vector<int>{0, 1}));
-          REQUIRE(uc1.element_index() == 109);
+          REQUIRE(uc1->element_index() == 109);
           REQUIRE(uc1.get_status() == 2);
           REQUIRE(uc1.get_target_rank() == 1);
           hexed::world_barrier();
@@ -753,9 +753,9 @@ TEST_CASE("Tree") {
         REQUIRE(tree.total_index() == 0);
         REQUIRE(tree.n_total() == 10);
         REQUIRE(tree.element_index() == -1);
-        REQUIRE(tree.info().children()[0].info().total_index() == 1);
-        REQUIRE(tree.info().children()[0].info().n_total() == 1);
-        REQUIRE(tree.info().children()[0].info().element_index() == 0);
+        REQUIRE(tree.info().children()[0].info()->total_index() == 1);
+        REQUIRE(tree.info().children()[0].info()->n_total() == 1);
+        REQUIRE(tree.info().children()[0].info()->element_index() == 0);
         REQUIRE(tree.children()[1]->total_index() == 2);
         REQUIRE(tree.children()[1]->n_total() == 1);
         REQUIRE(tree.children()[1]->element_index() == 1);
@@ -1460,14 +1460,14 @@ TEST_CASE("Tree") {
       REQUIRE(tree_copy.children()[1]->unique_children()[0]->unique_children()[0]->n_total() == 1);
       REQUIRE(tree_copy.children()[1]->unique_children()[0]->unique_children()[1]->total_index() == 5);
       REQUIRE(tree_copy.children()[1]->unique_children()[0]->unique_children()[1]->n_total() == 1);
-      REQUIRE(graft_copy0.total_index() == 6);
-      REQUIRE(graft_copy0.n_total() == 10);
-      REQUIRE(graft_copy2.total_index() == 7);
-      REQUIRE(graft_copy2.n_total() == 9);
-      REQUIRE(graft_copy2.children()[5].info().total_index() == 13);
-      REQUIRE(graft_copy2.children()[5].info().n_total() == 1);
-      REQUIRE(graft_copy1.total_index() == 16);
-      REQUIRE(graft_copy1.n_total() == 1);
+      REQUIRE(graft_copy0->total_index() == 6);
+      REQUIRE(graft_copy0->n_total() == 10);
+      REQUIRE(graft_copy2->total_index() == 7);
+      REQUIRE(graft_copy2->n_total() == 9);
+      REQUIRE(graft_copy2.children()[5].info()->total_index() == 13);
+      REQUIRE(graft_copy2.children()[5].info()->n_total() == 1);
+      REQUIRE(graft_copy1->total_index() == 16);
+      REQUIRE(graft_copy1->n_total() == 1);
       REQUIRE(tree_copy.children()[1]->unique_children()[1]->total_index() == 17);
       REQUIRE(tree_copy.children()[1]->unique_children()[1]->n_total() == 1);
       REQUIRE(tree_copy.children()[2]->total_index() == 18);
@@ -1482,6 +1482,7 @@ TEST_CASE("Tree") {
   }
 
   SECTION("info performance") {
+    #ifndef DEBUG
     hexed::Int n = 100'000;
     hexed::Tree::Container container;
     std::vector<hexed::Tree*> trees;
@@ -1509,5 +1510,6 @@ TEST_CASE("Tree") {
     stopwatch.pause();
     hexed::printers::info("Pointer: ", stopwatch.time(), " s (", stopwatch.cpu_time(), ")\n");
     CHECK(total_origin.norm() < 2*n); // make sure that the compiler can't optimize everything out
+    #endif
   }
 }
