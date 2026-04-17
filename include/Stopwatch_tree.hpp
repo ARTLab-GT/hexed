@@ -49,6 +49,7 @@ class Stopwatch_tree {
   Stopwatch_tree& emplace(std::string name, std::string work_unit, bool include_wall_time = true);
   void start(); //!< \brief Starts the `Stopwatch`.
   void pause(); //!< \brief Pauses the `Stopwatch`.
+  inline bool running() const {return _stopwatch.running();}
   Stopwatch::Operator oper(); //!< \brief Returns a `Stopwatch::Operator` for the underlying `Stopwatch`.
 
   private:

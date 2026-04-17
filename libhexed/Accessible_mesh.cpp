@@ -1354,6 +1354,7 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
   _stopwatch.emplace("adapt", "adaptation");
   _stopwatch["adapt"].emplace("plan", "adaptation");
   _stopwatch["adapt"].emplace("execute", "adaptation");
+  _stopwatch["adapt"]["plan"].emplace("smooth", "cycles");
   _stopwatch.emplace("update", "update");
   _stopwatch["update"].emplace("refinement", "refinement");
   _stopwatch["update"].emplace("extrusion", "extrusion");
@@ -2454,6 +2455,7 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
       }
     }
   }
+  _stopwatch["adapt"]["plan"]["smooth"].start();
   for (int changed = true; changed;) {
     changed = false;
     for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
@@ -2505,7 +2507,9 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     int send_changed = changed;
     MPI_Allreduce(&send_changed, &changed, 1, MPI_INT, MPI_LOR, MPI_COMM_WORLD);
     #endif
+    ++_stopwatch["adapt"]["plan"]["smooth"].work_units_completed;
   }
+  _stopwatch["adapt"]["plan"]["smooth"].pause();
   double n_refine = 0;
   double n_coarsen = 0;
   bool changed = false;
