@@ -3,6 +3,7 @@
 #include <hexed/Tree.hpp>
 #include <hexed/vertex_inds.hpp>
 #include <hexed/Printer.hpp>
+#include <hexed/Stopwatch.hpp>
 #include "testing_utils.hpp"
 
 TEST_CASE("Tree") {
@@ -1478,5 +1479,35 @@ TEST_CASE("Tree") {
       REQUIRE(tree_copy.children()[2]->get_status() == 3);
       REQUIRE(tree_copy.children()[3]->get_status() == hexed::Tree::unprocessed);
     }
+  }
+
+  SECTION("info performance") {
+    hexed::Int n = 100'000;
+    hexed::Tree::Container container;
+    std::vector<hexed::Tree*> trees;
+    for (hexed::Int i = 0; i < n; ++i) {
+      auto ref_level = hexed::Array<int>::make(rand()%10, rand()%10);
+      trees.push_back(&container.create(2, 1., hexed::Mat<2>::Random(), ref_level));
+    }
+    hexed::Array<int> total_ref_level({2});
+    total_ref_level = 0;
+    hexed::Stopwatch stopwatch;
+    stopwatch.start();
+    for (hexed::Int i = 0; i < n; ++i) {
+      auto info = trees[i]->info();
+      total_ref_level += info.ref_level();
+    }
+    stopwatch.pause();
+    hexed::printers::info("Info: ", stopwatch.time(), " s (", stopwatch.cpu_time(), ")\n");
+    CHECK(total_ref_level().sum() < 2*10*n); // make sure that the compiler can't optimize everything out
+    hexed::Mat<2> total_origin = hexed::Mat<2>::Zero();
+    stopwatch.reset();
+    stopwatch.start();
+    for (hexed::Int i = 0; i < n; ++i) {
+      total_origin += trees[i]->origin();
+    }
+    stopwatch.pause();
+    hexed::printers::info("Pointer: ", stopwatch.time(), " s (", stopwatch.cpu_time(), ")\n");
+    CHECK(total_origin.norm() < 2*n); // make sure that the compiler can't optimize everything out
   }
 }
