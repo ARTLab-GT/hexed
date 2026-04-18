@@ -110,19 +110,9 @@ Tree::Address::Address(int n_dim, int rank, Mpi_ptr ptr) : _n_dim{n_dim}, _rank{
 Tree::Info Tree::Address::info() {
   Info i;
   i._address = *this;
-  if (_remote == Mpi_nullptr) {
-    i._element_index = -1;
-    i._status = unprocessed;
-    i._is_graft = false;
-    return i;
-  }
-  Storage storage(_n_dim, false);
+  if (_remote == Mpi_nullptr) return i;
   if (_rank == world_rank()) {
     HEXED_ASSERT(_local, "Local pointer should be available.")
-    for (int i_face = 0; i_face < 2*_n_dim; ++i_face) {
-      i._fake_parents.push_back(_local->_get_fake_parent(i_face));
-    }
-    std::memcpy(storage.data(), _local->_storage.data(), storage.size());
     i._reader = Reader(_n_dim, _local->_storage.data());
   } else {
     #if HEXED_USE_MPI
@@ -132,33 +122,13 @@ Tree::Info Tree::Address::info() {
     #pragma omp critical(hexed_tree)
     {
       MPI_Win_lock(MPI_LOCK_SHARED, _rank, 0, Mpi::dynamic_window());
-      MPI_Get(storage.data(), storage.size(), MPI_BYTE, _rank, _remote, storage.size(), MPI_BYTE, Mpi::dynamic_window());
       MPI_Get(_reader.data(), sz, MPI_BYTE, _rank, _remote, storage.size(), MPI_BYTE, Mpi::dynamic_window());
       MPI_Win_unlock(_rank, Mpi::dynamic_window());
     }
-    i._fake_parents.resize(2*_n_dim);
     #else
     HEXED_THROW("Remote addresses require MPI.")
     #endif
   }
-  i._status = storage.reader().status();
-  i._target_rank = storage.reader().target_rank();
-  auto rl = storage.reader().ref_level();
-  auto c = storage.reader().coords();
-  auto des_ref = storage.reader().desired_refinement();
-  i._ref_level.assign(rl.begin(), rl.end());
-  i._coords.assign(c.begin(), c.end());
-  i._desired_refinement.assign(des_ref.begin(), des_ref.end());
-  for (int i_child = 0; i_child < math::pow(2, _n_dim); ++i_child) {
-    Address child = storage.child_addr(i_child);
-    if (child) i._children.push_back(child);
-  }
-  i._parent = storage.parent();
-  i._connections.resize(2*_n_dim);
-  for (int i_face = 0; i_face < 2*_n_dim; ++i_face) {
-    i._connections[i_face] = storage.reader().connection(i_face);
-  }
-  i._is_graft = storage.reader().is_graft();
   return i;
 }
 
@@ -200,44 +170,40 @@ bool operator!=(const Tree* ptr, const Tree::Info info) {return !(ptr == info);}
 bool operator!=(const Tree::Info info, const Tree::Address addr) {return !(info == addr);}
 bool operator!=(const Tree::Address addr, const Tree::Info info) {return !(addr == info);}
 
-Array<int> Tree::Info::ref_level() const {
-  Array<int> result({n_dim()});
-  result = _ref_level.data();
-  return result;
+bool Tree::Info::is_leaf() {
+  return !_reader.child_addr(0);
 }
 
-Array<Int> Tree::Info::coords() const {
-  Array<Int> result({n_dim()});
-  result = _coords.data();
-  return result;
+std::vector<Tree::Address> Tree::Info::children() {
+  std::vector<Address> c;
+  if (!is_leaf()) {
+    for (int i_child = 0; i_child < math::pow(2, _reader.n_dim()); ++i_child) {
+      c.push_back(_reader.child_addr(i_child));
+    }
+  }
+  return c;
 }
 
 std::vector<Tree::Address> Tree::Info::unique_children() {
   std::vector<Address> uc;
-  for (Address a : _children) {
-    if (std::none_of(uc.begin(), uc.end(), [a](Address u){return u == a;})) uc.push_back(a);
+  for (int i_child = 0; i_child < math::pow(2, _reader.n_dim()); ++i_child) {
+    Address child = _reader.child_addr(i_child);
+    if (child && std::none_of(uc.begin(), uc.end(), [child](Address c){return c == child;})) uc.push_back(child);
   }
   return uc;
 }
 
-int Tree::Info::n_connections() const {
-  int n = 0;
-  for (int i_face = 0; i_face < 2*n_dim(); ++i_face) n += _connections[i_face];
-  return n;
-}
-
 bool Tree::Info::is_graft() {
-  return root()._is_graft;
+  return root()->is_graft_root();
 }
 
 Tree::Info Tree::Info::root() {
-  if (_parent && !_is_graft) return _parent.info().root();
+  if (parent() && !_reader.is_graft_root()) return parent().info().root();
   return *this;
 }
 
 bool Tree::Info::is_refined(int i_dim) {
-  if (!_children[0]) return false;
-  return _children[0] != _children[math::stride(n_dim(), 2, i_dim)];
+  return _reader.child_addr(0) != _reader.child_addr(math::stride(_reader.n_dim(), 2, i_dim));
 }
 
 Tree::Info Tree::Info::find_neighbor(Array<int> direction) {
@@ -285,8 +251,8 @@ Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
   Array<int> rl({2, n_dim()});
   Array<Int> c({2, n_dim()});
   for (int i_side = 0; i_side < 2; ++i_side) {
-    rl(i_side) = search_roots[i_side].ref_level();
-    c(i_side) = search_roots[i_side].coords();
+    rl(i_side) = search_roots[i_side]->ref_level();
+    c(i_side) = search_roots[i_side]->coords();
   }
   int compare;
   while ((compare = _compare_ref_level(search_roots[0], search_roots[1],
@@ -321,15 +287,15 @@ Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
       neighbors.trees[i_side].resize(math::pow(2, n_dim() - 1), Address().info());
       int j_side = i_side != result.trans.i_side;
       int i_dim = result.trans.dir.i_dim[i_side];
-      rl(j_side)[i_dim] = search_roots[j_side]._ref_level[i_dim];
-      c(j_side)[i_dim] = search_roots[j_side]._coords[i_dim];
+      rl(j_side)[i_dim] = search_roots[j_side]->ref_level()[i_dim];
+      c(j_side)[i_dim] = search_roots[j_side]->coords()[i_dim];
       search_roots[j_side]._assign_leaves(neighbors.trees[i_side], rl(j_side), c(j_side),
                                           i_dim, result.trans.dir.face_sign[i_side]);
       // if one of the neighbors is larger than the specified refinement level,
       // we need to try again with a lower refinement level
       for (Info n : neighbors.trees[i_side]) if (n) {
         for (int j_dim = 0; j_dim < n_dim(); ++j_dim) {
-          if (n.ref_level()[j_dim] < rl(j_side)[j_dim]) {
+          if (n->ref_level()[j_dim] < rl(j_side)[j_dim]) {
             decrease_rl = true;
             --rl(j_side)[j_dim];
             c(j_side)[j_dim] -= math::mod<Int>(c(j_side)[j_dim], 2);
@@ -356,19 +322,16 @@ Tree::Info Tree::Info::find_leaf(Array<int> rl, Array<Int> c, Array<int> b) {
   Array<int> bias = b(0, n_dim()).copy();
   // find the relative coordinates in this element's ref level or the specified ref level, whichever is higher
   for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
-    int max_level = std::max(_ref_level[i_dim], rl[i_dim]);
-    Int cell_size = math::pow<Int>(2, max_level - _ref_level[i_dim]);
+    int max_level = std::max(_reader.ref_level()[i_dim], rl[i_dim]);
+    Int cell_size = math::pow<Int>(2, max_level - _reader.ref_level()[i_dim]);
     Int relative_coord = c[i_dim]*math::pow<Int>(2, max_level - rl[i_dim])
-                         - bias[i_dim] - _coords[i_dim]*cell_size;
+                         - bias[i_dim] - _reader.coords()[i_dim]*cell_size;
     if (relative_coord < 0 || relative_coord >= cell_size) return Address().info();
   }
   // recursive case: if this element contains the point and has children, one of them should have the element we want
-  for (int i_child = 0; i_child < (int)_children.size(); ++i_child) {
-    Address child = _children[i_child];
-    if (std::none_of(_children.begin(), _children.begin() + i_child, [child](Address a){return a == child;})) {
-      Info leaf = child.info().find_leaf(rl, c, bias);
-      if (leaf) return leaf;
-    }
+  for (Address child : unique_children()) {
+    Info leaf = child.info().find_leaf(rl, c, bias);
+    if (leaf) return leaf;
   }
   // second base case: if the coordinates are in this element, but there are no children,
   // then this is the element we want
@@ -376,19 +339,15 @@ Tree::Info Tree::Info::find_leaf(Array<int> rl, Array<Int> c, Array<int> b) {
 }
 
 Tree::Info Tree::Info::find_leaf(int rl, Array<Int> c, Array<int> bias) {
-  HEXED_ASSERT(c.size() >= n_dim(), "`_coords` has too few elements")
+  HEXED_ASSERT(c.size() >= n_dim(), "coords has too few elements")
   HEXED_ASSERT(bias.size() >= n_dim(), "`bias` has too few elements")
   return find_leaf(Array<int>::make_uniform({n_dim()}, rl), c, bias);
 }
 
-int Tree::Info::get_desired_refinement(int i_dim) const {
-  return _desired_refinement[i_dim];
-}
-
 Array<int> Tree::Info::desired_refinement_level() const {
-  Array<int> des_ref({n_dim()});
-  des_ref = _desired_refinement.data();
-  return des_ref + ref_level();
+  Array<int> des_ref = _reader.ref_level();
+  for (int i_dim = 0; i_dim < _reader.n_dim(); ++i_dim) des_ref[i_dim] += _reader.desired_refinement(i_dim);
+  return des_ref;
 }
 
 Array<int> Tree::Info::needs_refine(bool only_elems) {
@@ -402,7 +361,7 @@ Array<int> Tree::Info::needs_refine(bool only_elems) {
     auto neighbors = find_neighbors(i_face);
     auto check_neighbor = [&](Info i) {
       Array<int> desired_rl_diff = result.trans.transform(i.desired_refinement_level()) - desired_refinement_level();
-      Array<int> actual_rl_diff = result.trans.transform(i.ref_level()) - ref_level();
+      Array<int> actual_rl_diff = result.trans.transform(i->ref_level()) - _reader.ref_level();
       if (!only_elems || i->element_index() >= 0) {
         for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
           needs[i_dim] = needs[i_dim] || desired_rl_diff[i_dim] > 1;
@@ -422,17 +381,18 @@ Array<int> Tree::Info::needs_refine(bool only_elems) {
 }
 
 void Tree::Info::_add_extremal_levels(std::vector<Tree::Info>& add_to, Array<int> rl, Array<Int> c, Array<int> bias) {
-  if (_children.empty()) add_to.emplace_back(*this);
-  else {
+  if (is_leaf()) {
+    add_to.emplace_back(*this);
+  } else {
     std::vector<Info> added;
     for (int i_child = 0; i_child < math::pow(2, n_dim()); ++i_child) {
-      Info child = _children[i_child].info();
+      Info child = _reader.child_addr(i_child).info();
       bool add = true;
       for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
         Int scale0 = math::pow<Int>(2, rl[i_dim]);
-        Int scale1 = math::pow<Int>(2, child._ref_level[i_dim]);
-        bool overlap = scale0*child._coords[i_dim] < scale1*(c[i_dim] + 1)
-                       && scale0*(child._coords[i_dim] + 1) > scale1*c[i_dim];
+        Int scale1 = math::pow<Int>(2, child->ref_level()[i_dim]);
+        bool overlap = scale0*child->coords()[i_dim] < scale1*(c[i_dim] + 1)
+                       && scale0*(child->coords()[i_dim] + 1) > scale1*c[i_dim];
         add = add && (bias[i_dim] == -1 || bias[i_dim] == math::row_coordinate(n_dim(), 2, i_dim, i_child))
                   && (bias[i_dim] != -1 || overlap);
       }
@@ -446,12 +406,12 @@ void Tree::Info::_add_extremal_levels(std::vector<Tree::Info>& add_to, Array<int
 }
 
 void Tree::Info::_assign_leaves(std::vector<Tree::Info>& assign_to, Array<int> rl, Array<Int> c, int i_dim, int sign) {
-  if (!_children.empty()) {
+  if (!is_leaf()) {
     for (int j_dim = 0; j_dim < n_dim(); ++j_dim) {
       bool any_ref = false;
       bool all_ref = true;
       for (Row_index index(n_dim(), 2, j_dim); index; ++index) {
-        bool ref = _children[index.i_qpoint(0)] != _children[index.i_qpoint(1)];
+        bool ref = _reader.child_addr(index.i_qpoint(0)) != _reader.child_addr(index.i_qpoint(1));
         any_ref = any_ref || ref;
         all_ref = all_ref && ref;
       }
@@ -460,26 +420,27 @@ void Tree::Info::_assign_leaves(std::vector<Tree::Info>& assign_to, Array<int> r
   }
   for (Row_index index(n_dim(), 2, i_dim); index; ++index) {
     int i_child = index.i_qpoint(sign);
-    if (_children.empty()) {
+    if (is_leaf()) {
       bool assign = true;
       for (int j_dim = 0; j_dim < n_dim(); ++j_dim) {
         int row = math::row_coordinate(n_dim(), 2, j_dim, i_child);
         Int scale0 = math::pow<Int>(2, rl[j_dim]);
-        Int scale1 = math::pow<Int>(2, _ref_level[j_dim]);
-        assign = assign && ((_coords[j_dim] + row)*scale0 == (c[j_dim] + row)*scale1);
+        Int scale1 = math::pow<Int>(2, _reader.ref_level()[j_dim]);
+        assign = assign && ((_reader.coords()[j_dim] + row)*scale0 == (c[j_dim] + row)*scale1);
       }
       if (assign) assign_to[index.i_face_qpoint()] = *this;
     } else {
-      _children[i_child].info()._assign_leaves(assign_to, rl, c, i_dim, sign);
+      _reader.child_addr(i_child).info()._assign_leaves(assign_to, rl, c, i_dim, sign);
     }
   }
 }
 
 Tree::Info Tree::Info::_find_parent(int i_face) {
   if (i_face >= 0) {
-    if (_fake_parents[i_face]) return _fake_parents[i_face].info();
+    Address fp = _reader.fake_parent(i_face);
+    if (fp) return fp.info();
   }
-  if (_parent) return _parent.info();
+  if (parent()) return parent().info();
   HEXED_THROW("No (real or fake) parents.") throw;
 }
 
@@ -489,7 +450,7 @@ Tree::_Neighbor_result Tree::Info::_neighbor(Array<int> dir_arg) {
   Array<int> bias({n_dim()});
   Array<Int> plain_coords({n_dim()});
   for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
-    plain_coords[i_dim] = _coords[i_dim] + (direction[i_dim] > 0);
+    plain_coords[i_dim] = _reader.coords()[i_dim] + (direction[i_dim] > 0);
     bias[i_dim] = (direction[i_dim] < 0);
   }
   Tree::Info r = root();
@@ -508,21 +469,21 @@ Tree::_Neighbor_result Tree::Info::_neighbor(Array<int> dir_arg) {
     .dir{{i_face/2, i_face/2}, {1, 0}},
     .i_side = !(i_face%2),
   };
-  Array<int> search_ref_level = ref_level();
-  Array<Int> search_coords = coords();
+  Array<int> search_ref_level = _reader.ref_level();
+  Array<Int> search_coords = _reader.coords();
   if (i_face >= 0) {
     Tree::Info this_root = *this;
     Tree::Info search_root = Address().info();
     Array<int> search_bias({n_dim()});
     Array<int> search_direction({n_dim()});
     while (this_root) {
-      Address fp_addr = this_root.fake_parents()[i_face];
-      Connection face_con = this_root.connections()[i_face];
+      Address fp_addr = this_root->fake_parent(i_face);
+      Connection face_con = this_root->connection(i_face);
       if (fp_addr) {
         this_root = fp_addr.info();
       } else if (face_con) {
-        Int scale = math::pow<Int>(2, _ref_level[i_face/2] - this_root.ref_level()[i_face/2]);
-        if (_coords[i_face/2] + i_face%2 != (this_root.coords()[i_face/2] + i_face%2)*scale) {
+        Int scale = math::pow<Int>(2, _reader.ref_level()[i_face/2] - this_root->ref_level()[i_face/2]);
+        if (_reader.coords()[i_face/2] + i_face%2 != (this_root->coords()[i_face/2] + i_face%2)*scale) {
           this_root = Address().info();
           break;
         }
@@ -533,15 +494,15 @@ Tree::_Neighbor_result Tree::Info::_neighbor(Array<int> dir_arg) {
         trans.that_root = search_root;
         search_coords = plain_coords;
         for (int k_dim = 0; k_dim < n_dim(); ++k_dim) {
-          int rl_diff = _ref_level[k_dim] - this_root.ref_level()[k_dim];
-          search_coords[k_dim] -= this_root.coords()[k_dim]*math::pow<Int>(2, rl_diff);
+          int rl_diff = _reader.ref_level()[k_dim] - this_root->ref_level()[k_dim];
+          search_coords[k_dim] -= this_root->coords()[k_dim]*math::pow<Int>(2, rl_diff);
         }
         trans.dir = face_con.direction;
         int i_dim = trans.dir.i_dim[!trans.i_side];
         int j_dim = trans.dir.i_dim[trans.i_side];
         search_coords[j_dim] = search_coords[i_dim];
         search_coords[i_dim] = trans.dir.face_sign[!trans.i_side];
-        search_ref_level = ref_level() - this_root.ref_level();
+        search_ref_level = _reader.ref_level() - this_root->ref_level();
         search_ref_level[j_dim] = search_ref_level[i_dim];
         search_ref_level[i_dim] = 0;
         search_bias = 0;
@@ -568,9 +529,9 @@ Tree::_Neighbor_result Tree::Info::_neighbor(Array<int> dir_arg) {
           }
         }
         for (int k_dim = 0; k_dim < n_dim(); ++k_dim) {
-          search_coords[k_dim] += search_root.coords()[k_dim]*math::pow<Int>(2, search_ref_level[k_dim]);
+          search_coords[k_dim] += search_root->coords()[k_dim]*math::pow<Int>(2, search_ref_level[k_dim]);
         }
-        search_ref_level += search_root.ref_level();
+        search_ref_level += search_root->ref_level();
         break;
       } else {
         this_root = this_root.parent().info();
@@ -584,7 +545,7 @@ Tree::_Neighbor_result Tree::Info::_neighbor(Array<int> dir_arg) {
       }
     }
   }
-  if (!n) n = r.find_leaf(ref_level(), plain_coords, bias);
+  if (!n) n = r.find_leaf(_reader.ref_level(), plain_coords, bias);
   return {n, direction, trans, search_ref_level, search_coords};
 }
 
@@ -595,8 +556,8 @@ Tree::_Neighbor_result Tree::Info::_neighbor(Array<int> dir_arg) {
 // 2: the refinement levels are equal
 int Tree::Info::_compare_ref_level(Tree::Info tree0, Tree::Info tree1, Tree::_Transformation trans) {
   Array<int> rl({2, tree0.n_dim()});
-  rl(0) = tree0.ref_level();
-  rl(1) = tree1.ref_level();
+  rl(0) = tree0->ref_level();
+  rl(1) = tree1->ref_level();
   if (trans.used) rl(0) = trans.transform(rl(0));
   Array<int> diff = rl(0) - rl(1);
   if (trans.used) diff[trans.dir.i_dim[!trans.i_side]] = 0; //! \todo make this work for diagonal anisotropic
@@ -618,7 +579,7 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   MPI_Send(data0.data(), data0.size(), MPI_DOUBLE, rank, tag::container_send, MPI_COMM_WORLD);
   #pragma omp critical(hexed_tree)
   MPI_Send(tree._storage.data(), tree._storage.size(), MPI_BYTE, rank, tag::container_send, MPI_COMM_WORLD);
-  auto parent = tree._storage.parent();
+  auto parent = tree._storage.reader().any_parent();
   for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
     auto addr = tree._storage.child_addr(i_child);
     if (addr.is_local()) _trees[addr.remote()] = tree._storage.child_ptr(i_child);
@@ -626,7 +587,7 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   std::shared_ptr<Tree> tree_ptr;
   if (parent.is_local()) {
     auto& par = parent.local();
-    if (tree._storage.reader().is_graft()) {
+    if (tree._storage.reader().is_graft_root()) {
       for (int i_graft = par._grafts.size() - 1; i_graft >= 0; --i_graft) {
         if (par._grafts[i_graft].use_count()) {
           if (par._grafts[i_graft].get() == &tree) {
@@ -724,7 +685,7 @@ Tree& Tree::Container::recv(int rank) {
         if (other.is_local()) {
           auto& other_local = other.local();
           other_local._set_connection(j_face, con);
-          if (other_local._storage.parent() == Address(n_dim, rank, old_addr)) {
+          if (other_local._storage.reader().any_parent() == Address(n_dim, rank, old_addr)) {
             other_local._storage.set_parent(new_addr);
             tree._grafts.push_back(_trees[other.remote()]);
             to_erase.push_back(other.remote());
@@ -759,9 +720,9 @@ Tree& Tree::Container::recv(int rank) {
       }
     }
   }
-  Address parent = tree._storage.parent();
+  Address parent = tree._storage.reader().any_parent();
   if (parent) {
-    if (tree._storage.reader().is_graft()) {
+    if (tree._storage.reader().is_graft_root()) {
       if (parent.is_local()) parent.local()._grafts.push_back(_trees[tree._mpi_ptr]);
     } else {
       auto children = parent.info().children();
@@ -808,7 +769,7 @@ Array<Int> Tree::Reader::coords() const {
   return coords;
 }
 
-Tree::Address Tree::Reader::parent() {
+Tree::Address Tree::Reader::any_parent() {
   return {_n_dim, get_packed_int(_data, _n_dim, _n_dim), get_packed_Mpi_ptr(_data, _n_dim, 0)};
 }
 
@@ -817,18 +778,14 @@ Tree::Address Tree::Reader::child_addr(int i_child) {
                   get_packed_Mpi_ptr(_data, _n_dim, 1 + i_child)};
 }
 
-bool Tree::Reader::is_graft() const {
+bool Tree::Reader::is_graft_root() const {
   return get_packed_Uchar(_data, _n_dim, 0)%2;
 }
 
-Array<int> Tree::Reader::desired_refinement() const {
+int Tree::Reader::desired_refinement(int i_dim) const {
   Uchar packed = get_packed_Uchar(_data, _n_dim, 0);
-  Array<int> des_ref({_n_dim});
-  for (int i_dim = 0; i_dim < _n_dim; ++i_dim) {
-    int component = packed/(2*math::pow(3, i_dim))%3;
-    des_ref[i_dim] = component == 2 ? -1 : component;
-  }
-  return des_ref;
+  int component = packed/(2*math::pow(3, i_dim))%3;
+  return component == 2 ? -1 : component;
 }
 
 Tree::Connection Tree::Reader::connection(int i_face) {
@@ -912,15 +869,6 @@ void Tree::Storage::set_ref_level(Array<int> ref_level) {
 
 void Tree::Storage::set_coords(Array<Int> coords) {
   std::memcpy(_data + start_Int(_n_dim), coords.data(), _n_dim*sizeof(Int));
-}
-
-Tree::Address Tree::Storage::parent() {
-  return {_n_dim, get_packed_int(_data, _n_dim, _n_dim), get_packed_Mpi_ptr(_data, _n_dim, 0)};
-}
-
-Tree::Address Tree::Storage::child_addr(int i_child) {
-  return {_n_dim, get_packed_int(_data, _n_dim, _n_dim + 1 + i_child),
-                  get_packed_Mpi_ptr(_data, _n_dim, 1 + i_child)};
 }
 
 std::shared_ptr<Tree> Tree::Storage::child_ptr(int i_child) {
@@ -1190,11 +1138,17 @@ void Tree::set_desired_refinement(int i_dim, int value) {
   _storage.set_desired_refinement(i_dim, value);
 }
 
-Tree* Tree::parent() {return (_storage.reader().is_graft() || !_storage.parent()) ? nullptr : &_storage.parent().local();}
-Tree* Tree::graft_parent() {
-  return (_storage.reader().is_graft() && _storage.parent()) ? &_storage.parent().local() : nullptr;
+Tree* Tree::parent() {
+  return (_storage.reader().is_graft_root() || !_storage.reader().any_parent())
+         ? nullptr : &_storage.reader().any_parent().local();
 }
-Tree* Tree::any_parent() {return _storage.parent() ? &_storage.parent().local() : nullptr;}
+
+Tree* Tree::graft_parent() {
+  return (_storage.reader().is_graft_root() && _storage.reader().any_parent())
+         ? &_storage.reader().any_parent().local() : nullptr;
+}
+
+Tree* Tree::any_parent() {return _storage.reader().any_parent() ? &_storage.reader().any_parent().local() : nullptr;}
 
 std::vector<Tree*> Tree::children() {
   std::vector<Tree*> c;
@@ -1219,13 +1173,13 @@ std::vector<Tree*> Tree::unique_children() {
   return c;
 }
 
-bool Tree::is_root(bool graft) {return (graft && _storage.reader().is_graft()) || !_storage.parent();}
+bool Tree::is_root(bool graft) {return (graft && _storage.reader().is_graft_root()) || !_storage.reader().any_parent();}
 bool Tree::is_graft() {return info().is_graft();}
 bool Tree::is_leaf() const {return !_storage.has_children();}
 
 bool Tree::is_refined(int i_dim) {
   if (is_leaf()) return false;
-  return _storage.child_addr(0) != _storage.child_addr(math::stride(n_dim, 2, i_dim));
+  return _storage.reader().child_addr(0) != _storage.reader().child_addr(math::stride(n_dim, 2, i_dim));
 }
 
 bool Tree::has_graft_connection() {
@@ -1235,7 +1189,7 @@ bool Tree::has_graft_connection() {
 
 std::vector<Tree*> Tree::refine(std::vector<bool> dims) {
   auto ptrs = _refine(dims);
-  if (_storage.parent().is_local()) _storage.parent().local()._simplify_aniso_ref();
+  if (_storage.reader().any_parent().is_local()) _storage.reader().any_parent().local()._simplify_aniso_ref();
   return ptrs;
 }
 
@@ -1300,10 +1254,10 @@ void Tree::traverse(std::function<void(Tree&)> before, std::function<void(Tree&)
   if (!include_fake && _is_fake()) return;
   before(*this);
   if (_storage.has_children()) {
-    for (int i_child = 0; i_child < _n_vert(); ++i_child) if (_storage.child_addr(i_child).is_local()) {
+    for (int i_child = 0; i_child < _n_vert(); ++i_child) if (_storage.reader().child_addr(i_child).is_local()) {
       bool already_done = false;
       for (int j_child = 0; j_child < i_child; ++j_child) {
-        already_done = already_done || _storage.child_addr(j_child) == _storage.child_addr(i_child);
+        already_done = already_done || _storage.reader().child_addr(j_child) == _storage.reader().child_addr(i_child);
       }
       if (!already_done) _storage.child_ptr(i_child)->traverse(before, after, include_fake);
     }
@@ -1316,7 +1270,7 @@ void Tree::Container::update_indices() {
   Int n_recv = 0;
   Int i_elem = 0;
   for (auto& entry : _trees) {
-    auto par = entry.second->info().any_parent();
+    auto par = entry.second->info()->any_parent();
     if (par) {
       n_recv += !par.is_local();
     } else {
@@ -1356,7 +1310,7 @@ void Tree::_update_inds(Int& n_recv, Int& i_elem) {
     return data;
   };
   _storage.set_total_index(0);
-  auto par = _storage.parent();
+  auto par = _storage.reader().any_parent();
   if (par) {
     if (par.is_local()) {
       Tree& p = par.local();
@@ -1390,9 +1344,11 @@ void Tree::_update_inds(Int& n_recv, Int& i_elem) {
   };
   if (!is_leaf()) {
     for (int i_child = 0; i_child < _n_vert(); ++i_child) {
-      Address child = _storage.child_addr(i_child);
+      Address child = _storage.reader().child_addr(i_child);
       bool call = true;
-      for (int j_child = 0; j_child < i_child; ++j_child) call = call && _storage.child_addr(j_child) != child;
+      for (int j_child = 0; j_child < i_child; ++j_child) {
+        call = call && _storage.reader().child_addr(j_child) != child;
+      }
       if (call) call_child(child);
     }
   }
@@ -1401,7 +1357,7 @@ void Tree::_update_inds(Int& n_recv, Int& i_elem) {
     auto con = _storage.reader().connection(i_face);
     for (int i_side = 0; i_side < 2; ++i_side) if (con.trees[i_side] == Address(*this)) {
       Address other = con.trees[!i_side];
-      if (other.info().any_parent() == Address(*this)) {
+      if (other.info()->any_parent() == Address(*this)) {
         if (std::none_of(_grafts.begin(), _grafts.end(),
             [&other](std::shared_ptr<Tree>& g){return g.get() == other;})) {
           call_child(other);
@@ -1501,15 +1457,15 @@ void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction
       fake_root->_storage.allocate_children();
       for (Row_index ind(n_dim, 2, dir.i_dim[i_side]); ind; ++ind) {
         Tree* t = trees[i_side][ind.i_face_qpoint()];
-        auto par_addr = t->_storage.parent();
+        auto par_addr = t->_storage.reader().any_parent();
         HEXED_ASSERT(par_addr && par_addr.rank() == world_rank(), "Trees must have a local parent when connected.")
         Tree& par = par_addr.local();
         std::shared_ptr<Tree> child;
-        if (t->_storage.reader().is_graft()) {
+        if (t->_storage.reader().is_graft_root()) {
           for (std::shared_ptr<Tree>& c : par._grafts) if (c.get() == t) child = c;
         } else {
           for (int i_child = 0; i_child < _n_vert(); ++i_child) {
-            if (par._storage.child_addr(i_child) == t) child = par._storage.child_ptr(i_child);
+            if (par._storage.reader().child_addr(i_child) == t) child = par._storage.child_ptr(i_child);
           }
         }
         HEXED_ASSERT(child.use_count(), "Failed to obtain a shared pointer to `t`.")
@@ -1551,7 +1507,7 @@ void Tree::write(std::string file_name) {
   dims[1] = _n_vert() + 1;
   auto child_dset = file.createDataSet("/children", hdf5_utils::type<Int>(), H5::DataSpace(2, dims));
   dims[0] = 0;
-  traverse([&dims](Tree& t){dims[0] += t._storage.reader().is_graft();});
+  traverse([&dims](Tree& t){dims[0] += t._storage.reader().is_graft_root();});
   dims[1] = 2 + 2*n_dim;
   // The following `DataSet` contains the ref levels and coordinates of grafted `Tree`s
   // in order of increasing `total_index`.
@@ -1560,15 +1516,16 @@ void Tree::write(std::string file_name) {
   auto task = [&child_dset, &graft_dset, &graft_row](Tree& t) {
     for (int i_child = 0; i_child < t._n_vert(); ++i_child) {
       if (t._storage.has_children()) {
-        hdf5_utils::write(child_dset, t.total_index(), i_child, t._storage.child_addr(i_child).info()->total_index());
+        hdf5_utils::write(child_dset, t.total_index(), i_child,
+                          t._storage.reader().child_addr(i_child).info()->total_index());
       } else {
         hdf5_utils::write<Int>(child_dset, t.total_index(), i_child, -1);
       }
     }
     hdf5_utils::write<Int>(child_dset, t.total_index(), t._n_vert(), t.get_status());
-    if (t._storage.reader().is_graft()) {
+    if (t._storage.reader().is_graft_root()) {
       hdf5_utils::write(graft_dset, graft_row, 0, t.total_index());
-      hdf5_utils::write(graft_dset, graft_row, 1, t._storage.parent().info()->total_index());
+      hdf5_utils::write(graft_dset, graft_row, 1, t._storage.reader().any_parent().info()->total_index());
       Array<int> arl = t.anisotropic_refinement_level();
       Array<Int> c = t.coordinates();
       for (int i_dim = 0; i_dim < t.n_dim; ++i_dim) {
@@ -1597,7 +1554,7 @@ void Tree::write(std::string file_name) {
           for (Row_index ind(n_dim, 2, con.direction.i_dim[i_side]); ind; ++ind) {
             Tree* tree = &con.trees[i_side].local();
             if (tree->_is_fake()) {
-              tree = &tree->_storage.child_addr(ind.i_qpoint(con.direction.face_sign[i_side])).local();
+              tree = &tree->_storage.reader().child_addr(ind.i_qpoint(con.direction.face_sign[i_side])).local();
             }
             hdf5_utils::write(connection_dset, i_con, i_side*_n_vert()/2 + ind.i_face_qpoint(), tree->total_index());
           }
@@ -1669,15 +1626,15 @@ void Tree::set_status(int new_status) {
 }
 
 void Tree::flood_fill(int new_status) {
-  HEXED_ASSERT(new_status != unprocessed, "`flood_fill` may not be used to set _status to `unprocessed`")
-  if (!is_leaf()) _storage.child_addr(0).local().flood_fill(new_status); // find a leaf element to start
+  HEXED_ASSERT(new_status != unprocessed, "`flood_fill` may not be used to set status to `unprocessed`")
+  if (!is_leaf()) _storage.reader().child_addr(0).local().flood_fill(new_status); // find a leaf element to start
   std::queue<Tree*> to_process;
   to_process.push(this);
   while (!to_process.empty()) {
     Tree* t = to_process.front();
     to_process.pop();
     // if the next element in the queue is already processed, do nothing.
-    // if it isn't, set its _status and add all it's neighbors to the queue.
+    // if it isn't, set its status and add all it's neighbors to the queue.
     // this could result in some cells being in the queue multiple times,
     // but that's not a problem.
     if (t->get_status() == unprocessed) {
@@ -1699,7 +1656,7 @@ void Tree::flood_fill(int new_status) {
 void Tree::clear_status() {
   set_status(unprocessed);
   if (!is_leaf()) {
-    for (int i_child = 0; i_child < _n_vert(); ++i_child) _storage.child_addr(i_child).local().clear_status();
+    for (int i_child = 0; i_child < _n_vert(); ++i_child) _storage.reader().child_addr(i_child).local().clear_status();
   }
 }
 
@@ -1743,7 +1700,7 @@ void Tree::_interchange_aniso_ref() {
   std::vector<bool> all_refined(n_dim, true);
   bool allowed = true;
   for (int i_child = 0; i_child < _n_vert(); ++i_child) {
-    if (!_storage.child_addr(i_child).is_local()) return;
+    if (!_storage.reader().child_addr(i_child).is_local()) return;
     auto child = _storage.child_ptr(i_child);
     for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
       allowed = allowed && !child->_get_connection(i_face);
@@ -1768,7 +1725,7 @@ void Tree::_interchange_aniso_ref() {
   // at this point it is guaranteed that all children have children
   for (int i_child = 0; i_child < _n_vert(); ++i_child) {
     for (int j_child = 0; j_child < _n_vert(); ++j_child) {
-      if (!_storage.child_ptr(i_child)->_storage.child_addr(j_child).is_local()) return;
+      if (!_storage.child_ptr(i_child)->_storage.reader().child_addr(j_child).is_local()) return;
       grandchildren[i_child].push_back(_storage.child_ptr(i_child)->_storage.child_ptr(j_child));
     }
   }
@@ -1796,7 +1753,7 @@ void Tree::_collapse_aniso_ref() {
   bool collapse = true;
   while (collapse) {
     for (int i_child = 0; i_child < _n_vert(); ++i_child) {
-      if (!_storage.child_addr(i_child).is_local()) return;
+      if (!_storage.reader().child_addr(i_child).is_local()) return;
       auto child = _storage.child_ptr(i_child);
       collapse = collapse && !child->is_leaf();
       for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
@@ -1833,12 +1790,12 @@ void Tree::_simplify_aniso_ref() {
 Array<int> Tree::_Transformation::transform(Array<int> ref_level, bool rot) {
   int i_dim = dir.i_dim[!i_side];
   int j_dim = dir.i_dim[i_side];
-  Array<int> transformed = ref_level - this_root.ref_level();
+  Array<int> transformed = ref_level - this_root->ref_level();
   std::swap(transformed[i_dim], transformed[j_dim]);
   int dim0 = i_dim == 0;
   int dim1 = 1 + (i_dim <= 1);
   if (rot && dir.rotate%2) std::swap(transformed[dim0], transformed[dim1]);
-  transformed += that_root.ref_level();
+  transformed += that_root->ref_level();
   return transformed;
 }
 

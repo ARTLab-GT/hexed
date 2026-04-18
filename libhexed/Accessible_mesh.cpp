@@ -1906,12 +1906,12 @@ void Accessible_mesh::connect_new() {
               auto neighb_vec = t_info.find_neighbors(i_face);
               for (int i_neighb = 0; i_neighb < int(neighb_vec.size()); ++i_neighb) {
                 auto& n = neighb_vec[i_neighb];
-                printers::info("elem index: ", n->element_index(), " ", n.coords(), "\n");
+                printers::info("elem index: ", n->element_index(), " ", n->coords(), "\n");
                 if (n.address().is_local()) {
                   n.address().local().visualize("default", str_cat("bad_neighbor", i_neighb));
                 } else {
                   printers::error("bad_neighbor", i_neighb, ": rank = ", n.address().rank(), "; ref level = ",
-                                  n.ref_level(), "; coords = ", n.coords(), ";\n");
+                                  n->ref_level(), "; coords = ", n->coords(), ";\n");
                 }
               }
               _container.traverse([](Tree& tree) {
@@ -2067,7 +2067,7 @@ bool Accessible_mesh::needs_refine(Tree* t) {
     auto dir = compute_direction(params.n_dim, i_face);
     auto neighbors = t->info().find_neighbors(dir);
     int rl = t->refinement_level();
-    auto too_fine = [rl](Tree::Info info){return info.ref_level().extreme(0) > rl + 1;};
+    auto too_fine = [rl](Tree::Info info){return info->ref_level().extreme(0) > rl + 1;};
     if (std::any_of(neighbors.begin(), neighbors.end(), too_fine)) return true;
     if (t->elem) {
       // also check the diagonal neighbors since they could be extrusion neighbors
@@ -2146,12 +2146,12 @@ void Accessible_mesh::delete_bad_extrusions() {
                 // To make results repeatable, if the elements have different refinement levels,
                 // delete the finer one(s).
                 // If they have the same refinement level, delete both
-                if (n.ref_level().extreme(0) >= elem.refinement_level()) {
+                if (n->ref_level().extreme(0) >= elem.refinement_level()) {
                   changed = true;
                   auto& e = *n.address().local().elem;
                   #pragma omp atomic write
                   e.record = 2;
-                  if (n.ref_level().extreme(0) == elem.refinement_level()) {
+                  if (n->ref_level().extreme(0) == elem.refinement_level()) {
                     #pragma omp atomic write
                     elem.record = 2;
                   }
@@ -2162,12 +2162,12 @@ void Accessible_mesh::delete_bad_extrusions() {
                 d(k_face/2) = math::sign(k_face%2);
                 auto neighbs = elem.tree->info().find_neighbors(d);
                 for (Tree::Info n : neighbs) if (exists(n.address())) {
-                  if (n.ref_level().extreme(0) >= elem.refinement_level()) {
+                  if (n->ref_level().extreme(0) >= elem.refinement_level()) {
                     changed = true;
                     auto& e = *n.address().local().elem;
                     #pragma omp atomic write
                     e.record = 2;
-                    if (n.ref_level().extreme(0) == elem.refinement_level()) {
+                    if (n->ref_level().extreme(0) == elem.refinement_level()) {
                       #pragma omp atomic write
                       elem.record = 2;
                     }
@@ -2462,7 +2462,7 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
       auto info = elem.tree->info();
       Array<int> need_ref = info.needs_refine(true);
       for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-        int des_ref = info.get_desired_refinement(i_dim);
+        int des_ref = info->desired_refinement(i_dim);
         if (need_ref[i_dim] > 0) {
           HEXED_ASSERT(des_ref < 1, "Element requires refinement by more than 1 level")
           elem.tree->set_desired_refinement(i_dim, des_ref + 1);
@@ -2486,10 +2486,10 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
                                         && !child->has_graft_connection()
                                         // make sure we don't coarsen an element with independent vertex locations
                                         && (child->get_status() == Tree::unprocessed || !child->elem->deformed())
-                                        && child->info().get_desired_refinement(i_dim) < 0;
+                                        && child->info()->desired_refinement(i_dim) < 0;
                   auto child_info = child->info();
                   for (int j_dim = 0; j_dim < params.n_dim; ++j_dim) {
-                    can_unref = can_unref && child_info.get_desired_refinement(j_dim) <= 0;
+                    can_unref = can_unref && child_info->desired_refinement(j_dim) <= 0;
                   }
                 }
               }
@@ -2523,9 +2523,9 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     double new_inv_sz = 0;
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
       auto info = elems[i_elem].tree->info();
-      int des_ref = info.get_desired_refinement(i_dim);
+      int des_ref = info->desired_refinement(i_dim);
       p += des_ref;
-      int arl = info.ref_level()[i_dim];
+      int arl = info->ref_level()[i_dim];
       new_inv_sz += std::pow(2., arl + des_ref);
       if (set_floor) {
         int& floor = elems[i_elem].refinement_floor()[i_dim];
@@ -2641,7 +2641,7 @@ void Accessible_mesh::execute_adaptation() {
         auto info = elem.tree->info();
         std::vector<bool> coarsen_dims(params.n_dim);
         for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-          coarsen_dims[i_dim] = info.get_desired_refinement(i_dim) < 0;
+          coarsen_dims[i_dim] = info->desired_refinement(i_dim) < 0;
         }
         if (std::any_of(coarsen_dims.begin(), coarsen_dims.end(), [](bool b){return b;})) {
           auto parent = info.parent();
@@ -2672,7 +2672,7 @@ void Accessible_mesh::execute_adaptation() {
         auto info = elem.tree->info();
         std::vector<bool> ref_dims(params.n_dim);
         for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-          ref_dims[i_dim] = info.get_desired_refinement(i_dim) > 0;
+          ref_dims[i_dim] = info->desired_refinement(i_dim) > 0;
         }
         if (std::any_of(ref_dims.begin(), ref_dims.end(), [](bool b){return b;})) {
           for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) elem.tree->set_desired_refinement(i_dim, 0);
@@ -2876,7 +2876,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
                   int min_rl = std::numeric_limits<int>::max();
                   for (int j_face = 0; j_face < 2*nd; ++j_face) {
                     auto n = neighbor_info.find_neighbor(compute_direction(nd, j_face));
-                    if (exists(n.address())) min_rl = std::min(min_rl, n.ref_level().extreme(0));
+                    if (exists(n.address())) min_rl = std::min(min_rl, n->ref_level().extreme(0));
                   }
                   if (neighbor->refinement_level() < min_rl) {
                     changed = true;

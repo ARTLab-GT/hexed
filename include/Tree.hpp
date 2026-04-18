@@ -77,12 +77,12 @@ class Tree : public Mortal {
     inline std::byte* data() {return _data;}
     Array<int> ref_level() const;
     Array<Int> coords() const;
-    Address parent();
+    Address any_parent();
     Address child_addr(int i_child);
     Connection connection(int i_face);
     Address fake_parent(int i_face);
-    bool is_graft() const;
-    Array<int> desired_refinement() const;
+    bool is_graft_root() const;
+    int desired_refinement(int i_dim) const;
     Int element_index() const;
     Int n_total() const;
     Int total_index() const;
@@ -103,17 +103,10 @@ class Tree : public Mortal {
     inline const Address address() const {return _address;}
     inline operator bool() {return _address;}
     inline int n_dim() const {return _reader.n_dim();}
-    inline int get_status() const {return _status;}
-    inline int get_target_rank() const {return _target_rank;}
-    Array<int> ref_level() const;
-    Array<Int> coords() const;
-    inline Address parent() {return _is_graft ? Address() : _parent;}
-    inline Address any_parent() {return _parent;}
-    inline std::vector<Address> children() {return _children;}
+    inline Address parent() {return _reader.is_graft_root() ? Address() : _reader.any_parent();}
+    bool is_leaf();
+    std::vector<Address> children();
     std::vector<Address> unique_children();
-    inline std::vector<Address> fake_parents() {return _fake_parents;}
-    inline std::vector<Connection> connections() {return _connections;}
-    int n_connections() const;
     bool is_graft();
     //! \brief Fetches the root element of this tree.
     //! \details This will be only the _graft_ root.
@@ -171,9 +164,6 @@ class Tree : public Mortal {
     Info find_leaf(Array<int> ref_level, Array<Int> coords, Array<int> bias = Array<int>::make_uniform({3}, 0));
     //! \brief Overload for isotropic refinement level.
     Info find_leaf(int ref_level, Array<Int> coords, Array<int> bias = Array<int>::make_uniform({3}, 0));
-    //! \brief Gets the desired refinement for dimension `i_dim` relative to current refinement level.
-    //! \details -1 means unrefine, 0 means do nothing, 1 means refine.
-    int get_desired_refinement(int i_dim) const;
     //! \brief Total desired refinement level.
     Array<int> desired_refinement_level() const;
     //! \brief Determines whether the tree must be refined to satisfy mesh smoothness requirements.
@@ -200,19 +190,6 @@ class Tree : public Mortal {
     Address _address;
     Reader _reader;
     bool _owns = false;
-    Int _element_index;
-    Int _total_index;
-    Int _n_total;
-    int _status;
-    int _target_rank;
-    std::vector<int> _ref_level;
-    std::vector<Int> _coords;
-    Address _parent;
-    std::vector<Address> _children;
-    std::vector<Address> _fake_parents;
-    std::vector<Connection> _connections;
-    std::vector<int> _desired_refinement;
-    bool _is_graft;
     friend class Address;
   };
 
@@ -247,8 +224,6 @@ class Tree : public Mortal {
     virtual ~Storage();
     void set_ref_level(Array<int>);
     void set_coords(Array<Int>);
-    Address parent();
-    Address child_addr(int i_child);
     std::shared_ptr<Tree> child_ptr(int i_child);
     void set_parent(Address);
     void allocate_children();
