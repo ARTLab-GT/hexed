@@ -348,21 +348,10 @@ Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
 }
 
 Tree::Info Tree::Info::find_leaf(Array<int> rl, Array<Int> c, Array<int> b) {
-  HEXED_ASSERT(rl.size() == n_dim(), "`rev_level` has wrong size")
-  HEXED_ASSERT(c.size() == n_dim(), "`coords` has wrong size")
-  HEXED_ASSERT(b.size() >= n_dim(), "`bias` has too few entries")
-  Array<int> bias = b(0, n_dim()).copy();
-  // find the relative coordinates in this element's ref level or the specified ref level, whichever is higher
-  for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
-    int max_level = std::max(_reader.ref_level()[i_dim], rl[i_dim]);
-    Int cell_size = math::pow<Int>(2, max_level - _reader.ref_level()[i_dim]);
-    Int relative_coord = c[i_dim]*math::pow<Int>(2, max_level - rl[i_dim])
-                         - bias[i_dim] - _reader.coords()[i_dim]*cell_size;
-    if (relative_coord < 0 || relative_coord >= cell_size) return Address().info();
-  }
+  if (!_contains(rl, c, b)) return Address().info();
   // recursive case: if this element contains the point and has children, one of them should have the element we want
   for (Address child : unique_children()) {
-    Info leaf = child.info().find_leaf(rl, c, bias);
+    Info leaf = child.info().find_leaf(rl, c, b);
     if (leaf) return leaf;
   }
   // second base case: if the coordinates are in this element, but there are no children,
@@ -476,6 +465,21 @@ Tree::Info Tree::Info::_find_parent(int i_face) {
   HEXED_THROW("No (real or fake) parents.") throw;
 }
 
+bool Tree::Info::_contains(Array<int> rl, Array<Int> c, Array<int> b) {
+  if (!_address) return false;
+  HEXED_ASSERT(rl.size() == n_dim(), "`rev_level` has wrong size")
+  HEXED_ASSERT(c.size() == n_dim(), "`coords` has wrong size")
+  HEXED_ASSERT(b.size() >= n_dim(), "`bias` has too few entries")
+  for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
+    int max_level = std::max(_reader.ref_level()[i_dim], rl[i_dim]);
+    Int cell_size = math::pow<Int>(2, max_level - _reader.ref_level()[i_dim]);
+    Int relative_coord = c[i_dim]*math::pow<Int>(2, max_level - rl[i_dim])
+                         - b[i_dim] - _reader.coords()[i_dim]*cell_size;
+    if (relative_coord < 0 || relative_coord >= cell_size) return false;
+  }
+  return true;
+}
+
 Tree::_Neighbor_result Tree::Info::_neighbor(Array<int> dir_arg) {
   Array<int> direction = dir_arg.copy();
   // compute the coordinates and bias which will identify the neighbor
@@ -485,7 +489,6 @@ Tree::_Neighbor_result Tree::Info::_neighbor(Array<int> dir_arg) {
     plain_coords[i_dim] = _reader.coords()[i_dim] + (direction[i_dim] > 0);
     bias[i_dim] = (direction[i_dim] < 0);
   }
-  Tree::Info r = root();
   Tree::Info n = Address().info();
   int i_face = -1;
   for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
@@ -496,8 +499,8 @@ Tree::_Neighbor_result Tree::Info::_neighbor(Array<int> dir_arg) {
   }
   _Transformation trans {
     .used = i_face >= 0,
-    .this_root = r,
-    .that_root = r,
+    .this_root = n,
+    .that_root = n,
     .dir{{i_face/2, i_face/2}, {1, 0}},
     .i_side = !(i_face%2),
   };
@@ -577,7 +580,15 @@ Tree::_Neighbor_result Tree::Info::_neighbor(Array<int> dir_arg) {
       }
     }
   }
-  if (!n) n = r.find_leaf(_reader.ref_level(), plain_coords, bias);
+  if (!n) {
+    Tree::Info r = *this;
+    do {
+      r = r.parent().info();
+    } while (r && !r._contains(_reader.ref_level(), plain_coords, bias));
+    trans.this_root = r;
+    trans.that_root = r;
+    n = r.find_leaf(_reader.ref_level(), plain_coords, bias);
+  }
   return {n, direction, trans, search_ref_level, search_coords};
 }
 

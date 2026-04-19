@@ -185,6 +185,7 @@ class Tree : public Mortal {
     void _add_extremal_levels(std::vector<Info>& add_to, Array<int> ref_level, Array<Int> coords, Array<int> bias);
     void _assign_leaves(std::vector<Info>& assign_to, Array<int> ref_level, Array<Int> coords, int i_dim, int sign);
     Info _find_parent(int i_face);
+    bool _contains(Array<int> ref_level, Array<Int> coords, Array<int> bias);
     _Neighbor_result _neighbor(Array<int> direction);
     static int _compare_ref_level(Info, Info, _Transformation);
     void _free();
