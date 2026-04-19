@@ -385,40 +385,43 @@ void hexed::Case::_create_heisenbergs() {
     }
     _solver().compute_residual(false);
     _input.inter.variables->assign<int>("n_elements", result.n_elements);
-    _input.synch_variables();
     if (world_rank() == 0) printers::info(" done. Mesh now has ", result.n_elements, " elements.\n");
     _solver().update_preti_iters();
     _solver().print_preti_iters();
     return "";
   });
 
-  _create_heisenberg<std::string>("adapt_shock", false, [this]() {
-    HEXED_ASSERT(world_size() == 1, "`adapt_shock` still needs to be distributed", assert::Not_implemented_error)
-    printers::info("Performing quick-response adaptation (artificial viscosity-based)...\n");
+  _create_heisenberg<std::string>("adapt_shock", true, [this]() {
+    if (world_rank() == 0) printers::info("Performing quick-response adaptation (artificial viscosity-based)...\n");
     for (Int sweep = 0; sweep < _vari("shock_refine_iters"); ++sweep) {
-      printers::info("  coarsening sweep ", sweep, ":");
+      if (world_rank() == 0) printers::info("  coarsening sweep ", sweep, ":");
       auto result = _solver().mesh().plan_adaptation([](Element&, int){return false;},
                                                      _ref_crit("shock_unrefine_if"), false);
       if (result.changed) _solver().mesh().execute_adaptation();
-      printers::info(" ", _solver().mesh().n_elements(), " elements\n");
+      if (world_rank() == 0) printers::info(" ", result.n_elements, " elements\n");
       if (!result.changed) break;
     }
     for (Int sweep = 0; sweep < _vari("shock_refine_iters"); ++sweep) {
-      printers::info("  refinement sweep ", sweep, ":");
+      if (world_rank() == 0) printers::info("  refinement sweep ", sweep, ":");
       auto result = _solver().mesh().plan_adaptation(_ref_crit("shock_refine_if"),
                                                      [](Element&, int){return false;}, false);
       if (result.n_elements > _vard("max_n_elements")) {
-        printers::error.print(true, false, " aborting refinement to avoid exceeding maximum number of elements!");
+        if (world_rank() == 0) {
+          printers::error.print(true, false, " aborting refinement to avoid exceeding maximum number of elements!");
+        }
         break;
       }
       if (result.changed) _solver().mesh().execute_adaptation();
-      printers::info(" ", _solver().mesh().n_elements(), " elements\n");
-      if (!result.changed) break;
+      if (world_rank() == 0) printers::info(" ", result.n_elements, " elements\n");
+      if (!result.changed) {
+        _input.inter.variables->assign<int>("n_elements", result.n_elements);
+        break;
+      }
     }
     _solver().calc_jacobian();
+    _solver().compute_residual(false);
     _solver().update_preti_iters();
     _solver().print_preti_iters();
-    _solver().compute_residual(false);
     printers::info("done\n");
     return "";
   });
