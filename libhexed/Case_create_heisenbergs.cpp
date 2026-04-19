@@ -212,9 +212,7 @@ void hexed::Case::_create_heisenbergs() {
       _solver().mesh().add_tree(_input.make_extremal_bcs(), domain_size, origin);
       _input.inter.variables->assign<int>("n_elements", 1);
     } else {
-      auto bcs = _input.make_extremal_bcs();
-      bcs.push_back(_input.make_bc(_input.inter.variables->get<std::string>("surface_bc")));
-      _input.solver().mesh().set_supporting_bcs(bcs);
+      _input.solver().mesh().set_supporting_bcs(_input.make_extremal_bcs());
     }
     return "";
   });
@@ -286,6 +284,8 @@ void hexed::Case::_create_heisenbergs() {
       }
       refine_isotropic("geom", "Geometry", true, true);
       _input.inter.variables->assign("flow_time", 0.);
+    } else {
+      _solver().mesh().set_surface(_make_geom(), _input.make_bc(_vars("surface_bc")));
     }
     _cheap_barrier();
     _solver().mesh().balance_load();
@@ -422,7 +422,7 @@ void hexed::Case::_create_heisenbergs() {
     _solver().compute_residual(false);
     _solver().update_preti_iters();
     _solver().print_preti_iters();
-    printers::info("done\n");
+    if (world_rank() == 0) printers::info("done\n");
     return "";
   });
 

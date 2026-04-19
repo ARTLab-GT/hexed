@@ -1818,7 +1818,7 @@ bool Accessible_mesh::is_surface(Tree* t) {
 
 void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::shared_ptr<Flow_bc> surface_bc,
                                   Eigen::VectorXd flood_fill_start) {
-  printers::info("  Incorporating surface geometry...\n");
+  if (world_rank() == 0) printers::info("  Incorporating surface geometry...\n");
   // take ownership of the surface geometries (do this first to avoid memory leak)
   bound_conds.push_back(surface_bc);
   surf_geom = geometry;
@@ -1826,7 +1826,7 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
   // identify surface elements
   auto& elems = elements();
   {
-    printers::info("    Determining inside/outside...");
+    if (world_rank() == 0) printers::info("    Determining inside/outside...");
     #pragma omp parallel for
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
@@ -1849,7 +1849,7 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
       elem.record = 0;
       if (elem.tree) if (elem.tree->get_status() != 1) elem.record = 2;
     }
-    printers::info(" done.\n");
+    if (world_rank() == 0) printers::info(" done.\n");
   }
   delete_bad_extrusions();
   deform();
@@ -1863,7 +1863,7 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
   _container.update_indices();
   connect_rest(2*params.n_dim);
   _n_verts = _blocks.verts().size();
-  printers::info("  done.\n");
+  if (world_rank() == 0) printers::info("  done.\n");
 }
 
 // forms connections for new tree elements of type `element_t` starting with the `starting_at`th one
@@ -2718,7 +2718,9 @@ void Accessible_mesh::execute_adaptation() {
   }
   if (surf_geom) {
     auto verts = _blocks.verts();
+    #if !HEXED_USE_MPI
     #pragma omp parallel for
+    #endif
     for (auto& vert : verts) {
       vert.wall_distance = (resize(vert.point({}), params.n_dim)
                             - surf_geom->nearest_point(vert.point({})).point()).norm();
@@ -3627,6 +3629,16 @@ void Accessible_mesh::balance_load() {
   }
   connect_new();
   connect_rest(2*params.n_dim);
+  if (surf_geom) {
+    auto verts = _blocks.verts();
+    #if !HEXED_USE_MPI
+    #pragma omp parallel for
+    #endif
+    for (auto& vert : verts) {
+      vert.wall_distance = (resize(vert.point({}), params.n_dim)
+                            - surf_geom->nearest_point(vert.point({})).point()).norm();
+    }
+  }
   printers::log("end balance_load\n");
   #endif
 }

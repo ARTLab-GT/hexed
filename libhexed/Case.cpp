@@ -47,7 +47,7 @@ std::shared_ptr<Surface_geom> Case::_make_geom() {
     if (!geom) break;
     HEXED_ASSERT(std::filesystem::exists(geom.value()),
                  format_str(1000, "geometry file `%s` not found", geom->c_str()), assert::User_error)
-    Task_message tm(printers::info, "  reading geometry file `" + geom.value() + "`");
+    if (world_rank() == 0) printers::info("  reading geometry file `", geom.value(), "`...");
     std::string ext = file_extension(geom.value());
     std::string without_ext(geom->begin(), geom->end() - ext.size() - 1);
     for (char& c : ext) c = tolower(c);
@@ -92,6 +92,7 @@ std::shared_ptr<Surface_geom> Case::_make_geom() {
     } else {
       HEXED_ASSERT(false, format_str(1000, "file extension `%s` not recognized", ext.c_str()), assert::User_error);
     }
+    if (world_rank() == 0) printers::info(" done\n");
   }
   if (geoms.empty()) return {};
   if (geoms.size() == 1) return geoms[0];
