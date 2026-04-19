@@ -1500,7 +1500,7 @@ TEST_CASE("Tree") {
       total_ref_level += info->ref_level();
     }
     stopwatch.pause();
-    hexed::printers::info("Info: ", stopwatch.time(), " s (", stopwatch.cpu_time(), ")\n");
+    hexed::printers::error("Info: ", stopwatch.time(), " s (", stopwatch.cpu_time(), ")\n");
     CHECK(total_ref_level().sum() < 2*10*n); // make sure that the compiler can't optimize everything out
     hexed::Mat<2> total_origin = hexed::Mat<2>::Zero();
     stopwatch.reset();
@@ -1509,7 +1509,7 @@ TEST_CASE("Tree") {
       total_origin += trees[i]->origin();
     }
     stopwatch.pause();
-    hexed::printers::info("Pointer: ", stopwatch.time(), " s (", stopwatch.cpu_time(), ")\n");
+    hexed::printers::error("Pointer: ", stopwatch.time(), " s (", stopwatch.cpu_time(), ")\n");
     CHECK(total_origin.norm() < 2*n); // make sure that the compiler can't optimize everything out
     #endif
   }

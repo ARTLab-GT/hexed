@@ -75,6 +75,7 @@ class Tree : public Mortal {
     inline Reader(int n_dim, std::byte* data) : _data{data}, _n_dim{n_dim} {}
     inline int n_dim() const {return _n_dim;}
     inline std::byte* data() {return _data;}
+    inline const std::byte* data() const {return _data;}
     Array<int> ref_level() const;
     Array<Int> coords() const;
     Address any_parent();
@@ -94,10 +95,10 @@ class Tree : public Mortal {
   };
 
   struct Info {
-    Info(const Info&) = default;
-    Info(Info&&) = default;
-    constexpr Info& operator=(const Info&) = default;
-    constexpr Info& operator=(Info&&) = default;
+    Info(const Info&);
+    Info(Info&&);
+    Info& operator=(const Info&);
+    Info& operator=(Info&&);
     ~Info();
     inline Address address() {return _address;}
     inline const Address address() const {return _address;}
@@ -186,6 +187,7 @@ class Tree : public Mortal {
     Info _find_parent(int i_face);
     _Neighbor_result _neighbor(Array<int> direction);
     static int _compare_ref_level(Info, Info, _Transformation);
+    void _free();
 
     Address _address;
     Reader _reader;
@@ -523,19 +525,19 @@ class Tree : public Mortal {
 bool operator==(const Tree::Address, const Tree::Address);
 bool operator==(const Tree::Address, const Tree*);
 bool operator==(const Tree*, const Tree::Address);
-bool operator==(const Tree::Info, const Tree::Info);
-bool operator==(const Tree::Info, const Tree*);
-bool operator==(const Tree*, const Tree::Info);
-bool operator==(const Tree::Address, const Tree::Info);
-bool operator==(const Tree::Info, const Tree::Address);
+bool operator==(const Tree::Info&, const Tree::Info&);
+bool operator==(const Tree::Info&, const Tree*);
+bool operator==(const Tree*, const Tree::Info&);
+bool operator==(const Tree::Address, const Tree::Info&);
+bool operator==(const Tree::Info&, const Tree::Address);
 bool operator!=(const Tree::Address, const Tree::Address);
 bool operator!=(const Tree::Address, const Tree*);
 bool operator!=(const Tree*, const Tree::Address);
-bool operator!=(const Tree::Info, const Tree::Info);
-bool operator!=(const Tree::Info, const Tree*);
-bool operator!=(const Tree*, const Tree::Info);
-bool operator!=(const Tree::Address, const Tree::Info);
-bool operator!=(const Tree::Info, const Tree::Address);
+bool operator!=(const Tree::Info&, const Tree::Info&);
+bool operator!=(const Tree::Info&, const Tree*);
+bool operator!=(const Tree*, const Tree::Info&);
+bool operator!=(const Tree::Address, const Tree::Info&);
+bool operator!=(const Tree::Info&, const Tree::Address);
 
 }
 #endif

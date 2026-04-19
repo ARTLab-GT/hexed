@@ -1950,7 +1950,7 @@ void Accessible_mesh::connect_new() {
                   bool remote = false;
                   for (int i_side : {0, 1}) {
                     for (int i = 0; i < params.n_vertices()/2; ++i) {
-                      Int index = neighbs.trees[i_side][i].element_index();
+                      Int index = neighbs.trees[i_side][i]->element_index();
                       Int rank = neighbs.trees[i_side][i].address().rank();
                       bool repeat = false;
                       for (int j = 0; j < i && !repeat; ++j) {
@@ -3423,7 +3423,7 @@ void Accessible_mesh::balance_load() {
   auto set_elem_ranks = [n_elem, n_per_proc](Tree& t) {
     Tree::Info info = t.info();
     std::multiset<int> ranks;
-    if (!info.any_parent()) return;
+    if (!info->any_parent()) return;
     Int i_elem = t.element_index();
     if (i_elem >= 0) t.set_target_rank(i_elem/n_per_proc);
   };
@@ -3435,7 +3435,7 @@ void Accessible_mesh::balance_load() {
     auto set_parent_ranks = [&changed, n_elem, n_per_proc](Tree& t) {
       Tree::Info info = t.info();
       std::multiset<int> ranks;
-      if (!info.any_parent()) return;
+      if (!info->any_parent()) return;
       auto children = info.children();
       if (children.empty()) {
         // make sure that any complete set of element siblings is on the same rank to permit coarsening
@@ -3443,8 +3443,8 @@ void Accessible_mesh::balance_load() {
         if (par_info) {
           std::vector<Tree::Info> siblings;
           for (Tree::Address child : par_info.children()) siblings.push_back(child.info());
-          if (std::all_of(siblings.begin(), siblings.end(), [](Tree::Info& i){return i.element_index() >= 0;})) {
-            int target_rank = siblings[0].get_target_rank();
+          if (std::all_of(siblings.begin(), siblings.end(), [](Tree::Info& i){return i->element_index() >= 0;})) {
+            int target_rank = siblings[0]->target_rank();
             if (target_rank != t.get_target_rank()) {
               changed = true;
               MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
@@ -3454,7 +3454,7 @@ void Accessible_mesh::balance_load() {
           }
         }
       } else {
-        for (Tree::Address child : children) ranks.insert(child.info().get_target_rank());
+        for (Tree::Address child : children) ranks.insert(child.info()->target_rank());
         if (ranks.count(world_rank()) < children.size()/2) {
           auto comp = [&ranks](Int r0, Int r1) {return ranks.count(r0) < ranks.count(r1);};
           int target_rank = *std::max_element(ranks.begin(), ranks.end(), comp);

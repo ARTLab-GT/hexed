@@ -122,7 +122,7 @@ Tree::Info Tree::Address::info() {
     #pragma omp critical(hexed_tree)
     {
       MPI_Win_lock(MPI_LOCK_SHARED, _rank, 0, Mpi::dynamic_window());
-      MPI_Get(_reader.data(), sz, MPI_BYTE, _rank, _remote, storage.size(), MPI_BYTE, Mpi::dynamic_window());
+      MPI_Get(i._reader.data(), sz, MPI_BYTE, _rank, _remote, sz, MPI_BYTE, Mpi::dynamic_window());
       MPI_Win_unlock(_rank, Mpi::dynamic_window());
     }
     #else
@@ -132,8 +132,40 @@ Tree::Info Tree::Address::info() {
   return i;
 }
 
+Tree::Info::Info(const Tree::Info& that) {
+  *this = that;
+}
+
+Tree::Info::Info(Tree::Info&& that) {
+  *this = std::move(that);
+}
+
+Tree::Info& Tree::Info::operator=(const Info& that) {
+  _address = that._address;
+  _free();
+  if (that._owns) {
+    int nd = that._reader.n_dim();
+    int sz = rma_size(nd);
+    _reader = Reader(nd, new std::byte [sz]);
+    std::memcpy(_reader.data(), that._reader.data(), sz);
+  } else {
+    _reader = that._reader;
+  }
+  _owns = that._owns;
+  return *this;
+}
+
+Tree::Info& Tree::Info::operator=(Info&& that) {
+  _address = that._address;
+  _free();
+  _reader = that._reader;
+  _owns = that._owns;
+  that._owns = false;
+  return *this;
+}
+
 Tree::Info::~Info() {
-  if (_owns) delete [] _reader.data();
+  _free();
 }
 
 Tree& Tree::Address::local() {
@@ -156,19 +188,19 @@ bool operator==(const Tree::Address addr0, const Tree::Address addr1) {
 
 bool operator==(const Tree::Address addr, const Tree* ptr) {return addr._local == ptr;}
 bool operator==(const Tree* ptr, const Tree::Address addr) {return addr == ptr;}
-bool operator==(const Tree::Info info0, const Tree::Info info1) {return info0.address() == info1.address();}
-bool operator==(const Tree::Info info, const Tree* ptr) {return info.address() == ptr;}
-bool operator==(const Tree* ptr, const Tree::Info info) {return info == ptr;}
-bool operator==(const Tree::Info info, const Tree::Address addr) {return info.address() == addr;}
-bool operator==(const Tree::Address addr, const Tree::Info info) {return info == addr;}
+bool operator==(const Tree::Info& info0, const Tree::Info& info1) {return info0.address() == info1.address();}
+bool operator==(const Tree::Info& info, const Tree* ptr) {return info.address() == ptr;}
+bool operator==(const Tree* ptr, const Tree::Info& info) {return info == ptr;}
+bool operator==(const Tree::Info& info, const Tree::Address addr) {return info.address() == addr;}
+bool operator==(const Tree::Address addr, const Tree::Info& info) {return info == addr;}
 bool operator!=(const Tree::Address addr0, const Tree::Address addr1) {return !(addr0 == addr1);}
 bool operator!=(const Tree::Address addr, const Tree* ptr) {return !(addr == ptr);}
 bool operator!=(const Tree* ptr, const Tree::Address addr) {return !(ptr == addr);}
-bool operator!=(const Tree::Info info0, const Tree::Info info1) {return !(info0 == info1);}
-bool operator!=(const Tree::Info info, const Tree* ptr) {return !(info == ptr);}
-bool operator!=(const Tree* ptr, const Tree::Info info) {return !(ptr == info);}
-bool operator!=(const Tree::Info info, const Tree::Address addr) {return !(info == addr);}
-bool operator!=(const Tree::Address addr, const Tree::Info info) {return !(addr == info);}
+bool operator!=(const Tree::Info& info0, const Tree::Info& info1) {return !(info0 == info1);}
+bool operator!=(const Tree::Info& info, const Tree* ptr) {return !(info == ptr);}
+bool operator!=(const Tree* ptr, const Tree::Info& info) {return !(ptr == info);}
+bool operator!=(const Tree::Info& info, const Tree::Address addr) {return !(info == addr);}
+bool operator!=(const Tree::Address addr, const Tree::Info& info) {return !(addr == info);}
 
 bool Tree::Info::is_leaf() {
   return !_reader.child_addr(0);
@@ -566,6 +598,11 @@ int Tree::Info::_compare_ref_level(Tree::Info tree0, Tree::Info tree1, Tree::_Tr
   return 2;
 }
 
+void Tree::Info::_free() {
+  if (_owns) delete [] _reader.data();
+  _owns = false;
+}
+
 void Tree::Container::send(Tree::Address addr, int rank) {
   #if HEXED_USE_MPI
   auto& tree = addr.local();
@@ -581,7 +618,7 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   MPI_Send(tree._storage.data(), tree._storage.size(), MPI_BYTE, rank, tag::container_send, MPI_COMM_WORLD);
   auto parent = tree._storage.reader().any_parent();
   for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
-    auto addr = tree._storage.child_addr(i_child);
+    auto addr = tree._storage.reader().child_addr(i_child);
     if (addr.is_local()) _trees[addr.remote()] = tree._storage.child_ptr(i_child);
   }
   std::shared_ptr<Tree> tree_ptr;
@@ -598,7 +635,7 @@ void Tree::Container::send(Tree::Address addr, int rank) {
       }
     } else {
       for (int i_child = 0; i_child < par._n_vert(); ++i_child) {
-        if (par._storage.child_addr(i_child) == &tree) {
+        if (par._storage.reader().child_addr(i_child) == &tree) {
           tree_ptr = par._storage.child_ptr(i_child);
           par._storage.set_child(i_child, Address(tree));
         }
@@ -649,7 +686,7 @@ Tree& Tree::Container::recv(int rank) {
   Window_t win = Mpi::dynamic_window();
   std::vector<Mpi_ptr> to_erase;
   for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
-    Address child = tree._storage.child_addr(i_child);
+    Address child = tree._storage.reader().child_addr(i_child);
     if (child) {
       tree._storage.allocate_children();
       if (child.rank() == world_rank()) {
