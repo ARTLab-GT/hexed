@@ -1355,6 +1355,8 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
   _stopwatch["adapt"].emplace("plan", "adaptation");
   _stopwatch["adapt"].emplace("execute", "adaptation");
   _stopwatch["adapt"]["plan"].emplace("smooth", "cycles");
+  _stopwatch["adapt"]["plan"].emplace("criteria", "(element*evaluation)");
+  _stopwatch["adapt"]["plan"].emplace("reduction", "reduction");
   _stopwatch.emplace("update", "update");
   _stopwatch["update"].emplace("refinement", "refinement");
   _stopwatch["update"].emplace("extrusion", "extrusion");
@@ -2398,9 +2400,11 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
   ++_stopwatch["adapt"].work_units_completed;
   ++_stopwatch["adapt"]["plan"].work_units_completed;
   printers::log("start plan_adaptation\n");
+  int changed = false;
+  _stopwatch["adapt"]["plan"]["criteria"].start();
   // decide which elements to (un)refine
   #if !HEXED_USE_MPI
-  #pragma omp parallel for
+  #pragma omp parallel for reduction(||:changed)
   #endif
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
@@ -2412,12 +2416,26 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
       any_ref = any_ref || ref;
       if (ref) elem.tree->set_desired_refinement(i_dim, 1);
     }
+    changed = changed || any_ref;
     auto arl = elem.tree->anisotropic_refinement_level();
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
       if (unrefine_criterion(elem, i_dim) && !any_ref && (set_floor || arl[i_dim] > elem.refinement_floor()[i_dim])) {
         elem.tree->set_desired_refinement(i_dim, -1);
+        changed = true;
       }
     }
+  }
+  _stopwatch["adapt"]["plan"]["criteria"].pause();
+  _stopwatch["adapt"]["plan"]["criteria"].work_units_completed += elems.size();
+  {
+    std::array<Int, 2> recv_buf = {changed, elems.size()};
+    #if HEXED_USE_MPI
+    Stopwatch_tree::Starter starter(_stopwatch["adapt"]["plan"]["reduction"]);
+    ++_stopwatch["adapt"]["plan"]["reduction"].work_units_completed;
+    std::array<Int, 2> send_buf = recv_buf;
+    MPI_Allreduce(send_buf.data(), recv_buf.data(), 2, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
+    #endif
+    if (!recv_buf[0]) return {0, 0, recv_buf[1], !!recv_buf[0]};
   }
   // set the desired refinement level of elements on extremal boundaries to match their inside neighbors
   #if !HEXED_USE_MPI
@@ -2455,7 +2473,7 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     }
   }
   _stopwatch["adapt"]["plan"]["smooth"].start();
-  for (int changed = true; changed;) {
+  for (changed = true; changed;) {
     changed = false;
     for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
@@ -2511,7 +2529,7 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
   _stopwatch["adapt"]["plan"]["smooth"].pause();
   double n_refine = 0;
   double n_coarsen = 0;
-  bool changed = false;
+  changed = false;
   double tot_inv_sz = 0;
   #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(+:n_refine, n_coarsen, tot_inv_sz) reduction(||:changed)
@@ -2545,8 +2563,12 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
   std::array<Int, 4> recv_buf {Int(std::round(n_refine)), Int(std::round(n_coarsen)),
                                Int(std::round(elems.size() + n_refine - n_coarsen)), changed};
   #if HEXED_USE_MPI
-  std::array<Int, 4> send_buf = recv_buf;
-  MPI_Allreduce(send_buf.data(), recv_buf.data(), 4, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
+  {
+    Stopwatch_tree::Starter starter(_stopwatch["adapt"]["plan"]["reduction"]);
+    ++_stopwatch["adapt"]["plan"]["reduction"].work_units_completed;
+    std::array<Int, 4> send_buf = recv_buf;
+    MPI_Allreduce(send_buf.data(), recv_buf.data(), 4, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
+  }
   #endif
   return {recv_buf[0], recv_buf[1], recv_buf[2], bool(recv_buf[3])};
 }
