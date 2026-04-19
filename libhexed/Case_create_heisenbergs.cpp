@@ -286,13 +286,14 @@ void hexed::Case::_create_heisenbergs() {
       }
       refine_isotropic("geom", "Geometry", true, true);
       _input.inter.variables->assign("flow_time", 0.);
-      if (_vari("capture_shocks")) {
-        _solver().init_wall_dist();
-        _solver().update_wall_dist(_vari("wall_dist_iters_initial"));
-      }
     }
     _cheap_barrier();
     _solver().mesh().balance_load();
+    _solver().calc_jacobian();
+    if (_vari("capture_shocks")) {
+      _solver().init_wall_dist();
+      _solver().update_wall_dist(_vari("wall_dist_iters_initial"));
+    }
     Int n_elem = _solver().mesh().n_elements();
     #if HEXED_USE_MPI
     {

@@ -481,7 +481,7 @@ void Solver::init_wall_dist() {
 }
 
 void Solver::update_wall_dist(Int n_iter) {
-  printers::info("  Updating wall distance estimate...\n");
+  if (world_rank() == 0) printers::info("  Updating wall distance estimate...\n");
   Stopwatch_tree::Starter starter(stopwatch["compute wall distance"]);
   auto state_bc = [&]() {
     auto bc_cons {_preti_masks[0]->bound_cons};
@@ -524,7 +524,7 @@ void Solver::update_wall_dist(Int n_iter) {
   int n_inner = _namespace->get<int>("n_wall_dist_inner_iters");
   double safety = _namespace->get<double>("wall_dist_max_safety");
   for (Int i_iter = 0; i_iter < n_iter; ++i_iter) {
-    printers::info("    Iteration ", i_iter, "\n");
+    if (world_rank() == 0) printers::info("    Iteration ", i_iter, "\n");
     compute_gradient(_preti_masks[0]->kernel_mesh, opts, state_bc, flux_bc,
                      Storage_params::laplacian_av_offset(params.n_var),
                      Storage_params::residual_cache_offset(params.n_var, params.row_size) + 1);
@@ -543,7 +543,7 @@ void Solver::update_wall_dist(Int n_iter) {
       HEXED_ASSERT(std::isfinite(norm_sq), "Wall distance equations exploded.", assert::Numerical_exception)
     }
   }
-  printers::info(" done.\n");
+  if (world_rank() == 0) printers::info(" done.\n");
 }
 
 void Solver::initialize(std::string(expr)) {
