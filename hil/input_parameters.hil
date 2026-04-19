@@ -101,7 +101,7 @@ av_advect_max_safety = .7
 {"Like \ref max_safety, but for artificial viscosity diffusion equation."}
 av_diff_max_safety = .5
 {"Like \ref max_safety, but for the Eikonal equation for computing wall distance."}
-wall_dist_max_safety = .3
+wall_dist_max_safety = .7
 {"Like \ref max_safety, but for the diffusion equation used for fixing nonphysical flow states."}
 fix_nonphysical_max_safety = .2
 {"Safety factor on the computation of the Chebyshev acceleration time steps which is independent of the PDE being solved or its respective time step safety factor.
