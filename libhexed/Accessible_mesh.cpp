@@ -3067,7 +3067,7 @@ std::vector<std::unique_ptr<Accessible_mesh::Masked_mesh>> Accessible_mesh::pret
     };
     masks.push_back(std::make_unique<Masked_mesh>(*this, basis, predicate));
   }
-  masks.pop_back();
+  if (masks.size() > 1) masks.pop_back();
   return masks;
 }
 
