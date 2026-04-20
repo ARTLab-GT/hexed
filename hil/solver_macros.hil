@@ -189,7 +189,6 @@ simulate = {
     mesh
     init_state
     synch_variables
-    balance_load
     $solve
 }
 

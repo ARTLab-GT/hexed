@@ -3,9 +3,14 @@
 
 namespace hexed {
 
-Csv::Csv(std::string name, int n_columns) : _cols{n_columns}, _file(name + ".csv") {}
+Csv::Csv(std::string name, int n_columns)
+: _cols{n_columns}
+, _file_name{name}
+, _file(name + ".csv")
+{}
 
-Csv::Csv(std::string name, std::vector<std::string> columns) : Csv(name, columns.size()) {
+Csv::Csv(std::string name, std::vector<std::string> columns) : Csv(name, columns.size())
+{
   std::string text;
   for (auto col : columns) text += col + ",";
   text.pop_back();
@@ -43,6 +48,10 @@ void Csv::write_block(Array<double> pos, Array<double> vars) {
 
 void Csv::write_unstruct(Array<Int> elements, Array<double> pos, Array<double> vars) {
   write_block(pos, vars);
+}
+
+std::string Csv::file_description() {
+  return _file_name + ".csv";
 }
 
 }

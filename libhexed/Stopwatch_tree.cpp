@@ -1,5 +1,6 @@
 #include <hexed/Stopwatch_tree.hpp>
 #include <hexed/utils.hpp>
+#include <hexed/Mpi.hpp>
 
 namespace hexed {
 

@@ -1251,7 +1251,7 @@ double limit(double dist) {
 
 Nearest_point<dyn> recursive_guess_nearest(Mat<> point, double max_distance, double distance_guess,
                                            std::function<Nearest_point<dyn>(Mat<>, double)> bounded_nearest) {
-  Nearest_point<dyn> nearest = bounded_nearest(point, distance_guess);
+  Nearest_point<dyn> nearest = bounded_nearest(point, std::min(max_distance, distance_guess));
   if ((!nearest.empty() && std::sqrt(nearest.dist_squared()) < distance_guess) || distance_guess >= max_distance) {
     return nearest;
   }

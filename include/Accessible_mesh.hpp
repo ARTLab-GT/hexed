@@ -17,7 +17,6 @@ class Accessible_mesh : public Mesh {
   Storage_params params;
   Storage_params _def_params; // storage params for deformed elements which need 1 extra stage
   int n_vert;
-  std::vector<std::unique_ptr<Tree>> _supporting_trees;
   std::array<std::vector<std::unique_ptr<Element>>, 2> _elements; // {cartesian, deformed}
   std::array<Vector_view<Element&, std::unique_ptr<Element>, ptr_convert<Element&, std::unique_ptr<Element>>>, 2>
     _dereferenced_elems;
@@ -33,17 +32,16 @@ class Accessible_mesh : public Mesh {
   Window_t _remote_face_window;
   std::shared_ptr<Surface_geom> surf_geom;
   std::array<std::vector<Mortal_ptr<Neighbor_connection>>, 3> _extrude_cons;
-  std::unique_ptr<Tree> tree; // could be null! don't forget to check
+  Tree::Container _container;
+  Tree* _tree; // could be null! don't forget to check
   std::vector<int> tree_bcs;
-  bool verts_are_reset;
   int _mask_levels;
   Gauss_lobatto _basis;
   next::Mesh_blocks _blocks;
   int _n_verts;
   Stopwatch_tree _stopwatch;
   Turbulence_model _turb;
-  // the following is populated by `balance_load()`
-  std::vector<Int> _rank_starts;
+  bool _is_distributed;
 
   // masked sequences
   template <typename view_t, typename storage_t>
@@ -93,7 +91,6 @@ class Accessible_mesh : public Mesh {
                  std::function<void(next::Vertex&)> snap);
   void _fit_surface();
   void _optimize(int min_pow, int max_pow, bool check_snapping);
-  void _update_indices();
 
   public:
   //! \brief how far must the center of an element be from the geometry relative to the nominal size

@@ -10,9 +10,10 @@ namespace hexed {
  * \details Reads a table of data from an ASCII file in Comma Separated Value format.
  * Every row must have the same number of columns.
  * The file may optionally contain a single header line with a label for each column, which will be ignored.
- * After that, each entry must contain exactly one numeric literal,
+ * After that, each entry must contain exactly one floating-point literal,
  * preceded and/or followed by zero or more spaces and/or tabs, and nothing else.
- * The first line will be interpreted as a header iff it has at least one entry that is not a valid numeric literal.
+ * The first line will be interpreted as a header
+ * iff it has at least one entry that is not a valid floating-point literal.
  * Thus trailing commas are not allowed, as this would be construed as an empty column.
  * File extension does not matter.
  * Blank lines are ignored.

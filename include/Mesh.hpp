@@ -78,6 +78,13 @@ class Mesh {
     Int n_coarsen;
     Int n_elements;
     bool changed;
+    Adaptation_result& operator+=(Adaptation_result that) {
+      n_refine += that.n_refine;
+      n_coarsen += that.n_coarsen;
+      n_elements = that.n_elements;
+      changed = changed | that.changed;
+      return *this;
+    }
   };
   virtual Adaptation_result plan_adaptation(std::function<bool(Element&, int)> refine_criterion,
                                             std::function<bool(Element&, int)> unrefine_criterion,

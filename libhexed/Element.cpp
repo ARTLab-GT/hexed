@@ -395,7 +395,7 @@ void Element::glue_shape(std::shared_ptr<next::Element_shape> shape, std::array<
 
 void Element::glue_shape(Element& glue_to, std::array<std::vector<double>, 2> glue_corners) {
   HEXED_ASSERT(_shape, "Must `create_shape` before `glue_shape`.")
-  HEXED_ASSERT(glue_to._fake_shape, "Cannot glue to an element that does not have a fake shape.")
+  HEXED_ASSERT(glue_to._fake_shape.use_count(), "Cannot glue to an element that does not have a fake shape.")
   _fake_shape = glue_to._fake_shape;
   auto corners = glue_to.shape().glued_corners();
   for (int i = 0; i < 2; ++i) {

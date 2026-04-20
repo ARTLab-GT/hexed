@@ -7,6 +7,9 @@ namespace hexed {
 void compute_gradient(Kernel_mesh& mesh, Kernel_options opts, std::function<void()> state_bc,
                       std::function<void()> flux_bc, int read_offset, int write_offset) {
   const int nq = math::pow(mesh.row_size, mesh.n_dim);
+  Vector_view<std::vector<Kernel_face_refinement>&, std::vector<Kernel_face_refinement>> face_refs
+    (mesh.face_refinements);
+  Vector_view<Kernel_remote_face> remote_faces(mesh.remote_faces);
   #if !HEXED_USE_MPI
   #pragma omp parallel for
   #endif
@@ -16,8 +19,9 @@ void compute_gradient(Kernel_mesh& mesh, Kernel_options opts, std::function<void
   }
   (*kernel_factory<Spatial<Gradient, false>::Write_face>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.n_var,
                                                          read_offset, write_offset))(mesh.elems);
-  Vector_view<std::vector<Kernel_face_refinement>&, std::vector<Kernel_face_refinement>> face_refs
-    (mesh.face_refinements);
+  if (mesh.is_distributed) {
+    (*kernel_factory<Spatial<Gradient, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 0, mesh.n_var, mesh.window))(remote_faces STOPWATCH("transfer"));
+  }
   (*kernel_factory<Spatial<Gradient,  true>::Prolong_refined>(mesh.n_dim, mesh.row_size,
                                                               mesh.basis, mesh.mask_level, mesh.n_var))
                                                              (face_refs STOPWATCH("prolong/restrict"));

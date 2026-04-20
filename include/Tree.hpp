@@ -2,6 +2,7 @@
 #define HEXED_TREE_HPP_
 
 #include <memory>
+#include <map>
 #include "math.hpp"
 #include "Element.hpp"
 #include "Array.hpp"
@@ -13,7 +14,6 @@ namespace hexed {
  * \details Used to compute the mesh topology, i.e. which cells are connected to which and how.
  * Only knows about the nominal position and size of elements, not deformity or flow variables.
  * In other words, this structure represents the Cartesian elements before any deformation happens.
- * This structure also does not know about any extrusion (for now, anyway).
  * A few general notes about the API:
  * - Each `Tree` instance is referred to as an "element" of the tree.
  *   It's `children()`, their `children()`, etc. are referred to as its "descendents".
@@ -36,9 +36,229 @@ namespace hexed {
  * or modifying elements and calling a traversing function concurrently may result in data races.
  */
 class Tree : public Mortal {
+  struct _Transformation;
+  struct _Neighbor_result;
+
   public:
+  struct Info;
+  class Address {
+    public:
+    Address();
+    Address(Tree&);
+    Address(int n_dim, int rank, Mpi_ptr);
+    Info info();
+    inline int rank() const {return _rank;}
+    Tree& local();
+    inline Mpi_ptr remote() const {return _remote;}
+    bool is_local() const;
+    operator bool() const;
+    private:
+    int _n_dim;
+    int _rank;
+    Tree* _local;
+    Mpi_ptr _remote;
+    friend bool operator==(const Address, const Address);
+    friend bool operator==(const Address, const Tree*);
+  };
+  struct Connection {
+    inline Connection(std::array<Address, 2> t, Connection_direction d) : trees{t}, direction{d} {}
+    inline Connection() : direction{{0, 0}, {0, 0}} {}
+    inline operator bool() const {return trees[0] && trees[1];}
+    std::array<Address, 2> trees;
+    Connection_direction direction;
+  };
+  class Connection_neighbors;
+
+  class Reader {
+    public:
+    inline Reader() : _data{nullptr}, _n_dim{0} {}
+    inline Reader(int n_dim, std::byte* data) : _data{data}, _n_dim{n_dim} {}
+    inline int n_dim() const {return _n_dim;}
+    inline std::byte* data() {return _data;}
+    inline const std::byte* data() const {return _data;}
+    Array<int> ref_level() const;
+    Array<Int> coords() const;
+    Address any_parent();
+    Address child_addr(int i_child);
+    Connection connection(int i_face);
+    Address fake_parent(int i_face);
+    bool is_graft_root() const;
+    int desired_refinement(int i_dim) const;
+    Int element_index() const;
+    Int n_total() const;
+    Int total_index() const;
+    int status() const;
+    int target_rank() const;
+    private:
+    std::byte* _data;
+    int _n_dim;
+  };
+
+  struct Info {
+    Info(const Info&);
+    Info(Info&&);
+    Info& operator=(const Info&);
+    Info& operator=(Info&&);
+    ~Info();
+    inline Address address() {return _address;}
+    inline const Address address() const {return _address;}
+    inline operator bool() {return _address;}
+    inline int n_dim() const {return _reader.n_dim();}
+    inline Address parent() {return _reader.is_graft_root() ? Address() : _reader.any_parent();}
+    bool is_leaf();
+    std::vector<Address> children();
+    std::vector<Address> unique_children();
+    bool is_graft();
+    //! \brief Fetches the root element of this tree.
+    //! \details This will be only the _graft_ root.
+    //! That is, it will traverse up the parent hierarchy,
+    //! but when it gets to the original grafted tree that was refined to create this tree,
+    //! it will stop and return that tree.
+    Tree::Info root();
+    bool is_refined(int i_dim);
+
+    /*! \brief Finds a leaf neighbor of this element in the specified direction.
+     * \details Recursively searches the entire `Tree` (all decendents of this element's root) for the nearest element
+     * which is a leaf and whose vertex 0 is in the direction specified by `direction` from this element's vertex 0.
+     * All elements of `direction` must be -1, 0, 1.
+     * If no neighbor is found, a null `Info` is returned.
+     * \note
+     * If exactly one element of `direction` is nonzero, this function finds a face neighbor.
+     * If there are multiple neighbors on the same face, the one with the lowest coordinates is returned
+     * and other neighbors can be found by locating the appropriate neighbors of that cell.
+     * If more than one element of `direction` is nonzero, then edge or vertex neighbors are returned.
+     * \todo document behavior for grafted connections
+     */
+    Info find_neighbor(Array<int> direction);
+    //! \brief Equivalent to `find_neighbor(Array<int>)` with `direction[i_face/2] == math::sign(i_face%2)`.
+    Info find_neighbor(int i_face);
+    /*! \brief Finds all leaf neighbors of this element in a specified direction.
+     * \details Finds all elements in the entire tree which border on this one in a given direction.
+     * If the neighbors have the same or lower refinement level, this vector will contain one element
+     * which is equal to `find_neighbor(direction)`.
+     * If the neighbors have a higher refinement level,
+     * it will find all of them instead of returning the one with the lowest coordinates.
+     * In particular, if exactly one element of `direction` is nonzero,
+     * you will get a vector of all the neighbors on a specific face.
+     * If no neighbors are found, the vector will be empty.
+     * Neighbors are returned in a depth-first, row-major order
+     * (in the coordinates of their own root, in the case of grafted neighbors).
+     */
+    std::vector<Info> find_neighbors(Array<int> direction);
+    //! \brief Equivalent to `find_neighbors(Array<int>)` with `direction[i_face/2] == math::sign(i_face%2)`.
+    std::vector<Info> find_neighbors(int i_face);
+    Connection_neighbors find_connection_neighbors(int i_face);
+    /*! \brief Finds a leaf which contains a specified set of integer coordinates.
+     * \note Only considers this element and its descendents, not neighbors that share the same root.
+     * \details Recursively searches this tree and its descendents for a leaf element which contains the point
+     * determined by `coords` and `ref_level`.
+     * If no element is found (i.e. if the specified coordinates are outside this cell) then a null `Info` is returned.
+     * For each dimension, if the corresponding element of `bias` is 0,
+     * then the point is permitted to lie on the lower face
+     * of that dimension but not the upper face.
+     * If the corresponding element of `bias` is 1, then it may lie on the upper face but not the lower.
+     * The arguments `coords` and `bias` must have at least `n_dim` elements and only the first `n_dim` are read.
+     * All elements of `bias` must be either 0 or 1, or the behavior is unspecified.
+     * `ref_level` must be nonnegative,
+     * but there are no restrictions on how it relates to the refinement levels of the cells to be searched.
+     */
+    Info find_leaf(Array<int> ref_level, Array<Int> coords, Array<int> bias = Array<int>::make_uniform({3}, 0));
+    //! \brief Overload for isotropic refinement level.
+    Info find_leaf(int ref_level, Array<Int> coords, Array<int> bias = Array<int>::make_uniform({3}, 0));
+    //! \brief Total desired refinement level.
+    Array<int> desired_refinement_level() const;
+    //! \brief Determines whether the tree must be refined to satisfy mesh smoothness requirements.
+    //! \details Component i of the return value will be 1 iff `this` must be refined along dimension `i`,
+    //! and 0 otherwise.
+    //! If `only_elements` is `true`, then only neighbors that have a nonnegative `element_index()` will be considered.
+    Array<int> needs_refine(bool only_elements);
+    Reader* operator->() {return &_reader;}
+    const Reader* operator->() const {return &_reader;}
+
+    private:
+    Info() = default;
+    // finds leaves of this element and adds them to `add_to`.
+    // for each dimension, if the corresponding element of `bias` is 0,
+    // adds only the elements at the lower extreme of that dimension.
+    // if 1, adds only those at the upper extreme.
+    // if -1, adds all.
+    void _add_extremal_levels(std::vector<Info>& add_to, Array<int> ref_level, Array<Int> coords, Array<int> bias);
+    void _assign_leaves(std::vector<Info>& assign_to, Array<int> ref_level, Array<Int> coords, int i_dim, int sign);
+    Info _find_parent(int i_face);
+    bool _contains(Array<int> ref_level, Array<Int> coords, Array<int> bias);
+    _Neighbor_result _neighbor(Array<int> direction);
+    static int _compare_ref_level(Info, Info, _Transformation);
+    void _free();
+
+    Address _address;
+    Reader _reader;
+    bool _owns = false;
+    friend class Address;
+  };
+
+  class Container {
+    public:
+    template <typename... Args>
+    Tree& create(Args... args) {
+      std::shared_ptr<Tree> tree = std::make_shared<Tree>(args...);
+      _trees[tree->_mpi_ptr] = tree;
+      return *tree;
+    }
+    void send(Address, int rank);
+    Tree& recv(int rank);
+    Int size() const;
+    void update_indices();
+    void traverse(std::function<void(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
+                  bool include_fake = false);
+    void traverse(Tree&, std::function<void(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
+                  bool include_fake = false);
+    private:
+    std::map<Mpi_ptr, std::shared_ptr<Tree>> _trees;
+  };
+
+  class Storage {
+    public:
+    Storage(int n_dim, bool attach);
+    Storage(int n_dim, std::byte* data);
+    Storage(const Storage&) = delete;
+    Storage(Storage&&) = delete;
+    Storage& operator=(const Storage&) = delete;
+    Storage& operator=(Storage&&) = delete;
+    virtual ~Storage();
+    void set_ref_level(Array<int>);
+    void set_coords(Array<Int>);
+    std::shared_ptr<Tree> child_ptr(int i_child);
+    void set_parent(Address);
+    void allocate_children();
+    void clear_children();
+    void set_child(int i_child, Address child);
+    void set_child(int i_child, std::shared_ptr<Tree> child);
+    bool has_children() const;
+    void set_connection(int i_face, Connection);
+    void set_fake_parent(int i_face, Address);
+    void set_is_graft(bool);
+    void set_desired_refinement(int i_dim, int value);
+    void set_desired_refinement(Array<int>);
+    void set_elem_index(Int);
+    void set_n_total(Int);
+    void set_total_index(Int);
+    void set_status(int);
+    void set_target_rank(int);
+    std::byte* data();
+    int size() const;
+    inline Reader reader() {return _reader;}
+    inline const Reader& reader() const {return _reader;}
+    private:
+    int _n_dim;
+    bool _attached;
+    std::vector<std::byte> _storage;
+    std::byte* _data;
+    std::vector<std::shared_ptr<Tree>> _children;
+    Reader _reader;
+  };
+
   struct Connection_neighbors {
-    std::array<std::vector<Tree*>, 2> trees;
+    std::array<std::vector<Info>, 2> trees;
     Connection_direction direction;
     std::array<std::vector<Element*>, 2> elements();
     bool valid();
@@ -64,25 +284,21 @@ class Tree : public Mortal {
   //! but will forget the `Tree::elem` and `Tree::misc_data`.
   //! File extension (`.tree.h5`) is added automatically.
   Tree(std::string file_name);
-  virtual ~Tree();
+  virtual ~Tree() = default;
   const int n_dim;
   //! \brief `Element` generated from this tree (to be managed by the user of this class)
   Reciprocal_ptr<Tree, Element> elem;
-  //! \brief The index of the `Element` this tree is associated with, even if that element is on another process.
-  //! \details Initialized to -1 and populated by `Accessible_mesh`.
-  Int element_index;
   //! \brief As the name implies, used to store whatever random information you want
   std::vector<int> misc_data;
 
   //! \name basic instance information
   //!\{
   Mat<> origin() const;
+  inline double root_size() const {return _root_sz;}
   //! \brief how many calls of `refine` were required to generate this element.
   //! \details E.g. the root element has refinement level 0.
   int refinement_level() const;
   Array<int> anisotropic_refinement_level() const;
-  //! \brief Total desired refinement level.
-  Array<int> desired_refinement_level() const;
   /*! \brief coordinates of vertex 0 of this element relative to `origin` in multiples of the cell size
    * \details Combined with the `refinement_level`,
    * this is the minimal amount of information required to locate a tree element.
@@ -104,19 +320,6 @@ class Tree : public Mortal {
    */
   Mat<> nominal_position() const;
   Mat<> center() const; //!< return the center of this tree element
-  //! \brief Lowest index of the leaves of this tree in a global ordering.
-  //! \details Every leaf is assigned an index that uniquely identifies it in the global tree (starting with 0).
-  //! If `this` is a leaf, then `leaf_index()` returns that index.
-  //! If `this` is not a leaf, then `leaf_index()` returns the lowest index of all the leaves descended from `this`.
-  //! New elements created by refinement/coarsening will have an index of -1 until `update_indices()` is called
-  //! to recompute the indices of the entire tree.
-  //! All leaves descended from `this` will have consecutive indices,
-  //! implying that the difference between the lowest and highest indices is equal to `n_leaves() - 1`.
-  //! \warning
-  //! Any modifications to the tree (refinement, unrefinement, grafting)
-  //! will invalidate the indices of any leaves that formerly had higher indices than the modified leaves.
-  //! Indices will not be accurate again until `update_indices()` is called on the root.
-  Int leaf_index() const;
   //! \brief An index that uniquely identifies this branch in the whole tree (not just the leaves).
   //! \details All `Tree` instances are assigned indices that uniquely and consecutively identify them
   //! among all `Tree`s descended from the same root.
@@ -129,12 +332,6 @@ class Tree : public Mortal {
   //! will invalidate the indices of any leaves that formerly had higher indices than the modified leaves.
   //! Indices will not be accurate again until `update_indices()` is called on the root.
   Int total_index() const;
-  //! \brief The number of leaves descended from `this`.
-  //! \warning This count is computed by `update_indices()`.
-  //! As a result, `n_leaves()` is inexpensive to call,
-  //! but modifications to any of the descendents of `this` will cause it to be inaccurate until `update_indices()`
-  //! is called again.
-  Int n_leaves() const;
   //! \brief Returns the total number of trees descended from `this`.
   //! \details Includes leaves, non-leavs, grafts, and `this` itself.
   //! \warning This count is computed by `update_indices()`.
@@ -142,12 +339,11 @@ class Tree : public Mortal {
   //! but modifications to any of the descendents of `this` will cause it to be inaccurate until `update_indices()`
   //! is called again.
   Int n_total() const;
-  //! \brief Gets the desired refinement for dimension `i_dim` relative to current refinement level.
-  //! \details -1 means unrefine, 0 means do nothing, 1 means refine.
-  int get_desired_refinement(int i_dim) const;
   //! \brief Sets the desired refinement for dimension `i_dim` relative to current refinement level.
   //! \details `value` must be either -1 (unrefine), 0 (do nothing), or 1 (refine).
   void set_desired_refinement(int i_dim, int value);
+  inline void set_element_index(Int index) {_storage.set_elem_index(index);}
+  Int element_index() const {return _storage.reader().element_index();}
   //!\}
 
   //! \name parent/child status
@@ -158,26 +354,20 @@ class Tree : public Mortal {
   //! If it is the root, then this is `nullptr`.
   Tree* parent();
   Tree* graft_parent(); //!< \brief If grafted, the tree `this` was created from. Otherwise `nullptr`.
+  Tree* any_parent(); //!< \brief Either `parent()` or `graft_parent()`, whichever (if either) is not null.
   //! \details If this cell has been refined, then this vector contains pointers to its children.
   //! If it has not, the vector is empty.
   std::vector<Tree*> children();
   std::vector<Tree*> unique_children();
-  //! \brief Fetches the root element of this tree.
-  //! \details If `graft == true` _and_ `this` is grafted, then this will be only the _graft_ root.
-  //! That is, it will traverse up the parent hierarchy,
-  //! but when it gets to the original grafted tree that was refined to create `this`,
-  //! it will stop and return that tree.
-  //! If `graft == false`, then it will traverse graft-parent relations as well,
-  //! so it will always return the global root of the entire tree.
-  Tree* root(bool graft = true);
   //! \brief Checks whether `this` is the root of the tree.
   //! \details Depending on `graft`, this can check for either the graft root or the global root.
   //! See `root()` for more details.
   bool is_root(bool graft = true);
   bool is_graft(); //!< \brief `true` iff `this` was created by grafting.
-  bool is_leaf(); //!< \brief gives the same result as `children().empty()`
+  bool is_leaf() const; //!< \brief gives the same result as `children().empty()`
   bool is_refined(int i_dim);
   bool has_graft_connection();
+  inline Info info() {return Address(*this).info();}
   //!\}
 
   //! \name modifiers
@@ -234,23 +424,6 @@ class Tree : public Mortal {
 
   //! \name traversing functions
   //!\{
-  /*! \brief Finds a leaf which contains a specified set of integer coordinates.
-   * \note Only considers this element and its descendents, not neighbors that share the same root.
-   * \details Recursively searches this tree and its descendents for a leaf element which contains the point
-   * determined by `_coords` and `_ref_level`.
-   * If no element is found (i.e. if the specified coordinates are outside this cell) then `nullptr` is returned.
-   * For each dimension, if the corresponding element of `bias` is 0,
-   * then the point is permitted to lie on the lower face
-   * of that dimension but not the upper face.
-   * If the corresponding element of `bias` is 1, then it may lie on the upper face but not the lower.
-   * The arguments `_coords` and `bias` must have at least `n_dim` elements and only the first `n_dim` are read.
-   * All elements of `bias` must be either 0 or 1, or the behavior is unspecified.
-   * `_ref_level` must be nonnegative,
-   * but there are no restrictions on how it relates to the refinement levels of the cells to be searched.
-   */
-  Tree* find_leaf(Array<int> ref_level, Array<Int> coords, Array<int> bias = Array<int>::make_uniform({3}, 0));
-  //! \brief Overload for isotropic refinement level.
-  Tree* find_leaf(int ref_level, Array<Int> coords, Array<int> bias = Array<int>::make_uniform({3}, 0));
   /*! \brief Finds a leaf which contains a specified point in physical space.
    * \note Only considers this element and its descendents, not neighbors that share the same root.
    * \details Recursively searches this tree and its descendents for a leaf element that contains `nominal_position`.
@@ -261,43 +434,11 @@ class Tree : public Mortal {
    * You are only guaranteed to get _an_ element that contains the point.
    */
   Tree* find_leaf(Mat<> nominal_position);
-  /*! \brief Finds a leaf neighbor of this element in the specified direction.
-   * \details Recursively searches the entire `Tree` (all decendents of this element's root) for the nearest element
-   * which is a leaf and whose vertex 0 is in the direction specified by `direction` from this element's vertex 0.
-   * All elements of `direction` must be -1, 0, 1.
-   * If no neighbor is found, `nullptr` is returned.
-   * \note
-   * If exactly one element of `direction` is nonzero, this function finds a face neighbor.
-   * If there are multiple neighbors on the same face, the one with the lowest coordinates is returned
-   * and other neighbors can be found by locating the appropriate neighbors of that cell.
-   * If more than one element of `direction` is nonzero, then edge or vertex neighbors are returned.
-   * \todo document behavior for grafted connections
-   */
-  Tree* find_neighbor(Array<int> direction);
-  //! \brief Equivalent to `find_neighbor(Array<int>)` with `direction[i_face/2] == math::sign(i_face%2)`.
-  Tree* find_neighbor(int i_face);
-  /*! \brief Finds all leaf neighbors of this element in a specified direction.
-   * \details Finds all elements in the entire tree which border on this one in a given direction.
-   * If the neighbors have the same or lower refinement level, this vector will contain one element
-   * which is equal to `find_neighbor(direction)`.
-   * If the neighbors have a higher refinement level,
-   * it will find all of them instead of returning the one with the lowest coordinates.
-   * In particular, if exactly one element of `direction` is nonzero,
-   * you will get a vector of all the neighbors on a specific face.
-   * If no neighbors are found, the vector will be empty.
-   * Neighbors are returned in a depth-first, row-major order
-   * (in the coordinates of their own root, in the case of grafted neighbors).
-   */
-  std::vector<Tree*> find_neighbors(Array<int> direction);
-  //! \brief Equivalent to `find_neighbors(Array<int>)` with `direction[i_face/2] == math::sign(i_face%2)`.
-  std::vector<Tree*> find_neighbors(int i_face);
-  Connection_neighbors find_connection_neighbors(int i_face);
   //! \brief Finds a `Tree` instance with a specific total or leaf index.
   //! \details If `leaf` is true, finds a tree with the specified leaf index.
   //! Otherwise, finds a tree with the specified total index.
   //! If there is not tree with the specified index descended from `this`, returns `nullptr`.
-  Tree* find_index(Int index, bool leaf = false);
-  Array<int> needs_refine(std::function<bool(Tree*)> include);
+  Tree* find_index(Int index);
   void visualize(std::string format, std::string name);
   //!\}
 
@@ -313,6 +454,8 @@ class Tree : public Mortal {
   static constexpr int unprocessed = -1;
   int get_status(); //!< gets the flood fill status value (initialized to `unprocessed`).
   void set_status(int); //!< sets the flood fill status value
+  inline int get_target_rank() const {return _storage.reader().target_rank();}
+  inline void set_target_rank(int rank) {_storage.set_target_rank(rank);}
   /*! \brief Executes flood fill algorithm starting with this element.
    * \details Sets this element's status to the specified value.
    * It will then check the status of all face neighbors.
@@ -341,67 +484,61 @@ class Tree : public Mortal {
   //! which are automatically created to facilitate hanging-node graft connections
   //! but are not assigned `total_index` values or accessible by neighbor-finding algorithms.
   //! By default, these trees are skipped.
-  void traverse(std::function<void(Tree&)> task, bool include_fake = false);
+  void traverse(std::function<void(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
+                bool include_fake = false);
 
   private:
-  struct _Connection {
-    std::array<Tree*, 2> trees;
-    Connection_direction direction;
-  };
   struct _Transformation {
     bool used = false;
-    Tree* this_root = nullptr;
-    Tree* that_root = nullptr;
+    Info this_root = Address().info();
+    Info that_root = Address().info();
     Connection_direction dir {{0, 0}, {0, 0}};
     int i_side = 0;
     Array<int> transform(Array<int> ref_level, bool rot = true);
     void reverse();
   };
   struct _Neighbor_result {
-    Tree* neighbor;
+    Info neighbor;
     Array<int> direction;
     _Transformation trans;
     Array<int> ref_level;
     Array<Int> coords;
   };
-  // finds leaves of this element and adds them to `add_to`.
-  // for each dimension, if the corresponding element of `bias` is 0,
-  // adds only the elements at the lower extreme of that dimension.
-  // if 1, adds only those at the upper extreme.
-  // if -1, adds all.
-  void _add_extremal_levels(std::vector<Tree*>& add_to, Array<int> ref_level, Array<Int> coords, Array<int> bias);
-  void _assign_leaves(std::vector<Tree*>& assign_to, Array<int> ref_level, Array<Int> coords, int i_dim, int sign);
   std::vector<Tree*> _refine(std::vector<bool>); // performs refinement but not collapsing/interchange
   void _collapse_aniso_ref();
   void _interchange_aniso_ref();
   void _simplify_aniso_ref();
-  _Neighbor_result _neighbor(Array<int> direction);
-  static int _compare_ref_level(Tree*, Tree*, _Transformation);
   inline int _n_vert() const {return math::pow(2, n_dim);}
-  Tree* _find_parent(int i_face);
-  void _update_inds();
-  bool _is_fake() const;
+  void _update_inds(Int& n_recv, Int& i_elem);
+  bool _is_fake();
+  Connection _get_connection(int i_face);
+  void _set_connection(int i_face, Connection);
+  Address _get_fake_parent(int i_face);
+  void _set_fake_parent(int i_face, Address);
 
   Mat<> _orig;
   double _root_sz;
-  Array<int> _ref_level;
-  Array<Int> _coords;
-  Int _leaf_index;
-  Int _total_index;
-  Int _n_leaves;
-  Int _n_total;
-  Tree* _par;
-  Reciprocal_ptr<Tree, Tree> _graft_par;
-  Reciprocal_list<Tree, Tree> _graft_children;
-  std::vector<std::shared_ptr<Tree>> _children_storage;
-  std::vector<std::unique_ptr<Tree>> _grafts;
-  std::vector<std::unique_ptr<_Connection>> _connections;
-  std::vector<_Connection*> _face_connections;
-  std::vector<Tree*> _fake_parents;
-  int _status;
-  bool _is_graft;
-  unsigned char _desired_refinement;
+  Storage _storage;
+  std::vector<std::shared_ptr<Tree>> _grafts;
+  Mpi_ptr _mpi_ptr;
 };
+
+bool operator==(const Tree::Address, const Tree::Address);
+bool operator==(const Tree::Address, const Tree*);
+bool operator==(const Tree*, const Tree::Address);
+bool operator==(const Tree::Info&, const Tree::Info&);
+bool operator==(const Tree::Info&, const Tree*);
+bool operator==(const Tree*, const Tree::Info&);
+bool operator==(const Tree::Address, const Tree::Info&);
+bool operator==(const Tree::Info&, const Tree::Address);
+bool operator!=(const Tree::Address, const Tree::Address);
+bool operator!=(const Tree::Address, const Tree*);
+bool operator!=(const Tree*, const Tree::Address);
+bool operator!=(const Tree::Info&, const Tree::Info&);
+bool operator!=(const Tree::Info&, const Tree*);
+bool operator!=(const Tree*, const Tree::Info&);
+bool operator!=(const Tree::Address, const Tree::Info&);
+bool operator!=(const Tree::Info&, const Tree::Address);
 
 }
 #endif

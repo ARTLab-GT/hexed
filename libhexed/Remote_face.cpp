@@ -1,13 +1,9 @@
 #include <hexed/config.hpp>
-#if HEXED_USE_MPI
-#include <mpi.h>
-#endif
 #include <hexed/Remote_face.hpp>
 #include <hexed/Printer.hpp>
+#include <hexed/Mpi.hpp>
 
 namespace hexed {
-
-const int tag_rf_construct = 100;
 
 Remote_face::Remote_face(int rank, Storage_params params, Int i_elem, int i_face, double* data, Int& displacement)
 : _rank{rank}
@@ -21,12 +17,12 @@ Remote_face::Remote_face(int rank, Storage_params params, Int i_elem, int i_face
   int is_def = 0;
   #if HEXED_USE_MPI
   Int other_index;
-  MPI_Recv(&other_index, 1, mpi_Int, _rank, tag_rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  MPI_Recv(&other_index, 1, mpi_Int, _rank, tag::rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   HEXED_ASSERT(other_index == 2*params.n_dim*i_elem + i_face, "`Remote_face`s constructed out of order.")
-  MPI_Recv(&_mask, 1, MPI_INT, _rank, tag_rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-  MPI_Recv(&_area, 1, MPI_DOUBLE, _rank, tag_rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-  MPI_Recv(&is_def, 1, MPI_INT, _rank, tag_rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-  MPI_Send(&displacement, 1, mpi_Int, _rank, tag_rf_construct, MPI_COMM_WORLD);
+  MPI_Recv(&_mask, 1, MPI_INT, _rank, tag::rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  MPI_Recv(&_area, 1, MPI_DOUBLE, _rank, tag::rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  MPI_Recv(&is_def, 1, MPI_INT, _rank, tag::rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  MPI_Send(&displacement, 1, mpi_Int, _rank, tag::rf_construct, MPI_COMM_WORLD);
   #endif
   _associated = std::make_unique<Face>(params, i_face/2, i_face%2, is_def, data);
   _associated->associate(*this);
@@ -37,7 +33,7 @@ Remote_face::Remote_face(int rank, Storage_params params, Int i_elem, int i_face
 Int get_index(Face& f) {
   HEXED_ASSERT(f.element(), "Face is not associated with an element.")
   HEXED_ASSERT(f.element()->tree, "Element does not have a tree.")
-  return f.element()->tree->element_index;
+  return f.element()->tree->element_index();
 }
 
 Remote_face::Remote_face(int rank, Face& f)
@@ -51,12 +47,12 @@ Remote_face::Remote_face(int rank, Face& f)
   f.connect(_connected);
   #if HEXED_USE_MPI
   Int index = 2*face().storage_params().n_dim*_i_elem + face().i_face();
-  MPI_Send(&index, 1, mpi_Int, _rank, tag_rf_construct, MPI_COMM_WORLD);
-  MPI_Send(&_mask, 1, MPI_INT, _rank, tag_rf_construct, MPI_COMM_WORLD);
-  MPI_Send(&_area, 1, MPI_DOUBLE, _rank, tag_rf_construct, MPI_COMM_WORLD);
+  MPI_Send(&index, 1, mpi_Int, _rank, tag::rf_construct, MPI_COMM_WORLD);
+  MPI_Send(&_mask, 1, MPI_INT, _rank, tag::rf_construct, MPI_COMM_WORLD);
+  MPI_Send(&_area, 1, MPI_DOUBLE, _rank, tag::rf_construct, MPI_COMM_WORLD);
   int is_def = f.is_deformed();
-  MPI_Send(&is_def, 1, MPI_INT, _rank, tag_rf_construct, MPI_COMM_WORLD);
-  MPI_Recv(&_displacement, 1, mpi_Int, _rank, tag_rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  MPI_Send(&is_def, 1, MPI_INT, _rank, tag::rf_construct, MPI_COMM_WORLD);
+  MPI_Recv(&_displacement, 1, mpi_Int, _rank, tag::rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   #endif
 }
 

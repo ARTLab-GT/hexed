@@ -51,6 +51,8 @@ class Visualizer {
    */
   virtual void write_unstruct(Array<Int> elements, Array<double> pos, Array<double> vars) = 0;
 
+  virtual std::string file_description() = 0;
+
   /*! \brief Creates a `Visualizer` object, selecting the appropriate backend based on the requested file format.
    * \param format File format to visualize in. Supported formats are:
    *   - `"csv"`: Write the node values in Comma Separated Value (ASCII) format.

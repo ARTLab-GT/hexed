@@ -1,18 +1,10 @@
 #include <hexed/config.hpp>
 #include <hexed/Case.hpp>
 #include <hexed/assert.hpp>
-#if HEXED_USE_MPI
-#include <mpi.h>
-#endif
+#include <hexed/Mpi.hpp>
 
 int main(int argc, char* argv[]) {
-  #if HEXED_USE_MPI
-  int requested_threading = HEXED_THREADED ? MPI_THREAD_FUNNELED : MPI_THREAD_SINGLE;
-  int provided_threading;
-  MPI_Init_thread(&argc, &argv, requested_threading, &provided_threading);
-  HEXED_ASSERT(requested_threading <= provided_threading,
-               "This MPI implementation does not provide sufficient thread support.")
-  #endif
+  hexed::Mpi mpi(argc, argv);
   #if HEXED_THREADED
   omp_set_num_threads(std::min(omp_get_max_threads(), hexed::config::n_threads));
   #endif
@@ -23,8 +15,5 @@ int main(int argc, char* argv[]) {
   } else {
     hexed::Case c;
   }
-  #if HEXED_USE_MPI
-  MPI_Finalize();
-  #endif
   return 0;
 }

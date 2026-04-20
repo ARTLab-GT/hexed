@@ -116,6 +116,10 @@ namespace printers {
   extern Compound_printer info; //!< \brief general information
   extern Compound_printer warn; //!< \brief (non-fatal) warnings
   extern Compound_printer error; //!< \brief (fatal) errors
+  //! \brief Debugging information that should not be printed to the console.
+  //! \details By default, this is an empty `Compound_printer`.
+  //! `Case` adds a `Stream_printer` that prints to a log file to it.
+  extern Compound_printer log;
 }
 
 //! \brief prints messages like "message... done"

@@ -103,6 +103,7 @@ Transport_model Input::transport_model(std::string name) {
 
 void Input::synch_variables() {
   #if HEXED_USE_MPI
+  printers::log("start synch_variables\n");
   if (world_rank() == 0) {
     std::vector<std::string> names = inter.variables->names();
     std::vector<int> ints;
@@ -157,6 +158,7 @@ void Input::synch_variables() {
     assign(*inter.variables, parse(double_names), doubles);
     assign(*inter.variables, parse(string_names), parse(strings));
   }
+  printers::log("end synch_variables\n");
   #endif
 }
 

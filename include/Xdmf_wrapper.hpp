@@ -40,9 +40,10 @@ class Xdmf_wrapper : public Visualizer {
    */
   Xdmf_wrapper(int n_dim_geom, int n_dim_topo, std::string file_name, std::vector<std::string> var_names,
                double time, elem_type element_type = block);
+  ~Xdmf_wrapper(); //!< writes the data to the file(s)
   void write_block(Array<double> pos, Array<double> vars) override;
   void write_unstruct(Array<Int> elements, Array<double> pos, Array<double> vars) override;
-  ~Xdmf_wrapper(); //!< writes the data to the file(s)
+  std::string file_description() override;
 };
 
 }

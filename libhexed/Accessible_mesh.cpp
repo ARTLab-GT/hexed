@@ -28,6 +28,11 @@ bool exists(Tree* tree) {
   return false;
 }
 
+bool exists(Tree::Address addr) {
+  if (!addr) return false;
+  return exists(&addr.local()); //! \todo make this work for remote addresses
+}
+
 namespace dijkstra {
   struct Node {
     next::Vertex* vert;
@@ -167,7 +172,7 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos) {
         Nearest_point<3> nearest_on_edge(pos);
         for (auto& edge : edges) {
           Mat<3> nearest = edge.point(edge.arg_nearest_point(pos));
-          if (std::abs(nearest(i_dim) - (tree->origin()(i_dim) + sign*tree->nominal_size())) < 1e-6*ns) {
+          if (std::abs(nearest(i_dim) - (_tree->origin()(i_dim) + sign*_tree->nominal_size())) < 1e-6*ns) {
             nearest_on_edge.merge(nearest);
           }
         }
@@ -182,7 +187,7 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos) {
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
       for (int sign : {0, 1}) {
         if (vert.record[2*i_dim + sign]) {
-          pos(i_dim) = tree->origin()(i_dim) + sign*tree->nominal_size();
+          pos(i_dim) = _tree->origin()(i_dim) + sign*_tree->nominal_size();
         }
       }
     }
@@ -327,7 +332,7 @@ void Accessible_mesh::_fit_surface() {
         d += 1e6*(_de_intersect(vert, point) - point).squaredNorm();
         for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
           for (int sign : {0, 1}) {
-            double extreme = tree->origin()(i_dim) + sign*tree->nominal_size();
+            double extreme = _tree->origin()(i_dim) + sign*_tree->nominal_size();
             if ((std::abs(point(i_dim) - extreme) > 3e-2*ns) !=
                 (std::abs(unwarped(i_dim) - extreme) > 3e-2*ns)) d = huge;
           }
@@ -1127,7 +1132,7 @@ void Accessible_mesh::_fit_surface() {
       HEXED_THROW("Unacceptable quality after surface warping.")
     }
   }
-  _update_indices();
+  _container.update_indices();
 }
 
 void Accessible_mesh::_optimize(int min_pow, int max_pow, bool check_snapping) {
@@ -1322,16 +1327,6 @@ void Accessible_mesh::_optimize(int min_pow, int max_pow, bool check_snapping) {
   ++_stopwatch["update"]["fit surface"]["optimization"].work_units_completed;
 }
 
-void Accessible_mesh::_update_indices() {
-  tree->update_indices();
-  Int i_elem = 0;
-  auto task = [&i_elem](Tree& t){
-    if (t.elem) t.element_index = i_elem++;
-    else t.element_index = -1;
-  };
-  tree->traverse(task);
-}
-
 Storage_params incr_res_cache(Storage_params params) {
   params.n_stage += 1;
   return params;
@@ -1344,18 +1339,24 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 , _dereferenced_elems{_elements[0], _elements[1]}
 , elems{_dereferenced_elems[0], _dereferenced_elems[1]}
 , kernel_elems{elems}
-, verts_are_reset{false}
+, _remote_face_data{nullptr}
+, _remote_face_window{0}
+, _tree{nullptr}
 , _mask_levels{0}
 , _basis(params.row_size)
 , _blocks(params.n_dim, _basis)
 , _n_verts{0}
 , _stopwatch("mesh")
 , _turb{turb}
+, _is_distributed{false}
 , buffer_dist{std::sqrt(params.n_dim)/2} // if you're getting snapping problems, try multiplying this by 2
 {
   _stopwatch.emplace("adapt", "adaptation");
   _stopwatch["adapt"].emplace("plan", "adaptation");
   _stopwatch["adapt"].emplace("execute", "adaptation");
+  _stopwatch["adapt"]["plan"].emplace("smooth", "cycles");
+  _stopwatch["adapt"]["plan"].emplace("criteria", "(element*evaluation)");
+  _stopwatch["adapt"]["plan"].emplace("reduction", "reduction");
   _stopwatch.emplace("update", "update");
   _stopwatch["update"].emplace("refinement", "refinement");
   _stopwatch["update"].emplace("extrusion", "extrusion");
@@ -1368,16 +1369,16 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 
 Accessible_mesh::~Accessible_mesh() {
   #if HEXED_USE_MPI
-  if (is_distributed()) MPI_Win_free(&_remote_face_window);
+  if (_remote_face_data) MPI_Win_free(&_remote_face_window);
   #endif
 }
 
 double Accessible_mesh::root_size() const {
-  HEXED_ASSERT(tree, "`add_tree` must be called before `root_size`.")
-  return tree->nominal_size();
+  HEXED_ASSERT(_tree, "`add_tree` must be called before `root_size`.")
+  return _tree->nominal_size();
 }
 
-bool Accessible_mesh::is_distributed() const {return _rank_starts.size();}
+bool Accessible_mesh::is_distributed() const {return _is_distributed;}
 
 Element& Accessible_mesh::_add_element(Tree& t, bool is_deformed, int surface_face) {
   Storage_params p = is_deformed ? _def_params : params;
@@ -1390,17 +1391,17 @@ Element& Accessible_mesh::_add_element(Tree& t, bool is_deformed, int surface_fa
 
 bool Accessible_mesh::_connect_faces(std::vector<Mortal_ptr<Face>>& faces, Connection_direction dir,
                                      std::string context) {
-  context = " [" + context + "]";
+  context = "[" + context + "]";
   int nd = params.n_dim;
   int nv = params.n_vertices();
-  HEXED_ASSERT(Int(faces.size()) == nv, "wrong number of faces" + context)
+  HEXED_ASSERT(Int(faces.size()) == nv, "wrong number of faces " + context)
   auto pred = [context](auto& f){
-    HEXED_ASSERT(f, "face is null" + context)
+    HEXED_ASSERT(f, "face is null " + context)
     return f->connected();
   };
   bool any_faces_connected = std::any_of(faces.begin(), faces.end(), pred);
   bool all_faces_connected = std::all_of(faces.begin(), faces.end(), pred);
-  HEXED_ASSERT(any_faces_connected == all_faces_connected, "Some faces are connected, but not all." + context)
+  HEXED_ASSERT(any_faces_connected == all_faces_connected, "Some faces are connected, but not all. " + context)
   if (all_faces_connected) return false;
   _face_refs.emplace_back();
   std::vector<int> fvi {face_vertex_inds(nd, dir)};
@@ -1449,11 +1450,11 @@ bool Accessible_mesh::_connect_faces(std::vector<Mortal_ptr<Face>>& faces, Conne
       bool is_deformed = face_arr[0]->is_deformed() && face_arr[1]->is_deformed();
       if (!is_deformed) {
         HEXED_ASSERT(dir.i_dim[0] == dir.i_dim[1] && dir.face_sign[0] != dir.face_sign[1] && dir.rotate == 0,
-                     "invalid direction for Cartesian connection" + context)
+                     str_cat("Invalid direction [", dir, "] for Cartesian connection. ", context))
         if (!face_arr[0]->sign()) std::swap(face_arr[0], face_arr[1]);
       }
       HEXED_ASSERT(face_arr[0]->connected() == face_arr[1]->connected(),
-                   "Exactly one of the faces is already connected.")
+                   "Exactly one of the faces is already connected. " + context)
       if (!face_arr[0]->connected()) {
         _neighbor_cons[is_deformed].emplace_back(faces[0]->storage_params(), face_arr, dir.rotate);
       }
@@ -1464,7 +1465,7 @@ bool Accessible_mesh::_connect_faces(std::vector<Mortal_ptr<Face>>& faces, Conne
 
 void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
                                Connection_direction dir, std::string context) {
-  context = " [" + context + "]";
+  context = "[" + context + "]";
   int nv = params.n_vertices();
   std::vector<Mortal_ptr<Face>> faces;
   std::array<std::vector<next::Element_shape*>, 2> shapes;
@@ -1472,21 +1473,21 @@ void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
   bool shared_fake = false;
   bool all_trees_connected = true;
   for (int i_side = 0; i_side < 2; ++i_side) {
-    HEXED_ASSERT(Int(elems[i_side].size()) == nv/2, "wrong number of element pointers" + context)
+    HEXED_ASSERT(Int(elems[i_side].size()) == nv/2, "wrong number of element pointers " + context)
     for (int i_elem = 0; i_elem < nv/2; ++i_elem) {
-      HEXED_ASSERT(elems[i_side][i_elem], "null element" + context)
+      HEXED_ASSERT(elems[i_side][i_elem], "null element " + context)
       faces.emplace_back(&elems[i_side][i_elem]->face(dir.i_face(i_side)));
       shapes[i_side].push_back(&elems[i_side][i_elem]->shape());
       active_shapes[i_side].push_back(&elems[i_side][i_elem]->active_shape());
       shared_fake = shared_fake || elems[i_side][i_elem]->shared_fake();
       auto search_dir = Tree::get_direction(dir.i_face(i_side), params.n_dim);
-      bool connected = exists(elems[i_side][i_elem]->tree.value().find_neighbor(search_dir));
+      bool connected = exists(elems[i_side][i_elem]->tree.value().info().find_neighbor(search_dir).address());
       all_trees_connected = all_trees_connected && connected;
     }
   }
-  bool connected = _connect_faces(faces, dir, context + "[ connect elements]");
+  bool connected = _connect_faces(faces, dir, context + "[connect elements]");
   // the order of the following two line is important to make sure that true vertices are glued to true shapes
-  if (connected && world_rank() == 0) {
+  if (connected && !is_distributed()) {
     if (!shared_fake) next::Element_shape::connect(active_shapes, dir);
     next::Element_shape::connect(shapes, dir);
     if (!all_trees_connected) {
@@ -1494,7 +1495,7 @@ void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
       for (int i_side = 0; i_side < 2; ++i_side) {
         for (Element* elem : elems[i_side]) trees[i_side].push_back(elem->tree.get());
       }
-      tree->connect(trees, dir);
+      _tree->connect(trees, dir);
     }
   }
 }
@@ -1600,7 +1601,7 @@ void Accessible_mesh::extrude(bool collapse, bool force) {
   std::vector<Empty_face> empty_faces;
   auto& elems = _dereferenced_elems[1];
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    if (!elems[i_elem].is_extruded() || (!tree || force)) {
+    if (!elems[i_elem].is_extruded() || (!_tree || force)) {
       for (int i_dim = 0; i_dim < nd; ++i_dim) {
         for (int face_sign = 0; face_sign < 2; ++face_sign) {
           const int i_face = 2*i_dim + face_sign;
@@ -1786,12 +1787,12 @@ void Accessible_mesh::connect_rest(int bc_sn) {
 }
 
 void Accessible_mesh::add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, double root_size, Mat<> origin) {
-  HEXED_ASSERT(!tree, "Each `Mesh` may only contain one tree.")
+  HEXED_ASSERT(!_tree, "Each `Mesh` may only contain one tree.")
   HEXED_ASSERT(int(extremal_bcs.size()) == 2*params.n_dim, "`extremal_bcs` has wrong number of elements.")
   bound_conds = extremal_bcs;
-  tree = std::make_unique<Tree>(params.n_dim, root_size, origin);
-  tree->update_indices();
-  auto& elem = _add_element(*tree, false);
+  _tree = &_container.create(params.n_dim, root_size, origin);
+  _container.update_indices();
+  auto& elem = _add_element(*_tree, false);
   for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
     for (int sign = 0; sign < 2; ++sign) {
       _connect_boundary(elem, i_dim, sign, 2*i_dim + sign);
@@ -1802,14 +1803,13 @@ void Accessible_mesh::add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bc
 
 void Accessible_mesh::set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>> bcs) {
   HEXED_ASSERT(world_rank() > 0, "`set_supporting_bcs` is only for meshes on a supporting process.")
-  HEXED_ASSERT(!tree, "Supporting processes shouldn't have a tree.")
+  HEXED_ASSERT(!_tree, "Supporting processes shouldn't have a tree.")
   bound_conds = bcs;
 }
 
 bool Accessible_mesh::intersects_surface(Tree* t) {
   if (!surf_geom.use_count()) return false;
-  Mat<> center = t->nominal_position() + t->nominal_size()/2*Mat<>::Ones(params.n_dim);
-  return !surf_geom->nearest_point(center, buffer_dist*t->nominal_size()).empty();
+  return !surf_geom->nearest_point(t->center(), buffer_dist*t->nominal_size()).empty();
 }
 
 bool Accessible_mesh::is_surface(Tree* t) {
@@ -1818,15 +1818,15 @@ bool Accessible_mesh::is_surface(Tree* t) {
 
 void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::shared_ptr<Flow_bc> surface_bc,
                                   Eigen::VectorXd flood_fill_start) {
-  printers::info("  Incorporating surface geometry...\n");
+  if (world_rank() == 0) printers::info("  Incorporating surface geometry...\n");
   // take ownership of the surface geometries (do this first to avoid memory leak)
   bound_conds.push_back(surface_bc);
   surf_geom = geometry;
-  if (!tree) return;
+  if (!_tree) return;
   // identify surface elements
   auto& elems = elements();
   {
-    printers::info("    Determining inside/outside... ");
+    if (world_rank() == 0) printers::info("    Determining inside/outside...");
     #pragma omp parallel for
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
@@ -1839,9 +1839,9 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
       }
     }
       // pefrorm flood fill
-    Tree* start = tree->find_leaf(flood_fill_start);
-    if (!start) start = tree.get();
-    start->flood_fill(1);
+    Tree* leaf = _tree->find_leaf(flood_fill_start);
+    HEXED_ASSERT(leaf, "Flood fill start location is not inside the domain.")
+    leaf->flood_fill(1);
     // delete stuff
     #pragma omp parallel for
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
@@ -1849,224 +1849,183 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
       elem.record = 0;
       if (elem.tree) if (elem.tree->get_status() != 1) elem.record = 2;
     }
-    printers::info("    done.\n");
+    if (world_rank() == 0) printers::info(" done.\n");
   }
   delete_bad_extrusions();
   deform();
   purge();
-  _update_indices();
+  _container.update_indices();
   connect_new();
   extrude(true);
   connect_rest(2*params.n_dim);
   _fit_surface();
   purge();
-  _update_indices();
+  _container.update_indices();
   connect_rest(2*params.n_dim);
   _n_verts = _blocks.verts().size();
-  printers::info("  done.\n");
-}
-
-Element& Accessible_mesh::_find_element(Int index) {
-  auto comp = [](const std::unique_ptr<Element>& ptr, Int index) {
-    return ptr->tree->element_index < index;
-  };
-  Element* elem = nullptr;
-  for (bool is_def : {0, 1}) {
-    auto it = std::lower_bound(_elements[is_def].begin(), _elements[is_def].end(), index, comp);
-    if (it != _elements[is_def].end()) if ((**it).tree->element_index == index) elem = it->get();
-  }
-  HEXED_ASSERT(elem, str_cat("Element ", index, " not found on rank ", world_rank(), "."))
-  return *elem;
-}
-
-int Accessible_mesh::_get_rank(Int index) {
-  if (!is_distributed()) return 0;
-  return std::upper_bound(_rank_starts.begin(), _rank_starts.end(), index) - _rank_starts.begin() - 1;
+  if (world_rank() == 0) printers::info("  done.\n");
 }
 
 // forms connections for new tree elements of type `element_t` starting with the `starting_at`th one
 void Accessible_mesh::connect_new() {
+  printers::log("start connect new\n");
+  #if HEXED_USE_MPI
   int face_size = (Storage_params::face_normal_offset(params.n_dim, params.n_var, params.row_size) + params.n_dim)
                   *params.n_face_qpoint();
   Int remote_face_start = 0;
   Int win_size = 100*face_size;
-  #if HEXED_USE_MPI
-  const int tag_connection = 0;
   const int tag_n = 1;
   const int tag_face = 2;
-  const int tag_boundary_connection = 4;
   if (is_distributed()) {
-    MPI_Win_allocate(win_size*sizeof(double), sizeof(double), MPI_INFO_NULL, MPI_COMM_WORLD, &_remote_face_data,
-                     &_remote_face_window);
-    int* model;
-    int flag;
-    MPI_Win_get_attr(_remote_face_window, MPI_WIN_MODEL, &model, &flag);
-    HEXED_ASSERT(flag && (*model == MPI_WIN_UNIFIED), "System does not support unified memory model..")
+    for (bool is_def : {0, 1}) _neighbor_cons[is_def].clear();
+    _face_refs.clear();
+    _bound_cons.clear();
+    _remote_faces.clear();
+    if (!_remote_face_data) {
+      MPI_Win_allocate(win_size*sizeof(double), sizeof(double), MPI_INFO_NULL, MPI_COMM_WORLD, &_remote_face_data,
+                       &_remote_face_window);
+      int* model;
+      int flag;
+      MPI_Win_get_attr(_remote_face_window, MPI_WIN_MODEL, &model, &flag);
+      HEXED_ASSERT(flag && (*model == MPI_WIN_UNIFIED), "System does not support unified memory model..")
+    }
   }
-  #else
-  _remote_face_window = 0;
   #endif
-  auto connect_indices = [this, face_size, &remote_face_start, win_size](std::vector<Int>& data) {
-    std::vector<Mortal_ptr<Face>> faces;
-    Connection_direction dir;
-    for (int i_side : {0, 1}) {
-      dir.i_dim[i_side] = data[params.n_vertices() + i_side];
-      dir.face_sign[i_side] = data[params.n_vertices() + 2 + i_side];
-    }
-    dir.rotate = data[params.n_vertices() + 4];
-    std::string context = "connect_new";
-    bool remote = false;
-    for (int i_side : {0, 1}) {
-      for (int i = 0; i < params.n_vertices()/2; ++i) {
-        Int index = data[i_side*params.n_vertices()/2 + i];
-        bool repeat = false;
-        for (int j = 0; j < i; ++j) {
-          if (data[i_side*params.n_vertices()/2 + j] == index) {
-            faces.emplace_back(faces[i_side*params.n_vertices()/2 + j].get());
-            repeat = true;
-            break;
-          }
-        }
-        if (repeat) continue;
-        Int rank = _get_rank(index);
-        if (rank == world_rank()) {
-          faces.emplace_back(&_find_element(index).face(dir.i_face(i_side)));
-          HEXED_ASSERT(!faces.back()->connected(), "Face already connected.")
-        } else {
-          double* data = _remote_face_data + remote_face_start;
-          _remote_faces.emplace_back(rank, params, index, dir.i_face(i_side), data, remote_face_start);
-          HEXED_ASSERT(remote_face_start < win_size, "Remote face memory size exceeded.")
-          faces.emplace_back(&_remote_faces.back().face());
-          HEXED_ASSERT(!faces.back()->connected(), "Remote face already connected.")
-          remote = true;
-        }
-      }
-    }
-    if (remote) context += " (remote)";
-    _connect_faces(faces, dir, context);
-  };
-  if (world_rank() == 0) {
-    std::vector<Int> n_cons(world_size(), 0);
-    auto task = [&n_cons, &connect_indices, this](Tree& t) {
-      if (t.element_index < 0) return;
-      for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
-        Tree* n = t.find_neighbor(i_face);
-        if (n) {
-          Tree::Connection_neighbors neighbs;
-          try {
-            neighbs = t.find_connection_neighbors(i_face);
-          } catch (const assert::Internal_error& except) {
-            tree->visualize("default", "whole_tree");
-            t.visualize("default", "bad_tree");
-            HEXED_THROW(str_cat(except.message(), "\ni_face = ", i_face, "\nIn `Accessible_mesh::connect_new"))
-          }
-          bool valid = true;
-          std::multiset<Int> ranks;
-          Int min_index = std::numeric_limits<Int>::max();
-          for (int i_side = 0; i_side < 2; ++i_side) {
-            for (int i = 0; i < params.n_vertices()/2; ++i) {
-              if (neighbs.trees[i_side][i]) {
-                Int index = neighbs.trees[i_side][i]->element_index;
-                valid = valid && index >= 0;
-                ranks.insert(_get_rank(index));
-                min_index = std::min(min_index, index);
-              } else {
-                valid = false;
+  if (world_rank() != 0) HEXED_ASSERT(is_distributed(), "distributed mesh not recognized as such")
+  for (int send_rank = 0; send_rank < (is_distributed() ? world_size() : 1); ++send_rank) {
+    if (world_rank() == send_rank) {
+      std::vector<Int> n_cons(world_size(), 0);
+      for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+        auto& t = *elems[i_elem].tree;
+        for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
+          auto t_info = t.info();
+          if (t_info.find_neighbor(i_face)) {
+            Tree::Connection_neighbors neighbs;
+            try {
+              neighbs = t_info.find_connection_neighbors(i_face);
+            } catch (const assert::Exception& e) {
+              t.visualize("default", "bad_tree");
+              auto neighb_vec = t_info.find_neighbors(i_face);
+              for (int i_neighb = 0; i_neighb < int(neighb_vec.size()); ++i_neighb) {
+                auto& n = neighb_vec[i_neighb];
+                printers::info("elem index: ", n->element_index(), " ", n->coords(), "\n");
+                if (n.address().is_local()) {
+                  n.address().local().visualize("default", str_cat("bad_neighbor", i_neighb));
+                } else {
+                  printers::error("bad_neighbor", i_neighb, ": rank = ", n.address().rank(), "; ref level = ",
+                                  n->ref_level(), "; coords = ", n->coords(), ";\n");
+                }
+              }
+              _container.traverse([](Tree& tree) {
+                if (!tree.info().parent().is_local()) {
+                  tree.visualize("default", str_cat("tree_branch", &tree));
+                }
+              });
+              HEXED_THROW(e.message());
+            }
+            bool valid = true;
+            std::multiset<Int> ranks;
+            Int min_index = std::numeric_limits<Int>::max();
+            for (int i_side = 0; i_side < 2; ++i_side) {
+              for (int i = 0; i < params.n_vertices()/2; ++i) {
+                if (neighbs.trees[i_side][i]) {
+                  Int index = neighbs.trees[i_side][i]->element_index();
+                  valid = valid && index >= 0;
+                  int rank = neighbs.trees[i_side][i].address().rank();
+                  ranks.insert(rank);
+                  if (rank == world_rank()) min_index = std::min(min_index, index);
+                } else {
+                  valid = false;
+                }
               }
             }
-          }
-          if (valid && t.element_index == min_index) {
-            if (ranks.count(0) == ranks.size()) {
-              _connect(neighbs.elements(), neighbs.direction, "connect_new");
-            } else {
-              #if HEXED_USE_MPI
-              auto comp = [&ranks](Int r0, Int r1) {return ranks.count(r0) < ranks.count(r1);};
-              Int host_rank = *std::max_element(ranks.begin(), ranks.end(), comp);
-              std::vector<Int> data(params.n_vertices() + 5);
-              for (int i_side : {0, 1}) {
-                for (int i = 0; i < params.n_vertices()/2; ++i) {
-                  Int index = neighbs.trees[i_side][i]->element_index;
-                  Int rank = _get_rank(index);
-                  bool repeat = std::any_of(neighbs.trees[i_side].begin(), neighbs.trees[i_side].begin() + i,
-                                            [index](Tree* t) { return t->element_index == index; });
-                  if (rank != host_rank && !repeat) {
-                    if (rank == 0) {
-                      auto& elem = _find_element(index);
-                      _remote_faces.emplace_back(host_rank, elem.face(neighbs.direction.i_face(i_side)));
-                    } else {
-                      //! \todo in 3D, for 2 on 2 faces, this could hang. Needs `MPI_Isend`
-                      Int data [3] {index, neighbs.direction.i_face(i_side), host_rank};
-                      MPI_Send(data, 3, mpi_Int, rank, tag_face, MPI_COMM_WORLD);
+            if (valid && t.element_index() == min_index) {
+              if (ranks.count(world_rank()) == ranks.size()) {
+                _connect(neighbs.elements(), neighbs.direction, "connect_new");
+              } else {
+                #if HEXED_USE_MPI
+                auto comp = [&ranks](Int r0, Int r1) {return ranks.count(r0) < ranks.count(r1);};
+                int host_rank = *std::max_element(ranks.begin(), ranks.end(), comp);
+                if (host_rank == world_rank()) {
+                  std::vector<Mortal_ptr<Face>> faces;
+                  std::string context = "connect_new";
+                  bool remote = false;
+                  for (int i_side : {0, 1}) {
+                    for (int i = 0; i < params.n_vertices()/2; ++i) {
+                      Int index = neighbs.trees[i_side][i]->element_index();
+                      Int rank = neighbs.trees[i_side][i].address().rank();
+                      bool repeat = false;
+                      for (int j = 0; j < i && !repeat; ++j) {
+                        if (neighbs.trees[i_side][j] == neighbs.trees[i_side][i]) {
+                          repeat = true;
+                          faces.emplace_back(faces[i_side*params.n_vertices()/2 + j].get());
+                        }
+                      }
+                      if (repeat) continue;
+                      if (rank == host_rank) {
+                        Element& elem = *neighbs.trees[i_side][i].address().local().elem;
+                        faces.emplace_back(&elem.face(neighbs.direction.i_face(i_side)));
+                        HEXED_ASSERT(!faces.back()->connected(), "Face already connected.")
+                      } else {
+                        int data0 [2] {neighbs.direction.i_face(i_side), host_rank};
+                        Mpi_ptr data1 = neighbs.trees[i_side][i].address().remote();
+                        MPI_Send(data0, 2, MPI_INT, rank, tag_face, MPI_COMM_WORLD);
+                        MPI_Send(&data1, 1, MPI_AINT, rank, tag_face, MPI_COMM_WORLD);
+                        _remote_faces.emplace_back(rank, params, index, neighbs.direction.i_face(i_side),
+                                                   _remote_face_data + remote_face_start, remote_face_start);
+                        HEXED_ASSERT(remote_face_start < win_size, "Remote face memory size exceeded.")
+                        faces.emplace_back(&_remote_faces.back().face());
+                        HEXED_ASSERT(!faces.back()->connected(), "Remote face already connected.")
+                        remote = true;
+                      }
                     }
                   }
-                  data[i_side*params.n_vertices()/2 + i] = index;
+                  if (remote) context += " (remote)";
+                  _connect_faces(faces, neighbs.direction, context);
                 }
-                data[params.n_vertices() + i_side] = neighbs.direction.i_dim[i_side];
-                data[params.n_vertices() + 2 + i_side] = neighbs.direction.face_sign[i_side];
-                data[params.n_vertices() + 4] = neighbs.direction.rotate;
+                #else
+                HEXED_THROW("Nonzero MPI rank calculated.")
+                #endif
               }
-              if (host_rank == 0) {
-                connect_indices(data);
-              } else {
-                MPI_Send(data.data(), data.size(), mpi_Int, host_rank, tag_connection, MPI_COMM_WORLD);
-                ++n_cons[host_rank];
-              }
-              #else
-              HEXED_THROW("Nonzero MPI rank calculated.")
-              #endif
             }
-          }
-        } else {
-          int rank = _get_rank(t.element_index);
-          if (rank == 0) {
+          } else {
             if (t.elem->active_shape().boundary_face() != i_face) {
               _connect_boundary(*t.elem, i_face/2, i_face%2, i_face);
             }
-          } else {
-            #if HEXED_USE_MPI
-            std::vector<Int> data {t.element_index, i_face};
-            MPI_Send(data.data(), data.size(), mpi_Int, rank, tag_boundary_connection, MPI_COMM_WORLD);
-            #endif
           }
         }
       }
-    };
-    tree->traverse(task);
-    #if HEXED_USE_MPI
-    if (is_distributed()) {
-      for (int rank = 1; rank < world_size(); ++rank) {
-        MPI_Send(&n_cons[rank], 1, mpi_Int, rank, tag_n, MPI_COMM_WORLD);
-      }
-    }
-    #endif
-  } else {
-    #if HEXED_USE_MPI
-    for (Int n_cons = 0, n_sent = std::numeric_limits<Int>::max(); n_cons < n_sent;) {
-      std::vector<Int> data(params.n_vertices() + 5);
-      MPI_Status status;
-      MPI_Probe(0, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
-      if (status.MPI_TAG == tag_n) {
-        MPI_Recv(&n_sent, 1, mpi_Int, 0, tag_n, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-        continue;
-      } else if (status.MPI_TAG == tag_face) {
-        MPI_Recv(data.data(), 3, mpi_Int, 0, tag_face, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-        Element& elem = _find_element(data[0]);
-        Int host_rank = data[2];
-        _remote_faces.emplace_back(host_rank, elem.face(data[1]));
-      } else if (status.MPI_TAG == tag_boundary_connection) {
-        MPI_Recv(data.data(), 2, mpi_Int, 0, tag_boundary_connection, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-        auto& elem = _find_element(data[0]);
-        if (elem.active_shape().boundary_face() != data[1]) {
-          _connect_boundary(elem, data[1]/2, data[1]%2, data[1]);
+      #if HEXED_USE_MPI
+      if (is_distributed()) {
+        for (int rank = 0; rank < world_size(); ++rank) if (rank != world_rank()) {
+          MPI_Send(&n_cons[rank], 1, mpi_Int, rank, tag_n, MPI_COMM_WORLD);
         }
-      } else if (status.MPI_TAG == tag_connection) {
-        MPI_Recv(data.data(), data.size(), mpi_Int, 0, tag_connection, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-        connect_indices(data);
-        ++n_cons;
       }
+      #endif
+    } else {
+      #if HEXED_USE_MPI
+      for (Int n_cons = 0, n_sent = std::numeric_limits<Int>::max(); n_cons < n_sent;) {
+        MPI_Status status;
+        MPI_Probe(send_rank, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
+        if (status.MPI_TAG == tag_n) {
+          MPI_Recv(&n_sent, 1, mpi_Int, send_rank, tag_n, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+          continue;
+        } else if (status.MPI_TAG == tag_face) {
+          int data0 [2];
+          Mpi_ptr data1;
+          MPI_Recv(data0, 2, MPI_INT, send_rank, tag_face, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+          MPI_Recv(&data1, 1, MPI_AINT, send_rank, tag_face, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+          Element& elem = *Tree::Address(params.n_dim, world_rank(), data1).local().elem;
+          int host_rank = data0[1];
+          _remote_faces.emplace_back(host_rank, elem.face(data0[0]));
+        } else {
+          HEXED_THROW("unrecognized tag")
+        }
+      }
+      #endif
     }
-    #endif
   }
+  printers::log("end connect new\n");
 }
 
 void Accessible_mesh::refine_set_status(Tree* t) {
@@ -2108,16 +2067,16 @@ bool Accessible_mesh::needs_refine(Tree* t) {
   for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
     // if there is a face neighbor with ref level more than 1 greater, need to refine
     auto dir = compute_direction(params.n_dim, i_face);
-    auto neighbors = t->find_neighbors(dir);
+    auto neighbors = t->info().find_neighbors(dir);
     int rl = t->refinement_level();
-    auto too_fine = [rl](Tree* ptr){return ptr->refinement_level() > rl + 1;};
+    auto too_fine = [rl](Tree::Info info){return info->ref_level().extreme(0) > rl + 1;};
     if (std::any_of(neighbors.begin(), neighbors.end(), too_fine)) return true;
     if (t->elem) {
       // also check the diagonal neighbors since they could be extrusion neighbors
       for (int j_face = 0; j_face < 2*(i_face/2); ++j_face) {
         auto d = dir.copy();
         d[j_face/2] = math::sign(j_face%2);
-        neighbors = t->find_neighbors(d);
+        neighbors = t->info().find_neighbors(d);
         // again, ref level difference > 1 or partially exposed -> refine
         if (std::any_of(neighbors.begin(), neighbors.end(), too_fine)) return true;
       }
@@ -2162,15 +2121,17 @@ void Accessible_mesh::delete_bad_extrusions() {
         bool exposed [6];
         for (int i_face = 0; i_face < 2*nd; ++i_face) {
           // if any hanging-node face is partially covered by fine elements, delete the fine elements
-          auto neighbors = elem.tree->find_neighbors(compute_direction(nd, i_face));
-          bool all_exist = neighbors.size() && std::all_of(neighbors.begin(), neighbors.end(), exists);
-          exposed[i_face] = !all_exist && elem.tree->find_neighbor(compute_direction(nd, i_face));
+          auto neighbors = elem.tree->info().find_neighbors(compute_direction(nd, i_face));
+          auto ex = [](Tree::Info t){return exists(t.address());};
+          bool all_exist = neighbors.size() && std::all_of(neighbors.begin(), neighbors.end(), ex);
+          exposed[i_face] = !all_exist && elem.tree->info().find_neighbor(compute_direction(nd, i_face));
           if (neighbors.size() > 1) {
-            if (std::any_of(neighbors.begin(), neighbors.end(), exists) && !all_exist) {
+            if (std::any_of(neighbors.begin(), neighbors.end(), ex) && !all_exist) {
               changed = true;
-              for (Tree* n : neighbors) if (n->elem) {
+              for (Tree::Info n : neighbors) if (n.address().local().elem) {
+                auto& e = *n.address().local().elem;
                 #pragma omp atomic write
-                n->elem->record = 2;
+                e.record = 2;
               }
             }
           }
@@ -2179,19 +2140,20 @@ void Accessible_mesh::delete_bad_extrusions() {
           for (int j_face = 0; j_face < 2*(i_face/2); ++j_face) {
             auto dir = compute_direction(nd, i_face);
             dir(j_face/2) = math::sign(j_face%2);
-            auto diag_neighbs = elem.tree->find_neighbors(dir);
+            auto diag_neighbs = elem.tree->info().find_neighbors(dir);
             // if there are elements that are connected diagonally but have no mutual face neighbors,
             // delete at least one of them
             if (exposed[i_face] && exposed[j_face]) {
-              for (Tree* n : diag_neighbs) if (exists(n)) {
+              for (Tree::Info n : diag_neighbs) if (exists(n.address())) {
                 // To make results repeatable, if the elements have different refinement levels,
                 // delete the finer one(s).
                 // If they have the same refinement level, delete both
-                if (n->refinement_level() >= elem.refinement_level()) {
+                if (n->ref_level().extreme(0) >= elem.refinement_level()) {
                   changed = true;
+                  auto& e = *n.address().local().elem;
                   #pragma omp atomic write
-                  n->elem->record = 2;
-                  if (n->refinement_level() == elem.refinement_level()) {
+                  e.record = 2;
+                  if (n->ref_level().extreme(0) == elem.refinement_level()) {
                     #pragma omp atomic write
                     elem.record = 2;
                   }
@@ -2200,13 +2162,14 @@ void Accessible_mesh::delete_bad_extrusions() {
               for (int k_face = 0; k_face < 2*(j_face/2); ++k_face) if (exposed[k_face]) {
                 auto d = dir;
                 d(k_face/2) = math::sign(k_face%2);
-                auto neighbs = elem.tree->find_neighbors(d);
-                for (Tree* n : neighbs) if (exists(n)) {
-                  if (n->refinement_level() >= elem.refinement_level()) {
+                auto neighbs = elem.tree->info().find_neighbors(d);
+                for (Tree::Info n : neighbs) if (exists(n.address())) {
+                  if (n->ref_level().extreme(0) >= elem.refinement_level()) {
                     changed = true;
+                    auto& e = *n.address().local().elem;
                     #pragma omp atomic write
-                    n->elem->record = 2;
-                    if (n->refinement_level() == elem.refinement_level()) {
+                    e.record = 2;
+                    if (n->ref_level().extreme(0) == elem.refinement_level()) {
                       #pragma omp atomic write
                       elem.record = 2;
                     }
@@ -2215,13 +2178,14 @@ void Accessible_mesh::delete_bad_extrusions() {
               }
             } else {
               // if the edge is partially covered with fine elements, delete them
-              if (  !std::all_of(diag_neighbs.begin(), diag_neighbs.end(), exists)
-                  && std::any_of(diag_neighbs.begin(), diag_neighbs.end(), exists)) {
+              if (  !std::all_of(diag_neighbs.begin(), diag_neighbs.end(), ex)
+                  && std::any_of(diag_neighbs.begin(), diag_neighbs.end(), ex)) {
                 changed = true;
-                for (Tree* n : diag_neighbs) {
-                  if (n->elem) {
+                for (Tree::Info n : diag_neighbs) {
+                  auto& e = n.address().local().elem;
+                  if (e) {
                     #pragma omp atomic write
-                    n->elem->record = 2;
+                    e->record = 2;
                   }
                 }
               }
@@ -2271,7 +2235,7 @@ void Accessible_mesh::delete_bad_extrusions() {
       if (elem.is_extruded() || !elem.has_shape() || elem.record == 2) continue;
       for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
         for (bool sign : {0, 1}) {
-          if (!exists(elem.tree->find_neighbor(2*i_dim + sign))) {
+          if (!exists(elem.tree->info().find_neighbor(2*i_dim + sign).address())) {
             auto inds = vertex_inds(params.n_dim, {{i_dim, i_dim}, {sign, !sign}})[0];
             for (int i_vert : inds) {
               elem.active_shape().vertex(i_vert).record.push_back(2*i_dim + sign);
@@ -2328,9 +2292,9 @@ void Accessible_mesh::deform() {
           int dir = i_direction/math::pow(3, i_dim)%3;
           direction[i_dim] = (dir == 2) ? -1 : dir;
         }
-        auto neighb = elem.tree->find_neighbors(direction);
+        auto neighb = elem.tree->info().find_neighbors(direction);
         if (!neighb.empty()) {
-          for (auto n : neighb) def = def || !exists(n);
+          for (auto n : neighb) def = def || !exists(n.address());
         }
       }
       if (def) elem.record = 3*!elem.deformed();
@@ -2345,21 +2309,23 @@ void Accessible_mesh::deform() {
       auto& elem = elems[i_elem];
       if (!elem.is_extruded() && is_def(elem)) {
         auto check_direction = [&](Array<int> dir) {
-          auto neighbors = elem.tree->find_neighbors(dir);
+          auto neighbors = elem.tree->info().find_neighbors(dir);
           bool any_deformed = false;
           bool all_deformed = true;
-          for (Tree* neighbor : neighbors) {
-            if (neighbor->elem) {
-              any_deformed = any_deformed || is_def(*neighbor->elem);
-              all_deformed = all_deformed && is_def(*neighbor->elem);
+          for (Tree::Info neighbor : neighbors) {
+            auto& e = neighbor.address().local().elem;
+            if (e) {
+              any_deformed = any_deformed || is_def(*e);
+              all_deformed = all_deformed && is_def(*e);
             }
           }
           if (any_deformed && !all_deformed) {
-            for (Tree* neighbor : neighbors) {
-              if (neighbor->elem) {
+            for (Tree::Info neighbor : neighbors) {
+              auto& e = neighbor.address().local().elem;
+              if (e) {
                 changed = true;
                 #pragma omp atomic write
-                neighbor->elem->record = 3*!neighbor->elem->deformed();
+                e->record = 3*!e->deformed();
               }
             }
           }
@@ -2399,34 +2365,32 @@ void Accessible_mesh::deform() {
 }
 
 void Accessible_mesh::purge() {
-  if (tree) {
-    // delete old elements
-    for (int is_def : {0, 1}) {
-      std::erase_if(_elements[is_def], [](std::unique_ptr<Element>& elem){return elem->record == 2;});
-    }
-    // delete dangling connections
-    for (int is_def : {0, 1}) {
-      std::erase_if(_neighbor_cons[is_def], [](Neighbor_connection& con){return !con.alive();});
-    }
-    std::erase_if(_face_refs, [](std::vector<Face_refinement>& vec) {
-      for (Face_refinement& face_ref : vec) {
-        if (!(face_ref.alive() && face_ref.fine()[0]->connected() && face_ref.fine()[1]->connected())) return true;
-      }
-      return false;
-    });
-    for (int is_def : {0, 1}) {
-      std::erase_if(_neighbor_cons[is_def], [](Neighbor_connection& con){return !con.alive();});
-    }
-    // delete obsolete elements of `_extrude_cons`
-    for (int i = 0; i < 3; ++i) {
-      erase_if(_extrude_cons[i], [](Mortal_ptr<Neighbor_connection>& ptr){return !ptr;});
-    }
-    erase_if(_bound_cons, [](Boundary_connection& con){return !con.neighbor_connection().alive();});
-    // delete old matched vertices and edges
-    _blocks.boundary_verts();
-    _blocks.interior_verts();
-    _blocks.boundary_sides();
+  // delete old elements
+  for (int is_def : {0, 1}) {
+    std::erase_if(_elements[is_def], [](std::unique_ptr<Element>& elem){return elem->record == 2;});
   }
+  // delete dangling connections
+  for (int is_def : {0, 1}) {
+    std::erase_if(_neighbor_cons[is_def], [](Neighbor_connection& con){return !con.alive();});
+  }
+  std::erase_if(_face_refs, [](std::vector<Face_refinement>& vec) {
+    for (Face_refinement& face_ref : vec) {
+      if (!(face_ref.alive() && face_ref.fine()[0]->connected() && face_ref.fine()[1]->connected())) return true;
+    }
+    return false;
+  });
+  for (int is_def : {0, 1}) {
+    std::erase_if(_neighbor_cons[is_def], [](Neighbor_connection& con){return !con.alive();});
+  }
+  // delete obsolete elements of `_extrude_cons`
+  for (int i = 0; i < 3; ++i) {
+    erase_if(_extrude_cons[i], [](Mortal_ptr<Neighbor_connection>& ptr){return !ptr;});
+  }
+  erase_if(_bound_cons, [](Boundary_connection& con){return !con.neighbor_connection().alive();});
+  // delete old matched vertices and edges
+  _blocks.boundary_verts();
+  _blocks.interior_verts();
+  _blocks.boundary_sides();
 }
 
 Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Element&, int)> refine_criterion,
@@ -2435,26 +2399,43 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
   Stopwatch_tree::Starter starter(_stopwatch["adapt"]["plan"]);
   ++_stopwatch["adapt"].work_units_completed;
   ++_stopwatch["adapt"]["plan"].work_units_completed;
+  printers::log("start plan_adaptation\n");
+  int changed = false;
+  _stopwatch["adapt"]["plan"]["criteria"].start();
   // decide which elements to (un)refine
   #if !HEXED_USE_MPI
-  #pragma omp parallel for
+  #pragma omp parallel for reduction(||:changed)
   #endif
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
     elem.record = 0;
+    bool any_ref = false;
+    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) elem.tree->set_desired_refinement(i_dim, 0);
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
       bool ref = refine_criterion(elem, i_dim);
-      bool unref = unrefine_criterion(elem, i_dim);
-      unref = unref && (set_floor || elem.tree->anisotropic_refinement_level()[i_dim]
-                                     > elem.refinement_floor()[i_dim]);
-      if (ref && !unref) {
-        elem.tree->set_desired_refinement(i_dim, 1);
-      } else if (unref && !ref) {
+      any_ref = any_ref || ref;
+      if (ref) elem.tree->set_desired_refinement(i_dim, 1);
+    }
+    changed = changed || any_ref;
+    auto arl = elem.tree->anisotropic_refinement_level();
+    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+      if (unrefine_criterion(elem, i_dim) && !any_ref && (set_floor || arl[i_dim] > elem.refinement_floor()[i_dim])) {
         elem.tree->set_desired_refinement(i_dim, -1);
-      } else {
-        elem.tree->set_desired_refinement(i_dim, 0);
+        changed = true;
       }
     }
+  }
+  _stopwatch["adapt"]["plan"]["criteria"].pause();
+  _stopwatch["adapt"]["plan"]["criteria"].work_units_completed += elems.size();
+  {
+    std::array<Int, 2> recv_buf = {changed, elems.size()};
+    #if HEXED_USE_MPI
+    Stopwatch_tree::Starter starter(_stopwatch["adapt"]["plan"]["reduction"]);
+    ++_stopwatch["adapt"]["plan"]["reduction"].work_units_completed;
+    std::array<Int, 2> send_buf = recv_buf;
+    MPI_Allreduce(send_buf.data(), recv_buf.data(), 2, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
+    #endif
+    if (!recv_buf[0]) return {0, 0, recv_buf[1], !!recv_buf[0]};
   }
   // set the desired refinement level of elements on extremal boundaries to match their inside neighbors
   #if !HEXED_USE_MPI
@@ -2480,10 +2461,10 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
       }
     }
     if (direction.abs().extreme(1)) { // if the element is on an extremal boundary
-      Tree* n = elem.tree->find_neighbor(direction);
+      Tree::Info n = elem.tree->info().find_neighbor(direction);
       if (!n) continue;
-      if (!n->elem) continue;
-      Array<int> des_ref = n->elem->tree->desired_refinement_level() - elem.tree->anisotropic_refinement_level();
+      if (n->element_index() < 0) continue;
+      Array<int> des_ref = n.desired_refinement_level() - elem.tree->anisotropic_refinement_level();
       for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
         if (direction[i_dim] != 0) {
           elem.tree->set_desired_refinement(i_dim, std::max(-1, std::min(1, des_ref[i_dim])));
@@ -2491,33 +2472,43 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
       }
     }
   }
-  for (bool changed = true; changed;) {
+  _stopwatch["adapt"]["plan"]["smooth"].start();
+  for (changed = true; changed;) {
     changed = false;
     for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
-      Array<int> need_ref = elem.tree->needs_refine([](Tree* t){return t->elem.get();});
+      auto info = elem.tree->info();
+      Array<int> need_ref = info.needs_refine(true);
       for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-        int des_ref = elem.tree->get_desired_refinement(i_dim);
+        int des_ref = info->desired_refinement(i_dim);
         if (need_ref[i_dim] > 0) {
           HEXED_ASSERT(des_ref < 1, "Element requires refinement by more than 1 level")
           elem.tree->set_desired_refinement(i_dim, des_ref + 1);
           changed = true;
         } else if (des_ref < 0) {
-          Tree* parent = elem.tree->parent();
-          bool can_unref = parent;
-          if (parent) {
-            can_unref = can_unref && parent->is_refined(i_dim);
-            for (Tree* child : parent->unique_children()) {
-              if (!child->elem) {
-                can_unref = false;
-              } else {
-                can_unref = can_unref && child->elem->deformed() == elem.deformed()
-                                      && !child->has_graft_connection()
-                                      // make sure we don't coarsen an element with independent vertex locations
-                                      && (child->get_status() == Tree::unprocessed || !child->elem->deformed())
-                                      && child->get_desired_refinement(i_dim) < 0;
-                for (int j_dim = 0; j_dim < params.n_dim; ++j_dim) {
-                  can_unref = can_unref && child->get_desired_refinement(j_dim) <= 0;
+          Tree::Info parent = info.parent().info();
+          bool can_unref = false;
+          if (parent.address().is_local()) {
+            can_unref = parent.is_refined(i_dim) && !parent.needs_refine(true)[i_dim];
+            if (can_unref) {
+              for (Tree::Address child_addr : parent.unique_children()) {
+                if (!child_addr.is_local()) {
+                  can_unref = false;
+                  break;
+                }
+                Tree* child = &child_addr.local();
+                if (!child->elem) {
+                  can_unref = false;
+                } else {
+                  can_unref = can_unref && child->elem->deformed() == elem.deformed()
+                                        && !child->has_graft_connection()
+                                        // make sure we don't coarsen an element with independent vertex locations
+                                        && (child->get_status() == Tree::unprocessed || !child->elem->deformed())
+                                        && child->info()->desired_refinement(i_dim) < 0;
+                  auto child_info = child->info();
+                  for (int j_dim = 0; j_dim < params.n_dim; ++j_dim) {
+                    can_unref = can_unref && child_info->desired_refinement(j_dim) <= 0;
+                  }
                 }
               }
             }
@@ -2529,10 +2520,16 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
         }
       }
     }
+    #if HEXED_USE_MPI
+    int send_changed = changed;
+    MPI_Allreduce(&send_changed, &changed, 1, MPI_INT, MPI_LOR, MPI_COMM_WORLD);
+    #endif
+    ++_stopwatch["adapt"]["plan"]["smooth"].work_units_completed;
   }
+  _stopwatch["adapt"]["plan"]["smooth"].pause();
   double n_refine = 0;
   double n_coarsen = 0;
-  bool changed = false;
+  changed = false;
   double tot_inv_sz = 0;
   #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(+:n_refine, n_coarsen, tot_inv_sz) reduction(||:changed)
@@ -2543,9 +2540,10 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     int p = 0;
     double new_inv_sz = 0;
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-      int des_ref = elems[i_elem].tree->get_desired_refinement(i_dim);
+      auto info = elems[i_elem].tree->info();
+      int des_ref = info->desired_refinement(i_dim);
       p += des_ref;
-      int arl = elems[i_elem].tree->anisotropic_refinement_level()[i_dim];
+      int arl = info->ref_level()[i_dim];
       new_inv_sz += std::pow(2., arl + des_ref);
       if (set_floor) {
         int& floor = elems[i_elem].refinement_floor()[i_dim];
@@ -2561,14 +2559,25 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     changed = changed || (p != 0);
     tot_inv_sz += math::pow(2., p)*new_inv_sz;
   }
-  return {Int(std::round(n_refine)), Int(std::round(n_coarsen)), Int(std::round(elems.size() + n_refine - n_coarsen)),
-          changed};
+  printers::log("end plan_adaptation\n");
+  std::array<Int, 4> recv_buf {Int(std::round(n_refine)), Int(std::round(n_coarsen)),
+                               Int(std::round(elems.size() + n_refine - n_coarsen)), changed};
+  #if HEXED_USE_MPI
+  {
+    Stopwatch_tree::Starter starter(_stopwatch["adapt"]["plan"]["reduction"]);
+    ++_stopwatch["adapt"]["plan"]["reduction"].work_units_completed;
+    std::array<Int, 4> send_buf = recv_buf;
+    MPI_Allreduce(send_buf.data(), recv_buf.data(), 4, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
+  }
+  #endif
+  return {recv_buf[0], recv_buf[1], recv_buf[2], bool(recv_buf[3])};
 }
 
 void Accessible_mesh::execute_adaptation() {
   Stopwatch_tree::Starter starter(_stopwatch["adapt"]["execute"]);
   ++_stopwatch["adapt"].work_units_completed;
   ++_stopwatch["adapt"]["execute"].work_units_completed;
+  printers::log("start execute_adaptation\n");
   Gauss_legendre solver_basis(params.row_size);
   auto populate_elements = [this, &solver_basis](bool is_def, bool ref_unref, std::vector<bool> is_modified,
                                                  std::vector<Element*> orig_elems, std::vector<Tree*> new_leaves) {
@@ -2640,71 +2649,84 @@ void Accessible_mesh::execute_adaptation() {
     }
   };
   for (int i = 0; i < 3; ++i) _extrude_cons[i].clear();
-  for (bool changed = true; changed;) {
-    changed = false;
-    #pragma omp parallel for
-    for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) elems[i_elem].record = 0;
-    // do coarsening first to minimize memory requirements
-    for (bool is_deformed : {0, 1}) {
-      auto& elem_view = _dereferenced_elems[is_deformed];
-      Int n_elem = elem_view.size();
-      for (Int i_elem = 0; i_elem < n_elem; ++i_elem) {
-        auto& elem = elem_view[i_elem];
-        if (elem.tree && elem.record == 0) {
-          std::vector<bool> coarsen_dims(params.n_dim);
-          for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-            coarsen_dims[i_dim] = elem.tree->get_desired_refinement(i_dim) < 0;
+  #if !HEXED_USE_MPI
+  #pragma omp parallel for
+  #endif
+  for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) elems[i_elem].record = 0;
+  // do coarsening first to minimize memory requirements
+  for (bool is_deformed : {0, 1}) {
+    auto& elem_view = _dereferenced_elems[is_deformed];
+    Int n_elem = elem_view.size();
+    for (Int i_elem = 0; i_elem < n_elem; ++i_elem) {
+      auto& elem = elem_view[i_elem];
+      if (elem.tree && elem.record == 0) {
+        auto info = elem.tree->info();
+        std::vector<bool> coarsen_dims(params.n_dim);
+        for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+          coarsen_dims[i_dim] = info->desired_refinement(i_dim) < 0;
+        }
+        if (std::any_of(coarsen_dims.begin(), coarsen_dims.end(), [](bool b){return b;})) {
+          auto parent = info.parent();
+          HEXED_ASSERT(parent.is_local(), "needs local parent to coarsen")
+          auto uc = parent.info().unique_children();
+          if (info != uc[0]) continue;
+          HEXED_ASSERT(std::all_of(uc.begin(), uc.end(), [](Tree::Address a){return a.is_local();}),
+                       "needs local siblings to coarsen")
+          std::vector<Element*> orig_elems;
+          auto& local_parent = parent.local();
+          auto local_children = local_parent.children();
+          for (int i_child = 0; i_child < params.n_vertices(); ++i_child) {
+            orig_elems.push_back(local_children[i_child]->elem.get());
           }
-          if (std::any_of(coarsen_dims.begin(), coarsen_dims.end(), [](bool b){return b;})) {
-            Tree* parent = elem.tree->parent();
-            if (!parent) continue;
-            auto uc = parent->unique_children();
-            if (elem.tree.get() != uc[0]) continue;
-            std::vector<Element*> orig_elems;
-            for (int i_child = 0; i_child < params.n_vertices(); ++i_child) {
-              auto child = parent->children()[i_child]->elem.get();
-              orig_elems.push_back(child);
-            }
-            auto new_leaves = parent->unrefine(coarsen_dims);
-            populate_elements(is_deformed, true, coarsen_dims, orig_elems, new_leaves);
-          }
+          auto new_leaves = local_parent.unrefine(coarsen_dims);
+          populate_elements(is_deformed, true, coarsen_dims, orig_elems, new_leaves);
         }
       }
     }
-    purge();
-    for (bool is_deformed : {0, 1}) {
-      auto& elem_view = _dereferenced_elems[is_deformed];
-      Int n_elem = elem_view.size();
-      for (Int i_elem = 0; i_elem < n_elem; ++i_elem) {
-        auto& elem = elem_view[i_elem];
-        if (elem.tree && elem.record == 0) {
-          std::vector<bool> ref_dims(params.n_dim);
-          for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-            ref_dims[i_dim] = elem.tree->get_desired_refinement(i_dim) > 0;
-          }
-          if (std::any_of(ref_dims.begin(), ref_dims.end(), [](bool b){return b;})) {
-            auto new_leaves = elem.tree->refine(ref_dims);
-            std::vector<Element*> orig_elems(params.n_vertices(), &elem);
-            populate_elements(is_deformed, false, ref_dims, orig_elems, new_leaves);
-          }
-        }
-      }
-    }
-    purge();
-    changed = plan_adaptation([](Element&, int){return false;}, [](Element&, int){return false;}, false).changed;
   }
   purge();
-  _update_indices();
-  connect_new();
-  connect_rest(2*params.n_dim);
-  {
+  for (bool is_deformed : {0, 1}) {
+    auto& elem_view = _dereferenced_elems[is_deformed];
+    Int n_elem = elem_view.size();
+    for (Int i_elem = 0; i_elem < n_elem; ++i_elem) {
+      auto& elem = elem_view[i_elem];
+      if (elem.tree && elem.record == 0) {
+        auto info = elem.tree->info();
+        std::vector<bool> ref_dims(params.n_dim);
+        for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+          ref_dims[i_dim] = info->desired_refinement(i_dim) > 0;
+        }
+        if (std::any_of(ref_dims.begin(), ref_dims.end(), [](bool b){return b;})) {
+          for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) elem.tree->set_desired_refinement(i_dim, 0);
+          auto new_leaves = elem.tree->refine(ref_dims);
+          std::vector<Element*> orig_elems(params.n_vertices(), &elem);
+          populate_elements(is_deformed, false, ref_dims, orig_elems, new_leaves);
+        }
+      }
+    }
+  }
+  purge();
+  if (is_distributed()) world_barrier();
+  _container.update_indices();
+  if (is_distributed()) {
+    world_barrier();
+    balance_load();
+  } else {
+    _container.update_indices();
+    connect_new();
+    connect_rest(2*params.n_dim);
+  }
+  if (surf_geom) {
     auto verts = _blocks.verts();
+    #if !HEXED_USE_MPI
     #pragma omp parallel for
+    #endif
     for (auto& vert : verts) {
       vert.wall_distance = (resize(vert.point({}), params.n_dim)
                             - surf_geom->nearest_point(vert.point({})).point()).norm();
     }
   }
+  printers::log("end execute_adaptation\n");
 }
 
 bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
@@ -2716,7 +2738,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
    * 2 => delete
    * 3 => toggle deformity
    */
-  HEXED_ASSERT(tree, "need a tree to refine");
+  HEXED_ASSERT(_tree, "need a tree to refine");
   Stopwatch_tree::Starter sw_update(_stopwatch["update"]);
   int nd = params.n_dim;
   auto& elems = elements();
@@ -2783,7 +2805,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
       if (elems[i_elem].is_extruded()) elems[i_elem].record = 2;
     }
     purge();
-    tree->delete_grafts();
+    _tree->delete_grafts();
     int n_orig [2];
     // count how many elements there are before adding, so we know where the new ones start
     for (bool is_deformed : {0, 1}) n_orig[is_deformed] = _dereferenced_elems[is_deformed].size();
@@ -2854,8 +2876,9 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
         if (exists(elem.tree.get())) {
           elem.tree->set_status(1);
           for (int i_face = 0; i_face < 2*nd; ++i_face) {
-            Tree* neighbor = elem.tree->find_neighbor(compute_direction(nd, i_face));
-            if (neighbor) {
+            auto neighbor_info = elem.tree->info().find_neighbor(compute_direction(nd, i_face));
+            if (neighbor_info) {
+              Tree* neighbor = &neighbor_info.address().local();
               if (!exists(neighbor)) {
                 if (neighbor->refinement_level() > elem.refinement_level()) {
                   Tree* p = neighbor->parent();
@@ -2876,8 +2899,8 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
                 } else if (neighbor->refinement_level() < elem.refinement_level()) {
                   int min_rl = std::numeric_limits<int>::max();
                   for (int j_face = 0; j_face < 2*nd; ++j_face) {
-                    Tree* n = neighbor->find_neighbor(compute_direction(nd, j_face));
-                    if (exists(n)) min_rl = std::min(min_rl, n->refinement_level());
+                    auto n = neighbor_info.find_neighbor(compute_direction(nd, j_face));
+                    if (exists(n.address())) min_rl = std::min(min_rl, n->ref_level().extreme(0));
                   }
                   if (neighbor->refinement_level() < min_rl) {
                     changed = true;
@@ -2897,11 +2920,12 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
           auto& elem = elem_view[i_elem];
           if (exists(elem.tree.get())) {
             for (int i_face = 0; i_face < 2*nd; ++i_face) {
-              for (Tree* neighbor : elem.tree->find_neighbors(compute_direction(nd, i_face))) {
-                if (!exists(neighbor)) if (!is_surface(neighbor)) {
+              for (Tree::Info neighbor : elem.tree->info().find_neighbors(compute_direction(nd, i_face))) {
+                Tree& t = neighbor.address().local();
+                if (!exists(&t)) if (!is_surface(&t)) {
                   changed = true;
-                  _add_element(*neighbor, is_deformed).record = 0;
-                  neighbor->set_status(1);
+                  _add_element(t, is_deformed).record = 0;
+                  t.set_status(1);
                 }
               }
             }
@@ -2930,16 +2954,16 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
           }
         }
       };
-      tree->traverse(task);
+      _tree->traverse(task);
       for (bool is_deformed : {0, 1}) refine_by_record(is_deformed, 0, _dereferenced_elems[is_deformed].size());
     } while (changed);
     purge();
-    _update_indices();
+    _container.update_indices();
     connect_new();
     delete_bad_extrusions();
     deform();
     purge();
-    _update_indices();
+    _container.update_indices();
     connect_new();
     ++_stopwatch["update"]["refinement"].work_units_completed;
   }
@@ -2951,7 +2975,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
     _n_verts = _blocks.verts().size();
   }
   purge();
-  _update_indices();
+  _container.update_indices();
   _n_verts = _blocks.verts().size();
   _stopwatch["update"].work_units_completed += 1;
   Int n_after = elems.size();
@@ -3045,7 +3069,7 @@ std::vector<std::unique_ptr<Accessible_mesh::Masked_mesh>> Accessible_mesh::pret
     };
     masks.push_back(std::make_unique<Masked_mesh>(*this, basis, predicate));
   }
-  masks.pop_back();
+  if (masks.size() > 1) masks.pop_back();
   return masks;
 }
 
@@ -3079,6 +3103,7 @@ Storage_params read_params(std::string file_name) {
 
 void Accessible_mesh::write(std::string name) {
   H5::H5File file(name + ".mesh.h5", H5F_ACC_TRUNC);
+  #if !HEXED_USE_MPI
   hdf5_utils::add_attr(file, "version_major", config::version_major);
   hdf5_utils::add_attr(file, "version_minor", config::version_minor);
   hdf5_utils::add_attr(file, "version_patch", config::version_patch);
@@ -3170,12 +3195,13 @@ void Accessible_mesh::write(std::string name) {
       }
     }
   }
-  tree->write(name);
+  _tree->write(name);
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < all_elems.size(); ++i_elem) {
     all_elems[i_elem].active_shape().record = 0;
     all_elems[i_elem].active_shape().is_new = false;
   }
+  #endif
 }
 
 Accessible_mesh::Accessible_mesh(std::string file_name, std::vector<std::shared_ptr<Flow_bc>> extremal_bcs,
@@ -3183,10 +3209,10 @@ Accessible_mesh::Accessible_mesh(std::string file_name, std::vector<std::shared_
                                  std::shared_ptr<Flow_bc> surface_bc)
 : Accessible_mesh(read_params(file_name), turb) {
   // create the tree
-  tree = std::make_unique<Tree>(file_name);
+  _tree = &_container.create(file_name);
   HEXED_ASSERT(int(extremal_bcs.size()) == 2*params.n_dim, "Wrong number of `extremal_bcs`")
   bound_conds = extremal_bcs;
-  HEXED_ASSERT(tree->n_dim == params.n_dim, "dimensionality mismatch")
+  HEXED_ASSERT(_tree->n_dim == params.n_dim, "dimensionality mismatch")
   HEXED_ASSERT(bool(surface_bc) == bool(geometry.use_count()),
                "You must specify both surface geometry and surface boundary condition or neither.");
   if (surface_bc) {
@@ -3234,7 +3260,7 @@ Accessible_mesh::Accessible_mesh(std::string file_name, std::vector<std::shared_
     auto elem_dset = file.openDataSet("elements/" + names[is_def]);
     elem_dset.getSpace().getSimpleExtentDims(dims);
     for (Int i_elem = 0; i_elem < (Int)dims[0]; ++i_elem) {
-      Tree* t = tree->find_index(hdf5_utils::read<Int>(elem_dset, i_elem, 0));
+      Tree* t = _tree->find_index(hdf5_utils::read<Int>(elem_dset, i_elem, 0));
       HEXED_ASSERT(t, "Tree index not found.")
       Element& elem = _add_element(*t, is_def);
       elem.create_shape(_blocks);
@@ -3258,7 +3284,7 @@ Accessible_mesh::Accessible_mesh(std::string file_name, std::vector<std::shared_
     }
   }
   purge();
-  _update_indices();
+  _container.update_indices();
   connect_new();
   connect_rest(2*params.n_dim);
 }
@@ -3404,131 +3430,218 @@ void Accessible_mesh::visualize(std::string format, std::string file_name, doubl
 
 void Accessible_mesh::balance_load() {
   #if HEXED_USE_MPI
+  printers::log("start balance_load\n");
   int vert_size = 3*params.n_vertices();
   int state_size = (params.n_var + 3 + params.n_forcing + params.n_offset*params.n_advection(params.row_size))
                    *params.n_qpoint();
-  _rank_starts.resize(world_size() + 1, 0);
-  if (world_rank() == 0) {
-    auto elem_weight = [](Element& elem){return 1. + .3*elem.deformed();};
-    double total_weight = 0;
-    tree->traverse([&elem_weight, &total_weight](Tree& t){if (t.elem) total_weight += elem_weight(*t.elem);});
-    std::vector<double> global_data(params.n_dim + 1);
-    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) global_data[i_dim] = tree->origin()(i_dim);
-    global_data[params.n_dim] = tree->nominal_size();
-    for (Int rank = 1; rank < world_size(); ++rank) {
-      MPI_Send(global_data.data(), global_data.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
-    }
-    Int i_elem = 0;
-    int ws = world_size();
-    Int rank = 0;
-    double current_weight = 0;
-    auto send_elem = [&](Tree& t) {
-      if (!t.elem) return;
-      current_weight += elem_weight(*t.elem);
-      auto& elem = *t.elem;
-      t.element_index = i_elem;
-      if (rank == 0) {
-        elem.record = 0;
-      } else {
-        Array<int> data_light({params.n_dim + 3});
-        data_light(0, params.n_dim) = elem.tree->anisotropic_refinement_level();
-        data_light[params.n_dim] = elem.deformed();
-        data_light[params.n_dim + 1] = elem.mask();
-        data_light[params.n_dim + 2] = elem.active_shape().boundary_face();
-        MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, 0, MPI_COMM_WORLD);
-        Array<Int> coords = elem.tree->coordinates();
-        MPI_Send(coords.data(), coords.size(), mpi_Int, rank, 0, MPI_COMM_WORLD);
-        MPI_Send(&i_elem, 1, mpi_Int, rank, 0, MPI_COMM_WORLD);
-        MPI_Send(elem.state(), state_size, MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
-        if (elem.deformed()) {
-          Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
-          auto& ac = elem.active_shape();
-          Array<double> vertex_data = shape_data(0, vert_size).reshaped({whatever, 3});
-          for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-            auto& vert = ac.vertex(i_vert);
-            vertex_data(i_vert).vector() = vert.point({});
-          }
-          shape_data(vert_size, vert_size + params.n_dim).vector() = ac.nominal_position();
-          shape_data(vert_size + params.n_dim, vert_size + 2*params.n_dim).vector() = ac.nominal_shape();
-          auto gc = elem.shape().glued_corners();
-          for (int sign : {0, 1}) {
-            for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-              shape_data[3*params.n_vertices() + 6 + sign*params.n_dim + i_dim] = gc[sign][i_dim];
+  _is_distributed = true;
+  _container.update_indices();
+  Int n_elem = elems.size();
+  {
+    Int send_buf = n_elem;
+    MPI_Allreduce(&send_buf, &n_elem, 1, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
+  }
+  int ws = world_size();
+  Int n_per_proc = (n_elem + ws - 1)/ws;
+  printers::log("start set_elem_ranks\n");
+  auto set_elem_ranks = [n_elem, n_per_proc](Tree& t) {
+    Tree::Info info = t.info();
+    std::multiset<int> ranks;
+    if (!info->any_parent()) return;
+    Int i_elem = t.element_index();
+    if (i_elem >= 0) t.set_target_rank(i_elem/n_per_proc);
+  };
+  _container.traverse(set_elem_ranks);
+  printers::log("end set_elem_ranks\n");
+  for (int changed = true; changed;) {
+    changed = false;
+    printers::log("start set_parent_ranks\n");
+    auto set_parent_ranks = [&changed, n_elem, n_per_proc](Tree& t) {
+      Tree::Info info = t.info();
+      std::multiset<int> ranks;
+      if (!info->any_parent()) return;
+      auto children = info.children();
+      if (children.empty()) {
+        // make sure that any complete set of element siblings is on the same rank to permit coarsening
+        auto par_info = info.parent().info();
+        if (par_info) {
+          std::vector<Tree::Info> siblings;
+          for (Tree::Address child : par_info.children()) siblings.push_back(child.info());
+          if (std::all_of(siblings.begin(), siblings.end(), [](Tree::Info& i){return i->element_index() >= 0;})) {
+            int target_rank = siblings[0]->target_rank();
+            if (target_rank != t.get_target_rank()) {
+              changed = true;
+              MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
+              t.set_target_rank(target_rank);
+              MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
             }
           }
-          MPI_Send(shape_data.data(), shape_data.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
-          if (elem.active_shape().boundary_face() != next::Mesh_blocks::no_face) {
-            Array<double> points = elem.active_shape().boundary_block()->points();
-            MPI_Send(points.data(), points.size(), MPI_DOUBLE, rank, 0, MPI_COMM_WORLD);
+        }
+      } else {
+        for (Tree::Address child : children) ranks.insert(child.info()->target_rank());
+        if (ranks.count(world_rank()) < children.size()/2) {
+          auto comp = [&ranks](Int r0, Int r1) {return ranks.count(r0) < ranks.count(r1);};
+          int target_rank = *std::max_element(ranks.begin(), ranks.end(), comp);
+          if (target_rank != t.get_target_rank()) {
+            changed = true;
+            MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
+            t.set_target_rank(target_rank);
+            MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
           }
         }
-        elem.record = 2;
-      }
-      ++i_elem;
-      if (current_weight > total_weight/ws || i_elem == elems.size()) {
-        if (rank) {
-          std::vector<int> data_light(params.n_dim + 3, -1);
-          MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, 0, MPI_COMM_WORLD);
-        }
-        ++rank;
-        current_weight = 0;
-        _rank_starts[rank] = i_elem;
       }
     };
-    tree->traverse(send_elem);
-    purge();
-    for (auto& elems : _elements) {
-      auto comp = [](std::unique_ptr<Element>& elem0, std::unique_ptr<Element>& elem1) {
-        return elem0->tree->element_index < elem1->tree->element_index;
-      };
-      std::sort(elems.begin(), elems.end(), comp);
-    }
-  } else {
-    std::vector<double> global_data(params.n_dim + 1);
-    MPI_Recv(global_data.data(), global_data.size(), MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-    Mat<> o(params.n_dim);
-    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) o(i_dim) = global_data[i_dim];
-    while (true) {
-      Array<int> data_light({params.n_dim + 3});
-      MPI_Recv(data_light.data(), data_light.size(), MPI_INT, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-      if (data_light[0] == -1) break;
-      Array<Int> coords({params.n_dim});
-      MPI_Recv(coords.data(), coords.size(), mpi_Int, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-      _supporting_trees.push_back(std::make_unique<Tree>(params.n_dim, global_data[params.n_dim], o,
-                                                         data_light(0, params.n_dim), coords));
-      auto& elem = _add_element(*_supporting_trees.back(), data_light[params.n_dim]);
-      elem.set_mask(data_light[params.n_dim + 1]);
-      int bf = data_light[params.n_dim + 2];
-      MPI_Recv(&elem.tree->element_index, 1, mpi_Int, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-      MPI_Recv(elem.state(), state_size, MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-      if (elem.deformed()) {
-        Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
-        MPI_Recv(shape_data.data(), shape_data.size(), MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-        Mat<3> nom_pos = resize(shape_data(vert_size, vert_size + params.n_dim).vector(), 3);
-        Mat<3> nom_shape = resize(shape_data(vert_size + params.n_dim, vert_size + 2*params.n_dim).vector(), 3);
-        auto shape = std::make_shared<next::Element_shape>(_blocks.create_element(nom_pos, nom_shape, bf));
-        Array<double> vertex_data = shape_data(0, vert_size).reshaped({whatever, 3});
-        for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-          shape->vertex(i_vert).set_pos(vertex_data(i_vert).vector());
-        }
-        if (bf != next::Mesh_blocks::no_face) {
-          Array<double> points({3, math::pow(shape->row_size(), params.n_dim - 1)});
-          MPI_Recv(points.data(), points.size(), MPI_DOUBLE, 0, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-          shape->boundary_block()->set_points(points());
-        }
-        std::array<std::vector<double>, 2> glued_corners;
-        for (int sign : {0, 1}) {
-          for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-            glued_corners[sign].push_back(shape_data[3*params.n_vertices() + 6 + sign*params.n_dim + i_dim]);
-          }
-        }
-        elem.glue_shape(shape, glued_corners);
-      }
-    }
+    _container.traverse([](Tree&){}, set_parent_ranks);
+    int send_buf = changed;
+    MPI_Allreduce(&send_buf, &changed, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    printers::log("end set_parent_ranks\n");
   }
-  MPI_Bcast(_rank_starts.data(), _rank_starts.size(), mpi_Int, 0, MPI_COMM_WORLD);
+  std::vector<Element*> elem_ptrs;
+  auto assign_elems = [&](Tree& t) {
+    if (t.elem) elem_ptrs.push_back(t.elem.get());
+  };
+  _container.traverse(assign_elems);
+  for (int send_rank = 0; send_rank < ws; ++send_rank) {
+    if (world_rank() == send_rank) {
+      for (Int i_elem = 0; i_elem < Int(elem_ptrs.size()); ++i_elem) {
+        Element& elem = *elem_ptrs[i_elem];
+        Tree& t = *elem.tree;
+        int rank = t.get_target_rank();
+        if (rank == world_rank()) {
+          elem.record = 0;
+        } else {
+          Array<int> data_light({params.n_dim + 4});
+          data_light(0, params.n_dim) = elem.refinement_floor();
+          data_light[params.n_dim] = elem.deformed();
+          data_light[params.n_dim + 1] = elem.mask();
+          data_light[params.n_dim + 2] = elem.active_shape().boundary_face();
+          data_light[params.n_dim + 3] = elem.has_shock;
+          MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, tag::send_elem, MPI_COMM_WORLD);
+          Array<Int> coords = elem.tree->coordinates();
+          MPI_Send(coords.data(), coords.size(), mpi_Int, rank, tag::send_elem, MPI_COMM_WORLD);
+          _container.send(t, rank);
+          MPI_Send(elem.state(), state_size, MPI_DOUBLE, rank, tag::send_elem, MPI_COMM_WORLD);
+          if (elem.deformed()) {
+            Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
+            auto& ac = elem.active_shape();
+            Array<double> vertex_data = shape_data(0, vert_size).reshaped({whatever, 3});
+            for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
+              auto& vert = ac.vertex(i_vert);
+              vertex_data(i_vert).vector() = vert.point({});
+            }
+            shape_data(vert_size, vert_size + params.n_dim).vector() = ac.nominal_position();
+            shape_data(vert_size + params.n_dim, vert_size + 2*params.n_dim).vector() = ac.nominal_shape();
+            auto gc = elem.shape().glued_corners();
+            for (int sign : {0, 1}) {
+              for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+                shape_data[3*params.n_vertices() + 6 + sign*params.n_dim + i_dim] = gc[sign][i_dim];
+              }
+            }
+            MPI_Send(shape_data.data(), shape_data.size(), MPI_DOUBLE, rank, tag::send_shape, MPI_COMM_WORLD);
+            if (elem.active_shape().boundary_face() != next::Mesh_blocks::no_face) {
+              Array<double> points = elem.active_shape().boundary_block()->points();
+              MPI_Send(points.data(), points.size(), MPI_DOUBLE, rank, tag::send_shape, MPI_COMM_WORLD);
+            }
+          }
+          elem.record = 2;
+        }
+      }
+      for (int rank = 0; rank < ws; ++rank) if (rank != world_rank()) {
+        std::vector<int> data_light(params.n_dim + 4, -1);
+        MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, tag::send_elem, MPI_COMM_WORLD);
+      }
+      printers::log("start send parents\n");
+      auto after = [ws, this](Tree& t) {
+        if (t.get_target_rank() != world_rank()) _container.send(t, t.get_target_rank());
+      };
+      _container.traverse([](Tree&){}, after, true);
+      printers::log("end send parents. start barrier\n");
+      MPI_Request request;
+      MPI_Ibarrier(MPI_COMM_WORLD, &request);
+      MPI_Wait(&request, MPI_STATUS_IGNORE);
+      printers::log("end barrier\n");
+      purge();
+      for (auto& elem_vector : _elements) {
+        auto comp = [](std::unique_ptr<Element>& elem0, std::unique_ptr<Element>& elem1) {
+          return elem0->tree->element_index() < elem1->tree->element_index();
+        };
+        std::sort(elem_vector.begin(), elem_vector.end(), comp);
+      }
+    } else {
+      while (true) {
+        Array<int> data_light({params.n_dim + 4});
+        MPI_Recv(data_light.data(), data_light.size(), MPI_INT, send_rank, tag::send_elem, MPI_COMM_WORLD,
+                 MPI_STATUS_IGNORE);
+        if (data_light[0] == -1) break;
+        Array<Int> coords({params.n_dim});
+        MPI_Recv(coords.data(), coords.size(), mpi_Int, send_rank, tag::send_elem, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        int bf = data_light[params.n_dim + 2];
+        Tree& elem_tree = _container.recv(send_rank);
+        Element& elem = _add_element(elem_tree, data_light[params.n_dim]);
+        elem.set_mask(data_light[params.n_dim + 1]);
+        elem.record = 0;
+        elem.refinement_floor() = data_light(0, params.n_dim);
+        elem.has_shock = data_light[params.n_dim + 3];
+        MPI_Recv(elem.state(), state_size, MPI_DOUBLE, send_rank, tag::send_elem, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        if (elem.deformed()) {
+          Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
+          MPI_Recv(shape_data.data(), shape_data.size(), MPI_DOUBLE, send_rank, tag::send_shape, MPI_COMM_WORLD,
+                   MPI_STATUS_IGNORE);
+          Mat<3> nom_pos = resize(shape_data(vert_size, vert_size + params.n_dim).vector(), 3);
+          Mat<3> nom_shape = resize(shape_data(vert_size + params.n_dim, vert_size + 2*params.n_dim).vector(), 3);
+          auto shape = std::make_shared<next::Element_shape>(_blocks.create_element(nom_pos, nom_shape, bf));
+          Array<double> vertex_data = shape_data(0, vert_size).reshaped({whatever, 3});
+          for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
+            shape->vertex(i_vert).set_pos(vertex_data(i_vert).vector());
+          }
+          if (bf != next::Mesh_blocks::no_face) {
+            Array<double> points({3, math::pow(shape->row_size(), params.n_dim - 1)});
+            MPI_Recv(points.data(), points.size(), MPI_DOUBLE, send_rank, tag::send_shape, MPI_COMM_WORLD,
+                     MPI_STATUS_IGNORE);
+            shape->boundary_block()->set_points(points());
+          }
+          std::array<std::vector<double>, 2> glued_corners;
+          for (int sign : {0, 1}) {
+            for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+              glued_corners[sign].push_back(shape_data[3*params.n_vertices() + 6 + sign*params.n_dim + i_dim]);
+            }
+          }
+          elem.glue_shape(shape, glued_corners);
+        }
+      }
+      printers::log("start receiving parents\n");
+      MPI_Request request;
+      MPI_Ibarrier(MPI_COMM_WORLD, &request);
+      while (true) {
+        int flag;
+        MPI_Test(&request, &flag, MPI_STATUS_IGNORE);
+        if (flag) break;
+        MPI_Status status;
+        MPI_Iprobe(MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &flag, &status);
+        if (flag) {
+          HEXED_ASSERT(status.MPI_TAG == tag::container_send, str_cat("unexpected tag ", status.MPI_TAG))
+          _container.recv(status.MPI_SOURCE);
+        }
+      }
+      printers::log("end receiving parents. start wait barrier\n");
+      MPI_Wait(&request, MPI_STATUS_IGNORE);
+      printers::log("end wait barrier\n");
+    }
+    MPI_Barrier(MPI_COMM_WORLD);
+  }
   connect_new();
   connect_rest(2*params.n_dim);
+  if (surf_geom) {
+    auto verts = _blocks.verts();
+    #if !HEXED_USE_MPI
+    #pragma omp parallel for
+    #endif
+    for (auto& vert : verts) {
+      vert.wall_distance = (resize(vert.point({}), params.n_dim)
+                            - surf_geom->nearest_point(vert.point({})).point()).norm();
+    }
+  }
+  printers::log("end balance_load\n");
   #endif
 }
 
