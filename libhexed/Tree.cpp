@@ -1037,8 +1037,8 @@ void Tree::Container::traverse(Tree& tree, std::function<void(Tree&)> before, st
   for (Address child : tree.info().unique_children()) {
     if (child.is_local()) traverse(child.local(), before, after, include_fake);
   }
-  for (std::shared_ptr<Tree>& graft_ptr : tree._grafts) {
-    Tree& graft_ref = *graft_ptr;
+  for (int i_graft = tree._grafts.size() - 1; i_graft >= 0; --i_graft) {
+    Tree& graft_ref = *tree._grafts[i_graft];
     traverse(graft_ref, before, after, include_fake);
   }
   after(tree);
