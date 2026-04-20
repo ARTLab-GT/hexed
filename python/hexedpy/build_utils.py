@@ -607,12 +607,12 @@ class Compiler:
             self.c_command = "clang"
             self.cpp_command = "clang++"
             package = "clang"
-        elif (self.collection == "openmpi"):
+        elif (self.collection == "mpicc"):
             self.c_command = "mpicc"
             self.cpp_command = "mpic++"
             package = "libopenmpi-dev"
         else:
-            raise Exception(f"Invalid compiler collection `--compiler={self.collection}`. Supported options are `gcc`, `clang`, and `openmpi`.")
+            raise Exception(f"Invalid compiler collection `--compiler={self.collection}`. Supported options are `gcc`, `clang`, and `mpicc`.")
         builder.assert_command(self.c_command, package)
         builder.assert_command(self.cpp_command, package)
     def flags(self):
