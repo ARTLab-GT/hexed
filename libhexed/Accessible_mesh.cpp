@@ -3511,7 +3511,7 @@ void Accessible_mesh::balance_load() {
           elem.record = 0;
         } else {
           Array<int> data_light({params.n_dim + 3});
-          data_light(0, params.n_dim) = elem.tree->anisotropic_refinement_level();
+          data_light(0, params.n_dim) = elem.refinement_floor();
           data_light[params.n_dim] = elem.deformed();
           data_light[params.n_dim + 1] = elem.mask();
           data_light[params.n_dim + 2] = elem.active_shape().boundary_face();
@@ -3580,6 +3580,7 @@ void Accessible_mesh::balance_load() {
         Element& elem = _add_element(elem_tree, data_light[params.n_dim]);
         elem.set_mask(data_light[params.n_dim + 1]);
         elem.record = 0;
+        elem.refinement_floor() = data_light(0, params.n_dim);
         MPI_Recv(elem.state(), state_size, MPI_DOUBLE, send_rank, tag::send_elem, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         if (elem.deformed()) {
           Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
