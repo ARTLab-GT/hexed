@@ -7,7 +7,6 @@
 #include <hexed/Tecplot_file.hpp>
 #include <hexed/Vis_data.hpp>
 #include <hexed/Xdmf_wrapper.hpp>
-#include <hexed/iterative.hpp>
 #include <hexed/Gauss_lobatto.hpp>
 #include <hexed/Face_permutation.hpp>
 #include <hexed/Row_index.hpp>
@@ -282,7 +281,6 @@ Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
 , therm_cond{thermal_conductivity_model}
 , turb{turbulence_model}
 , _namespace{space}
-, _implicit{false}
 , _preti_level{0}
 , _time_scheme{time_scheme}
 {

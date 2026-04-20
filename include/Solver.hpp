@@ -9,7 +9,6 @@
 #include "Mesh.hpp"
 #include "Accessible_mesh.hpp"
 #include "Namespace.hpp"
-#include "Linear_equation.hpp"
 #include "Visualizer.hpp"
 #include "kernels.hpp"
 
@@ -39,7 +38,6 @@ class Solver {
   Turbulence_model turb;
   int _last_fix_vis_iter = std::numeric_limits<int>::min();
   std::shared_ptr<Namespace> _namespace;
-  bool _implicit;
   std::vector<std::unique_ptr<Accessible_mesh::Masked_mesh>> _preti_masks;
   int _preti_level;
   Time_scheme _time_scheme;
@@ -70,31 +68,6 @@ class Solver {
   Int _effective_preti_iters(int level);
   double _max_roughness();
   std::vector<std::string> _state_var_names();
-
-  //! \brief linearizes the steady state equations by finite difference
-  class Linearized : public Linear_equation {
-    Solver& _solver;
-    Mat<> _ref_state;
-    Mat<> _weights;
-    public:
-    //! \brief the first `storage_start` vectors are reserved for internal use
-    //! \details (0, 1, and 2 are the working data for the Spatial kernel and 3 is the linearization point)
-    static const int storage_start = 4;
-    static const int n_storage = 30; //!< \brief number of vectors available for algorithms to work with
-    double finite_diff = 1e-3; //!< \brief \f$ x \f$ vectors will be scaled by this amount to improve linearity
-    Linearized(Solver&); //!< \brief sets linearization point to current working state
-    int n_vecs() override;
-    void scale(int output, int input, double scalar) override;
-    void add(int output, double coef0, int vec0, double coef1, int vec1) override;
-    double inner(int input0, int input1) override;
-    /*! \brief applies linearized operator
-     * \details defined as \f$ A x = \frac{1}{\epsilon}(\nabla F(u) - \nabla F(u + \epsilon x)) \f$
-     * where \f$ u \f$ is the linearization point (the state to linearize about),
-     * \f$ \epsilon \f$ is given by `Linearized::finite_diff`,
-     * and \f$ \nabla F \f$ is of course the residual of the nonlinear steady-state equations.
-     */
-    void matvec(int output, int input) override;
-  };
 
   public:
 
