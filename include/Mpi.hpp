@@ -43,6 +43,7 @@ namespace tag {
   const int container_send /********************/ = 4;
   const int send_elem /*************************/ = 5;
   const int send_shape /************************/ = 6;
+  const int rf_construct /**********************/ = 7;
 }
 
 }

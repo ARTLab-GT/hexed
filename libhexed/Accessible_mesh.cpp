@@ -1487,7 +1487,7 @@ void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
   }
   bool connected = _connect_faces(faces, dir, context + "[connect elements]");
   // the order of the following two line is important to make sure that true vertices are glued to true shapes
-  if (connected && world_rank() == 0) {
+  if (connected && !is_distributed()) {
     if (!shared_fake) next::Element_shape::connect(active_shapes, dir);
     next::Element_shape::connect(shapes, dir);
     if (!all_trees_connected) {
@@ -3510,12 +3510,12 @@ void Accessible_mesh::balance_load() {
         if (rank == world_rank()) {
           elem.record = 0;
         } else {
-          Array<int> data_light({params.n_dim + 3});
+          Array<int> data_light({params.n_dim + 4});
           data_light(0, params.n_dim) = elem.refinement_floor();
           data_light[params.n_dim] = elem.deformed();
           data_light[params.n_dim + 1] = elem.mask();
           data_light[params.n_dim + 2] = elem.active_shape().boundary_face();
-          HEXED_ASSERT(data_light[0] >= 0, "invalid ARL")
+          data_light[params.n_dim + 3] = elem.has_shock;
           MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, tag::send_elem, MPI_COMM_WORLD);
           Array<Int> coords = elem.tree->coordinates();
           MPI_Send(coords.data(), coords.size(), mpi_Int, rank, tag::send_elem, MPI_COMM_WORLD);
@@ -3547,7 +3547,7 @@ void Accessible_mesh::balance_load() {
         }
       }
       for (int rank = 0; rank < ws; ++rank) if (rank != world_rank()) {
-        std::vector<int> data_light(params.n_dim + 3, -1);
+        std::vector<int> data_light(params.n_dim + 4, -1);
         MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, tag::send_elem, MPI_COMM_WORLD);
       }
       printers::log("start send parents\n");
@@ -3569,7 +3569,7 @@ void Accessible_mesh::balance_load() {
       }
     } else {
       while (true) {
-        Array<int> data_light({params.n_dim + 3});
+        Array<int> data_light({params.n_dim + 4});
         MPI_Recv(data_light.data(), data_light.size(), MPI_INT, send_rank, tag::send_elem, MPI_COMM_WORLD,
                  MPI_STATUS_IGNORE);
         if (data_light[0] == -1) break;
@@ -3581,6 +3581,7 @@ void Accessible_mesh::balance_load() {
         elem.set_mask(data_light[params.n_dim + 1]);
         elem.record = 0;
         elem.refinement_floor() = data_light(0, params.n_dim);
+        elem.has_shock = data_light[params.n_dim + 3];
         MPI_Recv(elem.state(), state_size, MPI_DOUBLE, send_rank, tag::send_elem, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         if (elem.deformed()) {
           Array<double> shape_data({vert_size + 6 + 2*params.n_dim});

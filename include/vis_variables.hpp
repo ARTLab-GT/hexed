@@ -46,6 +46,8 @@ namespace hexed::vis_variables {
  * - `source_limited`: 1 if the time step constraint imposed by source_terms is stricter
  *   than the time step constraint imposed by convection and diffusion combined
  *   at any of the quadrature points, and 0 otherwise.
+ * - `has_shock`: 1 if a shock has been detected in the element (for the purpose of shock-based refinement),
+ *   0 otherwise.
  */
 void element(Namespace&, Element& elem);
 
