@@ -12,8 +12,5 @@ reynolds = 6.5e6
 
 capture_shocks = true
 monitor_vars = {lift_coef = lift_coef; drag_coef = drag_coef;}
-wall_dist_max_safety = .5
-av_advect_max_safety = .5
-av_diff_max_safety = .3
 
 $simulate
