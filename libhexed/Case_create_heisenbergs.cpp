@@ -409,7 +409,7 @@ void hexed::Case::_create_heisenbergs() {
                          > shock_refinement_floor*(wall_shock_width + shock_width_growth*elem.wall_distance());
       return result;
     };
-    Mesh::Adaptation_result result {0, 0, -1, false};
+    Mesh::Adaptation_result result {0, 0, _vari("n_elements"), false};
     for (Int sweep = 0; sweep < _vari("shock_refine_iters"); ++sweep) {
       if (world_rank() == 0) printers::info("  sweep ", sweep, ":");
       auto result = _solver().mesh().plan_adaptation(refine_if, [](Element& elem, int){return !elem.has_shock;}, false);

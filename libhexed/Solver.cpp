@@ -399,15 +399,9 @@ void Solver::write_state(std::string file_name) {
 
 void Solver::calc_jacobian() {
   Stopwatch_tree::Starter starter(stopwatch["jacobian calculation"]);
-  stopwatch["jacobian calculation"]["masking"].start();
   _preti_masks = acc_mesh->preti_masks(basis, _namespace->get<int>("preti"));
-  stopwatch["jacobian calculation"]["masking"].pause();
-  stopwatch["jacobian calculation"]["barrier"].start();
-  if (acc_mesh->is_distributed()) world_barrier();
-  stopwatch["jacobian calculation"]["barrier"].pause();
   // compute element jacobians
   auto& elements = acc_mesh->elements();
-  stopwatch["jacobian calculation"]["local"].start();
   #if !HEXED_USE_MPI
   #pragma omp parallel for
   #endif
@@ -431,15 +425,9 @@ void Solver::calc_jacobian() {
       }
     }
   }
-  stopwatch["jacobian calculation"]["local"].pause();
-  stopwatch["jacobian calculation"]["local"].work_units_completed += elements.size();
   int offset = params.face_normal_offset(params.n_dim, params.n_var, params.row_size);
   // note that for Cartesian faces, the indices are out of bounds so the transfer does nothing
-  stopwatch["jacobian calculation"]["transfer"].start();
   acc_mesh->transfer_face_data(false, offset, offset + params.n_dim);
-  stopwatch["jacobian calculation"]["transfer"].pause();
-  ++stopwatch["jacobian calculation"]["transfer"].work_units_completed;
-  stopwatch["jacobian calculation"]["prolong/restrict"].start();
   // do some extra work to make sure each face knows its normal vectors
   auto face_refs = acc_mesh->face_refinements();
   #if !HEXED_USE_MPI
@@ -461,8 +449,6 @@ void Solver::calc_jacobian() {
       }
     }
   }
-  stopwatch["jacobian calculation"]["prolong/restrict"].pause();
-  stopwatch["jacobian calculation"]["boundary"].start();
   // set position at boundary faces
   auto bc_cons = acc_mesh->boundary_connections();
   #if !HEXED_USE_MPI
@@ -475,8 +461,6 @@ void Solver::calc_jacobian() {
     con.position() = elem.face_position(basis)(con.inside().i_dim())(con.inside().sign());
     if (con.inside().is_deformed()) con.ghost().normal() = con.inside().normal();
   }
-  stopwatch["jacobian calculation"]["boundary"].pause();
-  stopwatch["jacobian calculation"]["neighbor"].start();
   //share_vertex_data(&Element::vertex_time_step_scale, false);
   // check that all the normals agree on both faces of every connection
   for (Neighbor_connection& con : acc_mesh->neighbor_connections(1)) {
@@ -490,11 +474,9 @@ void Solver::calc_jacobian() {
     HEXED_ASSERT((nrml0 - nrml1).norm() < 1e-3*con.face(0).nominal_area(),
                  str_cat("normal mismatch: ", dir, "\n", nrml0, nrml1, "nominal area = ", con.face(0).nominal_area()))
   }
-  stopwatch["jacobian calculation"]["neighbor"].pause();
   _preti_masks[0]->desired_iters = 1;
   _preti_masks[0]->repeat = true;
   _init_face_state();
-  ++stopwatch["jacobian calculation"].work_units_completed;
 }
 
 void Solver::init_wall_dist() {
@@ -940,7 +922,9 @@ void Solver::_update_recursive(int preti_level, double safety) {
         compute_euler(km, opts);
       }
       // note that function call must come first to ensure it is evaluated despite short-circuiting
+      stopwatch["flow equations"].pause();
       fixed = fix_nonphysical() || fixed;
+      stopwatch["flow equations"].start();
       stopwatch.work_units_completed += km.elems.size();
       #if HEXED_OBSESSIVE_TIMING
       stopwatch["flow equations"]["cartesian"].work_units_completed += km.car_elems.size();
@@ -1276,6 +1260,7 @@ void Solver::compute_spectral_uncertainty() {
   double total_sq_flux = 1;
   double total_area = 1;
   if (visc.is_viscous) {
+    stopwatch["uncertainty estimation"].pause();
     Stopwatch_tree::Starter starter(stopwatch["residual computation"]);
     total_sq_flux = 0;
     total_area = 0;
@@ -1322,6 +1307,7 @@ void Solver::compute_spectral_uncertainty() {
     };
     compute_navier_stokes(_kernel_mesh(), opts, bc_fun, visc, therm_cond, stke_amb, std_amb);
     stopwatch["residual computation"].work_units_completed += elems.size();
+    stopwatch["uncertainty estimation"].start();
   }
   stopwatch["uncertainty estimation"].work_units_completed += elems.size();
   _namespace->assign("rms_flux", std::sqrt(total_sq_flux/total_area));
@@ -1445,11 +1431,14 @@ bool Solver::fix_nonphysical() {
   if (_namespace->get<int>("vis_field")) {
     std::string wd = _namespace->get<std::string>("working_dir");
     std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
+    stopwatch["fix nonphysical"].pause();
     visualize_field("default", str_cat(wd, "nonphysical_rank", world_rank()), vis_expr);
     if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
       visualize_field("default", str_cat(wd, "nonphysical_iter", total_iter, "_rank", world_rank()), vis_expr);
       _last_fix_vis_iter = total_iter;
     }
+    stopwatch["fix nonphysical"].start();
+    if (world_rank() == 0) printers::info("\n");
   }
   compute_write_face(_kernel_mesh());
   double max_safety = _namespace->get<double>("fix_nonphysical_max_safety");

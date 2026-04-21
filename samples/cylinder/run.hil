@@ -17,6 +17,4 @@ conductivity_model = air_const_prandtl_conductivity
 monitor_vars = {heating_rate = heating_rate;}
 capture_shocks = true
 
-done = {iteration >= 10^5}
-
 $simulate
