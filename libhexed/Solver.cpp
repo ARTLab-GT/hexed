@@ -306,6 +306,13 @@ Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
   stopwatch["visualization"].emplace("surface wireframe", "surface face");
   stopwatch["visualization"].emplace("contour", "element");
   stopwatch["visualization"].emplace("barrier", "barrier");
+  stopwatch.emplace("write restart", "restart file");
+  stopwatch.emplace("jacobian calculation", "update");
+  stopwatch["jacobian calculation"].emplace("local", "(element*update)");
+  stopwatch["jacobian calculation"].emplace("transfer", "update");
+  stopwatch["jacobian calculation"].emplace("prolong/restrict", "update");
+  stopwatch["jacobian calculation"].emplace("boundary", "update");
+  stopwatch["jacobian calculation"].emplace("neighbor", "update");
   stopwatch.emplace("integrals", "integral");
   stopwatch["integrals"].emplace("field", "integral");
   stopwatch["integrals"]["field"].emplace("reduction", "integral");
@@ -348,7 +355,7 @@ void Solver::read_mesh(std::string file_name, std::vector<std::shared_ptr<Flow_b
 
 void Solver::read_state(std::string file_name) {
   auto& elems = acc_mesh->elements();
-  H5::H5File file(file_name + ".state.h5", H5F_ACC_RDONLY);
+  H5::H5File file(str_cat(file_name, "_rank", world_rank(), ".state.h5"), H5F_ACC_RDONLY);
   hsize_t n_elem = elems.size();
   hsize_t n_var = params.n_var_numeric();
   hsize_t n_qpoint = params.n_qpoint();
@@ -367,8 +374,9 @@ void Solver::read_state(std::string file_name) {
 }
 
 void Solver::write_state(std::string file_name) {
+  Stopwatch_tree::Starter starter(stopwatch["write restart"]);
   auto& elems = acc_mesh->elements();
-  H5::H5File file(file_name + ".state.h5", H5F_ACC_TRUNC);
+  H5::H5File file(str_cat(file_name, "_rank", world_rank(), ".state.h5"), H5F_ACC_TRUNC);
   hsize_t n_elem = elems.size();
   hsize_t n_var = params.n_var_numeric();
   hsize_t n_qpoint = params.n_qpoint();
@@ -384,12 +392,15 @@ void Solver::write_state(std::string file_name) {
     dspace.selectHyperslab(H5S_SELECT_SET, elem_dims, offset, stride, block);
     dset.write(elems[i_elem].state(), H5::PredType::NATIVE_DOUBLE, mspace, dspace);
   }
+  ++stopwatch["write restart"].work_units_completed;
 }
 
 void Solver::calc_jacobian() {
   _preti_masks = acc_mesh->preti_masks(basis, _namespace->get<int>("preti"));
+  Stopwatch_tree::Starter starter(stopwatch["jacobian calculation"]);
   // compute element jacobians
   auto& elements = acc_mesh->elements();
+  stopwatch["jacobian calculation"]["local"].start();
   #if !HEXED_USE_MPI
   #pragma omp parallel for
   #endif
@@ -413,9 +424,15 @@ void Solver::calc_jacobian() {
       }
     }
   }
+  stopwatch["jacobian calculation"]["local"].pause();
+  stopwatch["jacobian calculation"]["local"].work_units_completed += elements.size();
   int offset = params.face_normal_offset(params.n_dim, params.n_var, params.row_size);
   // note that for Cartesian faces, the indices are out of bounds so the transfer does nothing
+  stopwatch["jacobian calculation"]["transfer"].start();
   acc_mesh->transfer_face_data(false, offset, offset + params.n_dim);
+  stopwatch["jacobian calculation"]["transfer"].pause();
+  ++stopwatch["jacobian calculation"]["transfer"].work_units_completed;
+  stopwatch["jacobian calculation"]["prolong/restrict"].start();
   // do some extra work to make sure each face knows its normal vectors
   auto face_refs = acc_mesh->face_refinements();
   #if !HEXED_USE_MPI
@@ -437,6 +454,8 @@ void Solver::calc_jacobian() {
       }
     }
   }
+  stopwatch["jacobian calculation"]["prolong/restrict"].pause();
+  stopwatch["jacobian calculation"]["boundary"].start();
   // set position at boundary faces
   auto bc_cons = acc_mesh->boundary_connections();
   #if !HEXED_USE_MPI
@@ -449,6 +468,8 @@ void Solver::calc_jacobian() {
     con.position() = elem.face_position(basis)(con.inside().i_dim())(con.inside().sign());
     if (con.inside().is_deformed()) con.ghost().normal() = con.inside().normal();
   }
+  stopwatch["jacobian calculation"]["boundary"].pause();
+  stopwatch["jacobian calculation"]["neighbor"].start();
   //share_vertex_data(&Element::vertex_time_step_scale, false);
   // check that all the normals agree on both faces of every connection
   for (Neighbor_connection& con : acc_mesh->neighbor_connections(1)) {
@@ -462,9 +483,11 @@ void Solver::calc_jacobian() {
     HEXED_ASSERT((nrml0 - nrml1).norm() < 1e-3*con.face(0).nominal_area(),
                  str_cat("normal mismatch: ", dir, "\n", nrml0, nrml1, "nominal area = ", con.face(0).nominal_area()))
   }
+  stopwatch["jacobian calculation"]["neighbor"].pause();
   _preti_masks[0]->desired_iters = 1;
   _preti_masks[0]->repeat = true;
   _init_face_state();
+  ++stopwatch["jacobian calculation"].work_units_completed;
 }
 
 void Solver::init_wall_dist() {

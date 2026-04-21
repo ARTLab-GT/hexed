@@ -288,7 +288,10 @@ void hexed::Case::_create_heisenbergs() {
       _solver().mesh().set_surface(_make_geom(), _input.make_bc(_vars("surface_bc")));
     }
     _cheap_barrier();
-    _solver().mesh().balance_load();
+    {
+      Stopwatch_tree::Starter(_input.stopwatch()["initial load balance"]);
+      _solver().mesh().balance_load();
+    }
     _solver().calc_jacobian();
     if (_vari("capture_shocks")) {
       _solver().init_wall_dist();

@@ -17,8 +17,13 @@ std::string strip_trailing_digits(std::string s) {
   return s;
 }
 
-Input::Input() {
+Input::Input()
+: _stopwatch("simulation")
+{
   // build-specific info
+  _stopwatch.emplace("cheap barrier", "barrier");
+  _stopwatch.emplace("pass instructions", "messages");
+  _stopwatch.emplace("initial load balance", "balance");
   inter.variables->assign("version_major", config::version_major);
   inter.variables->assign("version_minor", config::version_minor);
   inter.variables->assign("version_patch", config::version_patch);
@@ -345,9 +350,11 @@ void Input::write_performance() {
       report_file << "- c is the total number of CPU ticks for all threads of all process.\n";
       report_file << "Solver: " << _solver->stopwatch_tree().report();
       report_file << "Mesh: " << _solver->mesh().stopwatch_tree().report();
+      report_file << "Misc: " << _stopwatch.report();
     } else {
       _solver->stopwatch_tree().report();
       _solver->mesh().stopwatch_tree().report();
+      _stopwatch.report();
     }
   }
 }
