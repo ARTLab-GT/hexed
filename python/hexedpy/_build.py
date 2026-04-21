@@ -200,7 +200,7 @@ class Hexed(bu.C_project):
         if self.builder.options["gdb"]:
             args = ["gdb", "--args"] + args
         if self.builder.options["compiler"] == "mpicc":
-            args = ["mpirun", "-np", str(self.builder.options["n_test_procs"])] + args
+            args = ["mpirun", "-mca", "osc", "pt2pt", "-np", str(self.builder.options["n_test_procs"])] + args
         if self.builder.options["valgrind"]:
             args = [
                 "valgrind",

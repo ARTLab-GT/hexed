@@ -104,7 +104,9 @@ TEST_CASE("Tree meshing", "[.slow]") {
 }
 
 TEST_CASE("mesh I/O") {
+  hexed::world_barrier();
   if (hexed::world_rank() == 0) {
+    hexed::printers::error("0\n");
     hexed::printers::info.printers.clear();
     hexed::Mat<3> correct_sum_vertices = hexed::Mat<3>::Zero();
     int correct_n_car_after = 0;
@@ -113,17 +115,24 @@ TEST_CASE("mesh I/O") {
     hexed::Gauss_legendre basis(row_size);
     hexed::Mat<> weights = hexed::math::pow_outer(basis.node_weights(), 2);
     std::shared_ptr<hexed::Surface_geom> geom = std::make_shared<hexed::brep::Geom_2d>("../test_assets/arc.iges", 1024);
+    hexed::printers::error("1\n");
     { // create a mesh and write it to a file
       hexed::Accessible_mesh mesh({1, 4, 2, hexed::config::max_row_size - 1}, hexed::laminar);
       std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
       for (int i = 0; i < 4; ++i) bcs.emplace_back(new hexed::Copy);
       mesh.add_tree(bcs, .8, hexed::Mat<2>{0.1, 0.2});
+      hexed::printers::error("2\n");
       mesh.update();
+      hexed::printers::error("3\n");
       mesh.update([](hexed::Element& elem){return elem.nominal_position()[0] != elem.nominal_position()[1];});
+      hexed::printers::error("4\n");
       mesh.set_surface(geom, std::make_shared<hexed::Nonpenetration>(), hexed::Mat<2>{0.101, 0.201});
+      hexed::printers::error("5\n");
       mesh.plan_adaptation([](hexed::Element& elem, int i_dim){return elem.has_wall();},
                            [](hexed::Element&, int){return false;}, true);
+      hexed::printers::error("6\n");
       mesh.execute_adaptation();
+      hexed::printers::error("7\n");
       REQUIRE(mesh.categorized_elements(0).size() == 6);
       REQUIRE(mesh.categorized_elements(1).size() == 13);
       mesh.write("io_test");
@@ -132,6 +141,7 @@ TEST_CASE("mesh I/O") {
       // to check vertex position
       // also check that the area of the mesh adds up to a .8 by .8 square
       // with a quarter disk of radius .1 taken out of it.
+      hexed::printers::error("6\n");
       double area = 0;
       auto& elems = mesh.elements();
       for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
@@ -152,6 +162,7 @@ TEST_CASE("mesh I/O") {
         if (elems[i_elem].deformed()) ++correct_n_def_after;
         else                          ++correct_n_car_after;
       }
+      hexed::printers::error("7\n");
     }
     { // read the above mesh from the file and check that it's the same
       std::vector<std::shared_ptr<hexed::Flow_bc>> extr_bcs;
@@ -165,6 +176,7 @@ TEST_CASE("mesh I/O") {
       int rl1 = 0;
       int rl2 = 0;
       int rl3 = 0;
+      hexed::printers::error("8\n");
       hexed::Mat<3> sum_vertices = hexed::Mat<3>::Zero();
       double area = 0;
       for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
@@ -197,52 +209,58 @@ TEST_CASE("mesh I/O") {
       }
       REQUIRE(n_car_after == correct_n_car_after);
       REQUIRE(n_def_after == correct_n_def_after);
+      hexed::printers::error("9\n");
     }
   }
+  hexed::world_barrier();
 }
 
 TEST_CASE("masking") {
-  hexed::Accessible_mesh mesh({2, 4, 2, 2}, hexed::laminar);
-  hexed::Gauss_legendre basis(2);
-  std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
-  for (int i = 0; i < 4; ++i) bcs.emplace_back(new hexed::Copy);
-  mesh.add_tree(bcs, 1.);
-  mesh.update();
-  mesh.update([](hexed::Element& elem){return elem.nominal_position()[0] == elem.nominal_position()[1];});
-  SECTION("initial mask") {
-    mesh.reset_masks();
-    hexed::Accessible_mesh::Masked_mesh(mesh, basis);
-    hexed::Accessible_mesh::Masked_mesh masked(mesh, basis);
-    auto& elems = mesh.elements();
-    REQUIRE(masked.kernel_mesh.n_dim == 2);
-    REQUIRE(masked.kernel_mesh.row_size == 2);
-    int n_masked = 0;
-    for (int i_elem = 0; i_elem < elems.size(); ++i_elem) n_masked += elems[i_elem].mask();
-    REQUIRE(n_masked == 10);
-    CHECK(masked.kernel_mesh.elems.size() == 10);
-    CHECK(masked.kernel_mesh.car_connections.size() == 28);
-    CHECK(masked.kernel_mesh.def_connections.size() == 0);
-    CHECK(masked.kernel_mesh.face_refinements.size() == 4);
-    CHECK(masked.bound_cons.size()  == 12);
-  }
-  SECTION("custom mask") {
-    mesh.reset_masks();
-    hexed::Accessible_mesh::Masked_mesh(mesh, basis);
-    hexed::Accessible_mesh::Masked_mesh masked(mesh, basis, [](hexed::Element& elem){
-      return elem.shape().vertex(3).point({})[1] < .501;
-    });
-    auto& elems = mesh.elements();
-    int n_masked = 0;
-    for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-      n_masked += elems[i_elem].mask();
+  hexed::printers::log("start masking test case\n");
+  if (hexed::world_rank() == 0) {
+    hexed::Accessible_mesh mesh({2, 4, 2, 2}, hexed::laminar);
+    hexed::Gauss_legendre basis(2);
+    std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
+    for (int i = 0; i < 4; ++i) bcs.emplace_back(new hexed::Copy);
+    mesh.add_tree(bcs, 1.);
+    mesh.update();
+    mesh.update([](hexed::Element& elem){return elem.nominal_position()[0] == elem.nominal_position()[1];});
+    SECTION("initial mask") {
+      mesh.reset_masks();
+      hexed::Accessible_mesh::Masked_mesh(mesh, basis);
+      hexed::Accessible_mesh::Masked_mesh masked(mesh, basis);
+      auto& elems = mesh.elements();
+      REQUIRE(masked.kernel_mesh.n_dim == 2);
+      REQUIRE(masked.kernel_mesh.row_size == 2);
+      int n_masked = 0;
+      for (int i_elem = 0; i_elem < elems.size(); ++i_elem) n_masked += elems[i_elem].mask();
+      REQUIRE(n_masked == 10);
+      CHECK(masked.kernel_mesh.elems.size() == 10);
+      CHECK(masked.kernel_mesh.car_connections.size() == 28);
+      CHECK(masked.kernel_mesh.def_connections.size() == 0);
+      CHECK(masked.kernel_mesh.face_refinements.size() == 4);
+      CHECK(masked.bound_cons.size()  == 12);
     }
-    REQUIRE(n_masked == 5);
-    REQUIRE(masked.kernel_mesh.elems.size() == 5);
-    REQUIRE(masked.kernel_mesh.car_elems.size() == 5);
-    REQUIRE(masked.kernel_mesh.def_elems.size() == 0);
-    REQUIRE(masked.kernel_mesh.car_connections.size() == 16);
-    REQUIRE(masked.kernel_mesh.def_connections.size() == 0);
-    REQUIRE(masked.kernel_mesh.face_refinements.size() == 3);
-    REQUIRE(masked.bound_cons.size() == 6);
+    SECTION("custom mask") {
+      mesh.reset_masks();
+      hexed::Accessible_mesh::Masked_mesh(mesh, basis);
+      hexed::Accessible_mesh::Masked_mesh masked(mesh, basis, [](hexed::Element& elem){
+        return elem.shape().vertex(3).point({})[1] < .501;
+      });
+      auto& elems = mesh.elements();
+      int n_masked = 0;
+      for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+        n_masked += elems[i_elem].mask();
+      }
+      REQUIRE(n_masked == 5);
+      REQUIRE(masked.kernel_mesh.elems.size() == 5);
+      REQUIRE(masked.kernel_mesh.car_elems.size() == 5);
+      REQUIRE(masked.kernel_mesh.def_elems.size() == 0);
+      REQUIRE(masked.kernel_mesh.car_connections.size() == 16);
+      REQUIRE(masked.kernel_mesh.def_connections.size() == 0);
+      REQUIRE(masked.kernel_mesh.face_refinements.size() == 3);
+      REQUIRE(masked.bound_cons.size() == 6);
+    }
   }
+  hexed::printers::log("end masking test case\n");
 }
