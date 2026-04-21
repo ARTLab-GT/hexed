@@ -1891,7 +1891,6 @@ void Accessible_mesh::connect_new() {
     }
   }
   #endif
-  if (world_rank() != 0) HEXED_ASSERT(is_distributed(), "distributed mesh not recognized as such")
   for (int send_rank = 0; send_rank < (is_distributed() ? world_size() : 1); ++send_rank) {
     if (world_rank() == send_rank) {
       std::vector<Int> n_cons(world_size(), 0);
@@ -2430,10 +2429,12 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
   {
     std::array<Int, 2> recv_buf = {changed, elems.size()};
     #if HEXED_USE_MPI
-    Stopwatch_tree::Starter starter(_stopwatch["adapt"]["plan"]["reduction"]);
-    ++_stopwatch["adapt"]["plan"]["reduction"].work_units_completed;
-    std::array<Int, 2> send_buf = recv_buf;
-    MPI_Allreduce(send_buf.data(), recv_buf.data(), 2, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
+    if (is_distributed()) {
+      Stopwatch_tree::Starter starter(_stopwatch["adapt"]["plan"]["reduction"]);
+      ++_stopwatch["adapt"]["plan"]["reduction"].work_units_completed;
+      std::array<Int, 2> send_buf = recv_buf;
+      MPI_Allreduce(send_buf.data(), recv_buf.data(), 2, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
+    }
     #endif
     if (!recv_buf[0]) return {0, 0, recv_buf[1], !!recv_buf[0]};
   }
@@ -2522,7 +2523,7 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     }
     #if HEXED_USE_MPI
     int send_changed = changed;
-    MPI_Allreduce(&send_changed, &changed, 1, MPI_INT, MPI_LOR, MPI_COMM_WORLD);
+    if (is_distributed()) MPI_Allreduce(&send_changed, &changed, 1, MPI_INT, MPI_LOR, MPI_COMM_WORLD);
     #endif
     ++_stopwatch["adapt"]["plan"]["smooth"].work_units_completed;
   }
@@ -2563,7 +2564,7 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
   std::array<Int, 4> recv_buf {Int(std::round(n_refine)), Int(std::round(n_coarsen)),
                                Int(std::round(elems.size() + n_refine - n_coarsen)), changed};
   #if HEXED_USE_MPI
-  {
+  if (is_distributed()) {
     Stopwatch_tree::Starter starter(_stopwatch["adapt"]["plan"]["reduction"]);
     ++_stopwatch["adapt"]["plan"]["reduction"].work_units_completed;
     std::array<Int, 4> send_buf = recv_buf;
@@ -3103,7 +3104,7 @@ Storage_params read_params(std::string file_name) {
 
 void Accessible_mesh::write(std::string name) {
   H5::H5File file(name + ".mesh.h5", H5F_ACC_TRUNC);
-  #if !HEXED_USE_MPI
+  if (is_distributed()) return;
   hdf5_utils::add_attr(file, "version_major", config::version_major);
   hdf5_utils::add_attr(file, "version_minor", config::version_minor);
   hdf5_utils::add_attr(file, "version_patch", config::version_patch);
@@ -3201,7 +3202,6 @@ void Accessible_mesh::write(std::string name) {
     all_elems[i_elem].active_shape().record = 0;
     all_elems[i_elem].active_shape().is_new = false;
   }
-  #endif
 }
 
 Accessible_mesh::Accessible_mesh(std::string file_name, std::vector<std::shared_ptr<Flow_bc>> extremal_bcs,

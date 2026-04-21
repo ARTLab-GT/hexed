@@ -40,7 +40,7 @@ class Hexed(bu.C_project):
             "version_major": bu.Option(version_components[0], convert=int, force=True),
             "version_minor": bu.Option(version_components[1], convert=int, force=True),
             "version_patch": bu.Option(version_components[2], convert=int, force=True),
-            "n_test_procs": bu.Option(1, convert=int, assertions=bu.assert_nonneg),
+            "n_test_procs": bu.Option(4, convert=int, assertions=bu.assert_nonneg),
         })
         is_release = self.builder.options["build_mode"] == "release"
         self.builder.add_options({
@@ -199,8 +199,8 @@ class Hexed(bu.C_project):
         args = [self.bdir + "bin/hexed_test", self.builder.options["test_args"]]
         if self.builder.options["gdb"]:
             args = ["gdb", "--args"] + args
-        if self.builder.options["compiler"] == "openmpi":
-            args = ["mpirun", "-np", str(self.builder.options["n_test_procs"])] + args
+        if self.builder.options["compiler"] == "mpicc":
+            args = ["mpirun", "-mca", "osc", "pt2pt", "-np", str(self.builder.options["n_test_procs"])] + args
         if self.builder.options["valgrind"]:
             args = [
                 "valgrind",

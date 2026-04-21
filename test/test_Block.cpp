@@ -195,7 +195,7 @@ TEST_CASE("Block") {
         }
       }
     }
-    face.visualize("default", "vertex_interp_face0");
+    face.visualize("default", hexed::str_cat("vertex_interp_face0_rank", hexed::world_rank()));
     auto pos2 = [](double pos0, double pos1){return 4.*pos0 - 2.*pos0*pos0 - 2*pos1 + 1.*pos1*pos1;};
     for (auto& vert : verts) {
       auto p = vert.point({});
@@ -210,7 +210,7 @@ TEST_CASE("Block") {
       }
     }
     face.reset();
-    face.visualize("default", "vertex_interp_face1");
+    face.visualize("default", hexed::str_cat("vertex_interp_face1", hexed::world_rank()));
     // test `set_points`
     std::vector<hexed::next::Vertex> verts1;
     verts1.emplace_back(hexed::Mat<3>::Zero(), 5);

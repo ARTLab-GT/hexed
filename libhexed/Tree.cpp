@@ -1798,18 +1798,18 @@ void Tree::_interchange_aniso_ref() {
 
 void Tree::_collapse_aniso_ref() {
   if (is_leaf()) return;
-  bool collapse = true;
-  while (collapse) {
+  while (true) {
     for (int i_child = 0; i_child < _n_vert(); ++i_child) {
       if (!_storage.reader().child_addr(i_child).is_local()) return;
       auto child = _storage.child_ptr(i_child);
-      collapse = collapse && !child->is_leaf();
+      if (child->is_leaf()) return;
       for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
-        collapse = collapse && !child->_get_connection(i_face);
+        if (child->_get_connection(i_face)) return;
       }
       for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-        collapse = collapse && !(child->is_refined(i_dim) && is_refined(i_dim));
+        if (child->is_refined(i_dim) && is_refined(i_dim)) return;
       }
+      for (Address c : child->info().unique_children()) if (!c.is_local()) return;
     }
     for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
       bool any = false;
@@ -1818,14 +1818,12 @@ void Tree::_collapse_aniso_ref() {
         any = any || _storage.child_ptr(i_child)->is_refined(i_dim);
         all = all && _storage.child_ptr(i_child)->is_refined(i_dim);
       }
-      collapse = collapse && (any == all);
+      if (any != all) return;
     }
-    if (collapse) {
-      for (int i_child = 0; i_child < _n_vert(); ++i_child) {
-        auto child = _storage.child_ptr(i_child)->_storage.child_ptr(i_child);
-        _storage.set_child(i_child, child);
-        child->_storage.set_parent(*this);
-      }
+    for (int i_child = 0; i_child < _n_vert(); ++i_child) {
+      auto child = _storage.child_ptr(i_child)->_storage.child_ptr(i_child);
+      _storage.set_child(i_child, child);
+      child->_storage.set_parent(*this);
     }
   }
 }
