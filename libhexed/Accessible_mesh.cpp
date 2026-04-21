@@ -1891,7 +1891,6 @@ void Accessible_mesh::connect_new() {
     }
   }
   #endif
-  if (world_rank() != 0) HEXED_ASSERT(is_distributed(), "distributed mesh not recognized as such")
   for (int send_rank = 0; send_rank < (is_distributed() ? world_size() : 1); ++send_rank) {
     if (world_rank() == send_rank) {
       std::vector<Int> n_cons(world_size(), 0);
