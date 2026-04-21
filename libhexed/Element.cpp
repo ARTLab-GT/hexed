@@ -37,9 +37,13 @@ Element::Element(Storage_params params_arg, Tree& t, bool is_def)
   _vertex_data(0) = 0;
   for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) _vertex_data(0) += 1./nominal_shape(i_dim);
   _vertex_data(0) = 1./_vertex_data(0);
+  _is_extruded = tree->is_graft();
 }
 
-bool Element::is_extruded() {return tree.value().is_graft();}
+bool Element::is_extruded() {
+  return _is_extruded;
+}
+
 Storage_params Element::storage_params() const {return params;}
 
 Array<double> Element::position(const Basis& basis) const {
@@ -215,7 +219,7 @@ int Element::_get_i_bf() {
 }
 
 int Element::boundary_face() {
-  if (!is_extruded()) return -1;
+  if (!_fake_shape.use_count()) return -1;
   int i_bf = _get_i_bf();
   if (i_bf >= 0) if (_shape->glued_to_face(i_bf)) return i_bf;
   return -1;

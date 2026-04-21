@@ -3007,7 +3007,9 @@ Accessible_mesh::Masked_mesh::Masked_mesh(Accessible_mesh& mesh, const Basis& ba
     .is_distributed = mesh.is_distributed(),
   }
 {
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < mesh.elems.size(); ++i_elem) {
     if (mesh.elems[i_elem].mask() >= mesh._mask_levels - 1 && mask(mesh.elems[i_elem])) {
       mesh.elems[i_elem].set_mask(mesh._mask_levels);
@@ -3047,7 +3049,9 @@ Accessible_mesh::Masked_mesh::Masked_mesh(Accessible_mesh& mesh, const Basis& ba
 
 void Accessible_mesh::reset_masks() {
   _mask_levels = 0;
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     elems[i_elem].set_mask(0);
   }
@@ -3060,7 +3064,7 @@ std::vector<std::unique_ptr<Accessible_mesh::Masked_mesh>> Accessible_mesh::pret
   while (masks.back()->kernel_mesh.elems.size()) {
     auto predicate = [this, iso](Element& elem){
       int level;
-      if (elem.tree->is_graft()) {
+      if (elem.is_extruded()) {
         Array<int> arl = elem.tree->anisotropic_refinement_level();
         level = params.n_dim*arl.extreme(1) - arl.sum();
       } else {

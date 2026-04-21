@@ -309,10 +309,12 @@ Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
   stopwatch.emplace("write restart", "restart file");
   stopwatch.emplace("jacobian calculation", "update");
   stopwatch["jacobian calculation"].emplace("local", "(element*update)");
+  stopwatch["jacobian calculation"].emplace("barrier", "barrier");
   stopwatch["jacobian calculation"].emplace("transfer", "update");
   stopwatch["jacobian calculation"].emplace("prolong/restrict", "update");
   stopwatch["jacobian calculation"].emplace("boundary", "update");
   stopwatch["jacobian calculation"].emplace("neighbor", "update");
+  stopwatch["jacobian calculation"].emplace("masking", "update");
   stopwatch.emplace("integrals", "integral");
   stopwatch["integrals"].emplace("field", "integral");
   stopwatch["integrals"]["field"].emplace("reduction", "integral");
@@ -396,8 +398,13 @@ void Solver::write_state(std::string file_name) {
 }
 
 void Solver::calc_jacobian() {
-  _preti_masks = acc_mesh->preti_masks(basis, _namespace->get<int>("preti"));
   Stopwatch_tree::Starter starter(stopwatch["jacobian calculation"]);
+  stopwatch["jacobian calculation"]["masking"].start();
+  _preti_masks = acc_mesh->preti_masks(basis, _namespace->get<int>("preti"));
+  stopwatch["jacobian calculation"]["masking"].pause();
+  stopwatch["jacobian calculation"]["barrier"].start();
+  if (acc_mesh->is_distributed()) world_barrier();
+  stopwatch["jacobian calculation"]["barrier"].pause();
   // compute element jacobians
   auto& elements = acc_mesh->elements();
   stopwatch["jacobian calculation"]["local"].start();
