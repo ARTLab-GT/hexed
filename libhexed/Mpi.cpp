@@ -11,7 +11,7 @@ Mpi::Mpi(int argc, char** argv) {
   int provided_threading;
   MPI_Init_thread(&argc, &argv, requested_threading, &provided_threading);
   HEXED_ASSERT(requested_threading <= provided_threading,
-               "This MPI implementation does not provide sufficient thread support.")
+               "This MPI implementation does not provide sufficient thread support.", assert::Not_implemented_error)
   MPI_Win_create_dynamic(MPI_INFO_NULL, MPI_COMM_WORLD, &_dyn_win);
   #else
   _dyn_win = 0;
