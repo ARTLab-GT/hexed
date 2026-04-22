@@ -44,6 +44,8 @@ namespace tag {
   const int send_elem /*************************/ = 5;
   const int send_shape /************************/ = 6;
   const int rf_construct /**********************/ = 7;
+  const int n_cons /****************************/ = 8;
+  const int remote_face_plan /******************/ = 9;
 }
 
 }

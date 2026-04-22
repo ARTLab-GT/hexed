@@ -451,7 +451,7 @@ Sometimes, only coarsening will be allowed; see \ref allow_refinement ."}
 adapt_freq = 10^4
 {"
 Every `shock_adapt_freq` iterations AMR will be performed only on elements that contain shocks.
-This helps maintain stability without allowing runaway refinement. \see \ref shock_refine_if
+This helps maintain stability without allowing runaway refinement.
 "}
 shock_adapt_freq = 1000
 
@@ -602,7 +602,7 @@ Like \ref final_refine_if, this is also anisotropic.
 "}
 final_unrefine_if = {(!has_wall & (ref_level > init_ref_level))}
 
-{"The minimum ratio of the element size to the shock capturing width in \ref shock_refine_if "shock refinement"."}
+{"The minimum ratio of the element size to the shock capturing width in \ref shock_adapt_freq "shock refinement"."}
 shock_refinement_floor = 1.5
 {"For the purpose of shock refinement, elements will be considered to have shocks if their artificial viscosity forcing
 exceeds `shock_refinement_threshold` times the local shock capturing width times the local flow speed."}
