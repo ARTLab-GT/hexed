@@ -879,7 +879,7 @@ Tree::Storage::Storage(Dynamic_window& win, int n_dim)
 , _reader(n_dim, _segment.data())
 {
   HEXED_ASSERT(win.segment_size() == rma_size(n_dim), "Window segment size is wrong.")
-  for (int i = 0; i < win.segment_size(); ++i) _segment.data()[i] = std::byte{0};
+  for (Int i = 0; i < rma_size(n_dim); ++i) _segment.data()[i] = std::byte{0};
 }
 
 void Tree::Storage::set_ref_level(Array<int> ref_level) {

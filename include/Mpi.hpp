@@ -35,6 +35,10 @@ int world_rank();
 int world_size();
 //! \brief If compiled with MPI, performs a barrier on `MPI_COMM_WORLD`. If not, does nothing.
 void world_barrier();
+//! \brief Convertes a memory address to an MPI address.
+//! \details if compiled with MPI, calls `MPI_Get_address`.
+//! Otherwise, just casts the pointer to an `Mpi_ptr`.
+Mpi_ptr get_mpi_address(void* ptr);
 
 //! \brief Global list of all tags used in MPI send/receive calls to prevent collisions.
 //! \details I originally tried to implement this as an `enum`, but that ended up requiring annoying type conversions.
