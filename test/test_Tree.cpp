@@ -1038,8 +1038,10 @@ TEST_CASE("Tree") {
       for (int i = 0; i < 4; ++i) {
         REQUIRE(trees0[i]->info().find_neighbor(1).address() == trees1[i]);
         REQUIRE(trees1[i]->info().find_neighbor(0).address() == trees0[i]);
-        REQUIRE_THAT(trees0[i]->info().find_neighbors(1), Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{trees1[i]}));
-        REQUIRE_THAT(trees1[i]->info().find_neighbors(0), Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{trees0[i]}));
+        REQUIRE_THAT(trees0[i]->info().find_neighbors(1),
+                     Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{trees1[i]}));
+        REQUIRE_THAT(trees1[i]->info().find_neighbors(0),
+                     Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{trees0[i]}));
         cn = trees0[i]->info().find_connection_neighbors(1);
         REQUIRE_THAT(cn.trees[0], Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>(4, trees0[i])));
         REQUIRE_THAT(cn.trees[1], Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>(4, trees1[i])));
@@ -1278,7 +1280,8 @@ TEST_CASE("Tree") {
       REQUIRE(tree.info().find_neighbor(2).address() == graft0);
       REQUIRE(graft0->info().find_neighbor(5).address() == &tree);
       REQUIRE(graft1->info().find_neighbor(5).address() == &tree);
-      REQUIRE_THAT(tree.info().find_neighbors(2), Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0, graft1}));
+      REQUIRE_THAT(tree.info().find_neighbors(2),
+                   Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0, graft1}));
       SECTION("multiple graft addressing") {
         hexed::Tree::Address addr(*graft0);
         auto info = addr.info();
