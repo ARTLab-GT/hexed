@@ -20,7 +20,8 @@ TEST_CASE("Remote_face") {
   }
   SECTION("connected") {
     if (hexed::world_size() > 2 && hexed::world_rank() == 2) {
-      hexed::Tree tree(2, .7);
+      hexed::Tree::Container container(2);
+      hexed::Tree& tree = container.create(.7);
       hexed::Element elem(params, tree, false);
       tree.set_element_index(60);
       hexed::Face& face = elem.face(2);

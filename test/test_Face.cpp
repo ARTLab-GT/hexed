@@ -13,7 +13,8 @@ TEST_CASE("Face") {
   REQUIRE(!f.associated());
   REQUIRE(f.element() == nullptr);
   REQUIRE(f.fqpoint_data().size() == params.face_size(true));
-  hexed::Tree tree(3, 1.);
+  hexed::Tree::Container container(3);
+  hexed::Tree& tree = container.create(1.);
   hexed::Element elem0(params, tree, false);
   hexed::Element elem1(params, tree, false);
   f.associate(elem0);

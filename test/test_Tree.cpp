@@ -86,7 +86,8 @@ TEST_CASE("Tree") {
   REQUIRE(children[1]->children().empty());
 
   SECTION("Storage") {
-    hexed::Tree::Storage storage2(2, true);
+    hexed::Dynamic_window win(hexed::Tree::Storage::size(2), 1, 2);
+    hexed::Tree::Storage storage2(win, 2);
     // initial checks
     REQUIRE(!storage2.reader().any_parent());
     REQUIRE(!storage2.has_children());
@@ -99,7 +100,7 @@ TEST_CASE("Tree") {
     hexed::Tree& parent = container2.create(1.);
     storage2.set_parent(parent);
     hexed::Tree& child0 = container2.create(1.);
-    std::shared_ptr<hexed::Tree> child3 = std::make_shared<hexed::Tree>(2, 1.);
+    std::shared_ptr<hexed::Tree> child3 = std::make_shared<hexed::Tree>(win, 2, 1.);
     storage2.allocate_children();
     storage2.set_child(0, child0);
     storage2.set_child(3, child3);

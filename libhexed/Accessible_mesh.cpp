@@ -1791,7 +1791,7 @@ void Accessible_mesh::add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bc
   HEXED_ASSERT(!_tree, "Each `Mesh` may only contain one tree.")
   HEXED_ASSERT(int(extremal_bcs.size()) == 2*params.n_dim, "`extremal_bcs` has wrong number of elements.")
   bound_conds = extremal_bcs;
-  _tree = &_container.create(params.n_dim, root_size, origin);
+  _tree = &_container.create(root_size, origin);
   _container.update_indices();
   auto& elem = _add_element(*_tree, false);
   for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {

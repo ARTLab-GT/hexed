@@ -249,6 +249,7 @@ class Tree : public Mortal {
     void set_target_rank(int);
     std::byte* data();
     int size() const;
+    static int size(int n_dim);
     inline Reader reader() {return _reader;}
     inline const Reader& reader() const {return _reader;}
     inline Dynamic_window::Segment& window_segment() {return _segment;}

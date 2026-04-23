@@ -879,6 +879,7 @@ Tree::Storage::Storage(Dynamic_window& win, int n_dim)
 , _reader(n_dim, _segment.data())
 {
   HEXED_ASSERT(win.segment_size() == rma_size(n_dim), "Window segment size is wrong.")
+  for (int i = 0; i < win.segment_size(); ++i) _segment.data()[i] = std::byte{0};
 }
 
 void Tree::Storage::set_ref_level(Array<int> ref_level) {
@@ -988,6 +989,8 @@ std::byte* Tree::Storage::data() {
 int Tree::Storage::size() const {
   return rma_size(_n_dim);
 }
+
+int Tree::Storage::size(int n_dim) {return rma_size(n_dim);}
 
 Int Tree::Container::size() const {return _trees.size();}
 
@@ -1696,7 +1699,8 @@ std::vector<Tree*> Tree::_refine(std::vector<bool> dims) {
       coords[i_dim] *= 2;
       coords[i_dim] += math::row_coordinate(n_dim, 2, i_dim, i_child);
     }
-    auto child = std::make_shared<Tree>(n_dim, _root_sz, _orig, ref_level, coords);
+    auto& win = _storage.window_segment().window();
+    auto child = std::make_shared<Tree>(win, n_dim, _root_sz, _orig, ref_level, coords);
     child->_storage.set_parent(*this);
     for (int j_child = 0; j_child < n_child; ++j_child) {
       bool assign = true;

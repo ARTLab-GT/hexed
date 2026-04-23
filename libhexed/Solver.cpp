@@ -1654,7 +1654,8 @@ void Solver::integrate_surface(std::string expr, int bc_sn) {
   const int nq = params.n_qpoint();
   const int nfq = nq/basis.row_size;
   auto bc_cons {acc_mesh->boundary_connections()};
-  Tree dummy_tree(nd, 1);
+  Tree::Container dummy_container(nd);
+  Tree& dummy_tree = dummy_container.create(1);
   Element dummy_elem(params, dummy_tree, true);
   next::Mesh_blocks dummy_blocks(nd, basis);
   dummy_elem.create_shape(dummy_blocks);
