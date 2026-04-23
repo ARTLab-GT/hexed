@@ -8,14 +8,15 @@
 namespace hexed {
 
 #if HEXED_USE_MPI
+//! \brief the `MPI_Datatype` for sending a `hexed::Int`
 const MPI_Datatype mpi_Int = MPI_LONG;
 typedef MPI_Win Window_t;
 typedef MPI_Aint Mpi_ptr;
-const Mpi_ptr Mpi_nullptr = 0;
+const Mpi_ptr mpi_nullptr = 0;
 #else
 typedef int Window_t;
 typedef std::uintptr_t Mpi_ptr;
-const Mpi_ptr Mpi_nullptr = reinterpret_cast<Mpi_ptr>(nullptr);
+const Mpi_ptr mpi_nullptr = reinterpret_cast<Mpi_ptr>(nullptr);
 #endif
 
 class Mpi {
@@ -35,6 +36,8 @@ int world_size();
 //! \brief If compiled with MPI, performs a barrier on `MPI_COMM_WORLD`. If not, does nothing.
 void world_barrier();
 
+//! \brief Global list of all tags used in MPI send/receive calls to prevent collisions.
+//! \details I originally tried to implement this as an `enum`, but that ended up requiring annoying type conversions.
 namespace tag {
   const int null /******************************/ = 0;
   const int update_inds_next /******************/ = 1;
@@ -44,6 +47,8 @@ namespace tag {
   const int send_elem /*************************/ = 5;
   const int send_shape /************************/ = 6;
   const int rf_construct /**********************/ = 7;
+  const int n_cons /****************************/ = 8;
+  const int remote_face_plan /******************/ = 9;
 }
 
 }

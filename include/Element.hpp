@@ -38,6 +38,7 @@ class Element : public Kernel_element, public Mortal {
   std::array<double*, 6> faces; //!< layout: [2*i_dim + face_sign][i_var][i_qpoint]
   int _mask;
   bool _is_def;
+  bool _is_extruded;
   // may contain a fake element that `this` is a subset of
   std::shared_ptr<next::Element_shape> _fake_shape;
   std::vector<Face> _faces;

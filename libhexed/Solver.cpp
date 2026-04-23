@@ -306,6 +306,15 @@ Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
   stopwatch["visualization"].emplace("surface wireframe", "surface face");
   stopwatch["visualization"].emplace("contour", "element");
   stopwatch["visualization"].emplace("barrier", "barrier");
+  stopwatch.emplace("write restart", "restart file");
+  stopwatch.emplace("jacobian calculation", "update");
+  stopwatch["jacobian calculation"].emplace("local", "(element*update)");
+  stopwatch["jacobian calculation"].emplace("barrier", "barrier");
+  stopwatch["jacobian calculation"].emplace("transfer", "update");
+  stopwatch["jacobian calculation"].emplace("prolong/restrict", "update");
+  stopwatch["jacobian calculation"].emplace("boundary", "update");
+  stopwatch["jacobian calculation"].emplace("neighbor", "update");
+  stopwatch["jacobian calculation"].emplace("masking", "update");
   stopwatch.emplace("integrals", "integral");
   stopwatch["integrals"].emplace("field", "integral");
   stopwatch["integrals"]["field"].emplace("reduction", "integral");
@@ -348,7 +357,7 @@ void Solver::read_mesh(std::string file_name, std::vector<std::shared_ptr<Flow_b
 
 void Solver::read_state(std::string file_name) {
   auto& elems = acc_mesh->elements();
-  H5::H5File file(file_name + ".state.h5", H5F_ACC_RDONLY);
+  H5::H5File file(str_cat(file_name, "_rank", world_rank(), ".state.h5"), H5F_ACC_RDONLY);
   hsize_t n_elem = elems.size();
   hsize_t n_var = params.n_var_numeric();
   hsize_t n_qpoint = params.n_qpoint();
@@ -367,8 +376,9 @@ void Solver::read_state(std::string file_name) {
 }
 
 void Solver::write_state(std::string file_name) {
+  Stopwatch_tree::Starter starter(stopwatch["write restart"]);
   auto& elems = acc_mesh->elements();
-  H5::H5File file(file_name + ".state.h5", H5F_ACC_TRUNC);
+  H5::H5File file(str_cat(file_name, "_rank", world_rank(), ".state.h5"), H5F_ACC_TRUNC);
   hsize_t n_elem = elems.size();
   hsize_t n_var = params.n_var_numeric();
   hsize_t n_qpoint = params.n_qpoint();
@@ -384,9 +394,11 @@ void Solver::write_state(std::string file_name) {
     dspace.selectHyperslab(H5S_SELECT_SET, elem_dims, offset, stride, block);
     dset.write(elems[i_elem].state(), H5::PredType::NATIVE_DOUBLE, mspace, dspace);
   }
+  ++stopwatch["write restart"].work_units_completed;
 }
 
 void Solver::calc_jacobian() {
+  Stopwatch_tree::Starter starter(stopwatch["jacobian calculation"]);
   _preti_masks = acc_mesh->preti_masks(basis, _namespace->get<int>("preti"));
   // compute element jacobians
   auto& elements = acc_mesh->elements();
@@ -910,7 +922,9 @@ void Solver::_update_recursive(int preti_level, double safety) {
         compute_euler(km, opts);
       }
       // note that function call must come first to ensure it is evaluated despite short-circuiting
+      stopwatch["flow equations"].pause();
       fixed = fix_nonphysical() || fixed;
+      stopwatch["flow equations"].start();
       stopwatch.work_units_completed += km.elems.size();
       #if HEXED_OBSESSIVE_TIMING
       stopwatch["flow equations"]["cartesian"].work_units_completed += km.car_elems.size();
@@ -1246,6 +1260,7 @@ void Solver::compute_spectral_uncertainty() {
   double total_sq_flux = 1;
   double total_area = 1;
   if (visc.is_viscous) {
+    stopwatch["uncertainty estimation"].pause();
     Stopwatch_tree::Starter starter(stopwatch["residual computation"]);
     total_sq_flux = 0;
     total_area = 0;
@@ -1292,6 +1307,7 @@ void Solver::compute_spectral_uncertainty() {
     };
     compute_navier_stokes(_kernel_mesh(), opts, bc_fun, visc, therm_cond, stke_amb, std_amb);
     stopwatch["residual computation"].work_units_completed += elems.size();
+    stopwatch["uncertainty estimation"].start();
   }
   stopwatch["uncertainty estimation"].work_units_completed += elems.size();
   _namespace->assign("rms_flux", std::sqrt(total_sq_flux/total_area));
@@ -1415,11 +1431,14 @@ bool Solver::fix_nonphysical() {
   if (_namespace->get<int>("vis_field")) {
     std::string wd = _namespace->get<std::string>("working_dir");
     std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
+    stopwatch["fix nonphysical"].pause();
     visualize_field("default", str_cat(wd, "nonphysical_rank", world_rank()), vis_expr);
     if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
       visualize_field("default", str_cat(wd, "nonphysical_iter", total_iter, "_rank", world_rank()), vis_expr);
       _last_fix_vis_iter = total_iter;
     }
+    stopwatch["fix nonphysical"].start();
+    if (world_rank() == 0) printers::info("\n");
   }
   compute_write_face(_kernel_mesh());
   double max_safety = _namespace->get<double>("fix_nonphysical_max_safety");
@@ -1635,7 +1654,8 @@ void Solver::integrate_surface(std::string expr, int bc_sn) {
   const int nq = params.n_qpoint();
   const int nfq = nq/basis.row_size;
   auto bc_cons {acc_mesh->boundary_connections()};
-  Tree dummy_tree(nd, 1);
+  Tree::Container dummy_container(nd);
+  Tree& dummy_tree = dummy_container.create(1);
   Element dummy_elem(params, dummy_tree, true);
   next::Mesh_blocks dummy_blocks(nd, basis);
   dummy_elem.create_shape(dummy_blocks);

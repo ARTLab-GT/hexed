@@ -154,18 +154,10 @@ void Case::_update_monitors() {
   }
 }
 
-void Case::_send_orders(std::string orders) {
-  #if HEXED_USE_MPI
-  HEXED_ASSERT(world_rank() == 0, "Can only send orders from the root process.")
-  Int size = orders.size();
-  MPI_Bcast(&size, 1, mpi_Int, 0, MPI_COMM_WORLD);
-  MPI_Bcast(orders.data(), size, MPI_CHAR, 0, MPI_COMM_WORLD);
-  #endif
-}
-
 void Case::_cheap_barrier() {
   #if HEXED_USE_MPI
   // first poll a non-blocking barrier at regular intervals to keep the CPU free
+  Stopwatch_tree::Starter starter(_input.stopwatch()["cheap barrier"]);
   MPI_Request request;
   int flag = 0;
   MPI_Ibarrier(MPI_COMM_WORLD, &request);
@@ -175,6 +167,18 @@ void Case::_cheap_barrier() {
   }
   // now call a blocking barrier to make sure all ranks leave `_cheap_barrier` synchronized
   MPI_Barrier(MPI_COMM_WORLD);
+  ++_input.stopwatch()["cheap barrier"].work_units_completed;
+  #endif
+}
+
+void Case::_send_orders(std::string orders) {
+  #if HEXED_USE_MPI
+  HEXED_ASSERT(world_rank() == 0, "Can only send orders from the root process.")
+  Stopwatch_tree::Starter starter(_input.stopwatch()["pass instructions"]);
+  Int size = orders.size();
+  MPI_Bcast(&size, 1, mpi_Int, 0, MPI_COMM_WORLD);
+  MPI_Bcast(orders.data(), size, MPI_CHAR, 0, MPI_COMM_WORLD);
+  ++_input.stopwatch()["pass instructions"].work_units_completed;
   #endif
 }
 
@@ -182,10 +186,15 @@ void Case::_exec_orders() {
   #if HEXED_USE_MPI
   HEXED_ASSERT(world_rank() > 0, "The root process cannot `_exec_orders()`.")
   while (true) {
-    Int size;
-    MPI_Bcast(&size, 1, mpi_Int, 0, MPI_COMM_WORLD);
-    std::string orders(size, '\0');
-    MPI_Bcast(orders.data(), size, MPI_CHAR, 0, MPI_COMM_WORLD);
+    std::string orders;
+    {
+      Stopwatch_tree::Starter starter(_input.stopwatch()["pass instructions"]);
+      Int size;
+      MPI_Bcast(&size, 1, mpi_Int, 0, MPI_COMM_WORLD);
+      orders = std::string(size, '\0');
+      MPI_Bcast(orders.data(), size, MPI_CHAR, 0, MPI_COMM_WORLD);
+      ++_input.stopwatch()["pass instructions"].work_units_completed;
+    }
     if (orders == "hexed_mpi_done") break;
     _input.inter.exec(orders);
   }

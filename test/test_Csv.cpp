@@ -1,6 +1,7 @@
 #include <catch2/catch_all.hpp>
 #include <hexed/Csv.hpp>
 #include <hexed/read_csv.hpp>
+#include <hexed/Mpi.hpp>
 
 TEST_CASE("Csv") {
   hexed::Array<double> test_data({2, 4});
@@ -26,25 +27,25 @@ TEST_CASE("Csv") {
   }
   SECTION("write") {
     {
-      hexed::Csv csv("test_csv0", {"a", "b", "c", "d"});
+      hexed::Csv csv(hexed::str_cat("test_csv0_rank", hexed::world_rank()), {"a", "b", "c", "d"});
       csv.write(test_data);
     }
-    auto read_back = hexed::read_csv("test_csv0.csv");
+    auto read_back = hexed::read_csv(hexed::str_cat("test_csv0_rank", hexed::world_rank(), ".csv"));
     REQUIRE_THAT(read_back.shape(), Catch::Matchers::RangeEquals(test_data.shape()));
     REQUIRE_THAT(read_back, Catch::Matchers::RangeEquals(test_data, hexed::math::Approx_equal()));
   }
   SECTION("write_block") {
     {
-      hexed::Csv csv("test_csv1", {"x", "y", "z", "a", "b", "c", "d"});
+      hexed::Csv csv(hexed::str_cat("test_csv1_rank", hexed::world_rank()), {"x", "y", "z", "a", "b", "c", "d"});
       csv.write_block(full_test(0, 3), full_test(3, 7));
     }
-    auto read_back = hexed::read_csv("test_csv1.csv");
+    auto read_back = hexed::read_csv(hexed::str_cat("test_csv1_rank", hexed::world_rank(), ".csv"));
     REQUIRE_THAT(read_back.shape(), Catch::Matchers::RangeEquals(transposed.shape()));
     REQUIRE_THAT(read_back, Catch::Matchers::RangeEquals(transposed, hexed::math::Approx_equal()));
   }
   SECTION("write_unstruct") {
     {
-      hexed::Csv csv("test_csv2", {"x", "y", "z", "a", "b", "c", "d"});
+      hexed::Csv csv(hexed::str_cat("test_csv2_rank", hexed::world_rank()), {"x", "y", "z", "a", "b", "c", "d"});
       hexed::Array<hexed::Int> elements({3, 3});
       elements = {
         0, 1, 0,
@@ -53,7 +54,7 @@ TEST_CASE("Csv") {
       };
       csv.write_unstruct(elements, full_test(0, 3), full_test(3, 7));
     }
-    auto read_back = hexed::read_csv("test_csv2.csv");
+    auto read_back = hexed::read_csv(hexed::str_cat("test_csv2_rank", hexed::world_rank(), ".csv"));
     REQUIRE_THAT(read_back.shape(), Catch::Matchers::RangeEquals(transposed.shape()));
     REQUIRE_THAT(read_back, Catch::Matchers::RangeEquals(transposed, hexed::math::Approx_equal()));
   }

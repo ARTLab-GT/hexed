@@ -45,7 +45,8 @@ class Simplex_geom : public Simplex_geom_nd {
     _parameters{params},
     _faces{face},
     _bounding_box(_get_bounding_box(sims)),
-    _tree(n_dim, (_bounding_box(all, 1) - _bounding_box(all, 0)).maxCoeff(), _bounding_box(all, 0))
+    _container(n_dim),
+    _tree{_container.create((_bounding_box(all, 1) - _bounding_box(all, 0)).maxCoeff(), _bounding_box(all, 0))}
   {
     HEXED_ASSERT(_parameters.empty() || _parameters.size() == _simplices.size(),
                  "`params` must be either empty or the same size as `sims`");
@@ -102,7 +103,8 @@ class Simplex_geom : public Simplex_geom_nd {
   std::vector<Mat<n_dim - 1, n_dim>> _parameters;
   std::vector<int> _faces;
   Mat<n_dim, 2> _bounding_box;
-  Tree _tree;
+  Tree::Container _container;
+  Tree& _tree;
   std::vector<Mat<3>> _snap_points;
 
   void merge(Nearest_point<n_dim>& nearest, Mat<n_dim, n_dim> sim, Mat<n_dim> point); // helper for `nearest_point`

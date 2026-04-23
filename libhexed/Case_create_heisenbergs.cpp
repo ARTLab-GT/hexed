@@ -288,7 +288,10 @@ void hexed::Case::_create_heisenbergs() {
       _solver().mesh().set_surface(_make_geom(), _input.make_bc(_vars("surface_bc")));
     }
     _cheap_barrier();
-    _solver().mesh().balance_load();
+    {
+      Stopwatch_tree::Starter(_input.stopwatch()["initial load balance"]);
+      _solver().mesh().balance_load();
+    }
     _solver().calc_jacobian();
     if (_vari("capture_shocks")) {
       _solver().init_wall_dist();
@@ -393,18 +396,23 @@ void hexed::Case::_create_heisenbergs() {
 
   _create_heisenberg<std::string>("adapt_shock", true, [this]() {
     if (world_rank() == 0) printers::info("Performing quick-response adaptation (artificial viscosity-based)...\n");
+    double shock_refinement_floor = _vard("shock_refinement_floor");
+    double wall_shock_width = _vard("wall_shock_width");
+    double shock_width_growth = _vard("shock_width_growth");
+    double spectral_tol = _vard("spectral_tol")*_vard("hexed_tol_factor")*_vard("general_tolerance");
+    const Basis& basis = _solver().get_basis();
+    auto refine_if = [shock_refinement_floor, wall_shock_width, shock_width_growth, spectral_tol, &basis]
+                     (Element& elem, int i_dim) {
+      bool result = elem.has_shock;
+      result = result && elem.spectral_uncert()[i_dim] > spectral_tol;
+      result = result && elem.mean_shape(basis)[i_dim]
+                         > shock_refinement_floor*(wall_shock_width + shock_width_growth*elem.wall_distance());
+      return result;
+    };
+    Mesh::Adaptation_result result {0, 0, _vari("n_elements"), false};
     for (Int sweep = 0; sweep < _vari("shock_refine_iters"); ++sweep) {
-      if (world_rank() == 0) printers::info("  coarsening sweep ", sweep, ":");
-      auto result = _solver().mesh().plan_adaptation([](Element&, int){return false;},
-                                                     _ref_crit("shock_unrefine_if"), false);
-      if (result.changed) _solver().mesh().execute_adaptation();
-      if (world_rank() == 0) printers::info(" ", result.n_elements, " elements\n");
-      if (!result.changed) break;
-    }
-    for (Int sweep = 0; sweep < _vari("shock_refine_iters"); ++sweep) {
-      if (world_rank() == 0) printers::info("  refinement sweep ", sweep, ":");
-      auto result = _solver().mesh().plan_adaptation(_ref_crit("shock_refine_if"),
-                                                     [](Element&, int){return false;}, false);
+      if (world_rank() == 0) printers::info("  sweep ", sweep, ":");
+      auto result = _solver().mesh().plan_adaptation(refine_if, [](Element& elem, int){return !elem.has_shock;}, false);
       if (result.n_elements > _vard("max_n_elements")) {
         if (world_rank() == 0) {
           printers::error.print(true, false, " aborting refinement to avoid exceeding maximum number of elements!");
@@ -414,14 +422,14 @@ void hexed::Case::_create_heisenbergs() {
       if (result.changed) _solver().mesh().execute_adaptation();
       if (world_rank() == 0) printers::info(" ", result.n_elements, " elements\n");
       if (!result.changed) {
-        _input.inter.variables->assign<int>("n_elements", result.n_elements);
+        if (sweep) _solver().calc_jacobian();
         break;
       }
     }
-    _solver().calc_jacobian();
     _solver().compute_residual(false);
     _solver().update_preti_iters();
     _solver().print_preti_iters();
+    _input.inter.variables->assign<int>("n_elements", result.n_elements);
     if (world_rank() == 0) printers::info("done\n");
     return "";
   });
@@ -532,7 +540,8 @@ void hexed::Case::_create_heisenbergs() {
     Task_message(printers::info, "writing state");
     std::string file_name = _vars("working_dir") + _input.iteration_suffix();
     _solver().write_state(file_name);
-    force_symlink(_input.iteration_suffix() + ".state.h5", _vars("working_dir") + "latest.state.h5");
+    force_symlink(str_cat(_input.iteration_suffix(), "_rank", world_rank(), ".state.h5"),
+                  str_cat(_vars("working_dir"), "latest_rank", world_rank(), ".state.h5"));
     return "";
   });
 

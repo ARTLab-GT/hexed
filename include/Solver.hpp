@@ -107,6 +107,7 @@ class Solver {
    * before any flow calculation can begin.
    */
   Mesh& mesh();
+  inline const Basis& get_basis() const {return basis;}
   /*! \brief reads mesh from file
    * \details Wipes old mesh and flow state.
    * File must be in the native (HDF5-based) mesh format,

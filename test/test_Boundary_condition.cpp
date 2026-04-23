@@ -8,7 +8,8 @@
 TEST_CASE("Freestream") {
   const int row_size = hexed::config::max_row_size;
   hexed::Storage_params params {3, 5, 3, row_size};
-  hexed::Tree tree(3, 1.);
+  hexed::Tree::Container container(3);
+  hexed::Tree& tree = container.create(1.);
   hexed::Element element(params, tree, false);
   const int n_qpoint = row_size*row_size;
   hexed::Freestream freestream {hexed::Mat<5>{10., 30., -20., 1.3, 1.2e5}};
@@ -35,7 +36,8 @@ TEST_CASE("Freestream") {
 TEST_CASE("Riemann_invariants") {
   const int row_size = hexed::config::max_row_size;
   hexed::Storage_params params {3, 5, 3, row_size};
-  hexed::Tree tree(3, 1.);
+  hexed::Tree::Container container(3);
+  hexed::Tree& tree = container.create(1.);
   hexed::Element element(params, tree, false);
   const int n_qpoint = row_size*row_size;
   hexed::Mat<5> fs {10., 30., -20., 1.3, 4e5};
@@ -80,7 +82,8 @@ TEST_CASE("Riemann_invariants") {
 TEST_CASE("Nonpenetration") {
   const int row_size = hexed::config::max_row_size;
   hexed::Storage_params params {3, 4, 2, row_size};
-  hexed::Tree tree(3, 1.);
+  hexed::Tree::Container container(3);
+  hexed::Tree& tree = container.create(1.);
   hexed::Element element(params, tree, true);
   hexed::Nonpenetration nonpen;
   hexed::Boundary_connection con(element.face(2), 0, 0);
@@ -122,7 +125,8 @@ TEST_CASE("Nonpenetration") {
 TEST_CASE("No_slip") {
   const int row_size = hexed::config::max_row_size;
   hexed::Storage_params params {3, 4, 2, row_size};
-  hexed::Tree tree(3, 1.);
+  hexed::Tree::Container container(3);
+  hexed::Tree& tree = container.create(1.);
   hexed::Element element(params, tree, true);
   hexed::Boundary_connection con(element.face(0), 0, 3);
   for (int i_qpoint = 0; i_qpoint < row_size; ++i_qpoint) {
@@ -218,7 +222,8 @@ TEST_CASE("No_slip") {
 TEST_CASE("Copy") {
   const int row_size = hexed::config::max_row_size;
   hexed::Storage_params params {3, 5, 3, row_size};
-  hexed::Tree tree(3, 1.);
+  hexed::Tree::Container container(3);
+  hexed::Tree& tree = container.create(1.);
   hexed::Element element(params, tree, false);
   const int n_qpoint = row_size*row_size;
   hexed::Copy copy;

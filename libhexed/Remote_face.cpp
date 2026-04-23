@@ -26,8 +26,7 @@ Remote_face::Remote_face(int rank, Storage_params params, Int i_elem, int i_face
   #endif
   _associated = std::make_unique<Face>(params, i_face/2, i_face%2, is_def, data);
   _associated->associate(*this);
-  displacement += _associated->fqpoint_data().size();
-  displacement += (8 - displacement%8)%8;
+  displacement += params.face_size(is_def, true);
 }
 
 Int get_index(Face& f) {

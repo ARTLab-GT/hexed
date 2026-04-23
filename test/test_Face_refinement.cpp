@@ -38,7 +38,8 @@ TEST_CASE("Face_refinement") {
 
   SECTION("elements") {
     hexed::Storage_params params {2, 5, 3, 2};
-    hexed::Tree tree(3, 1.);
+    hexed::Tree::Container container(3);
+    hexed::Tree& tree = container.create(1.);
     std::vector<std::unique_ptr<hexed::Element>> elems;
     std::vector<hexed::Face_refinement> face_refs;
     std::vector<hexed::Neighbor_connection> neighb_cons;

@@ -23,11 +23,13 @@ class Input {
   std::vector<std::shared_ptr<Flow_bc>> make_extremal_bcs();
   void update();
   void write_performance();
+  inline Stopwatch_tree& stopwatch() {return _stopwatch;}
 
   Interpreter inter;
 
   private:
   std::unique_ptr<Solver> _solver;
+  Stopwatch_tree _stopwatch;
 };
 
 enum class Mpi_orders {balance, synch, visualize, compute_residuals, update, proceed};
