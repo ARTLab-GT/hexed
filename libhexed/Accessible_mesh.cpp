@@ -1949,7 +1949,8 @@ void Accessible_mesh::connect_new() {
 
   #if HEXED_USE_MPI
   Int remote_face_start = 0;
-  Int win_size = n_remote*params.face_size(true, true);
+  // always allocate at least 1 byte so that `_remote_face_data` won't be null
+  Int win_size = std::max(n_remote*params.face_size(true, true), (Int)1);
   if (is_distributed()) {
     printers::log("start free window\n");
     if (_remote_face_data) MPI_Win_free(&_remote_face_window);
