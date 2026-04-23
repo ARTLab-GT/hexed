@@ -86,11 +86,11 @@ void write_connection(int n_dim, std::byte* data, int i_face, Tree::Connection c
   }
 }
 
-Tree::Address::Address() : _n_dim{0}, _rank{world_rank()}, _local{nullptr}, _remote{Mpi_nullptr} {}
+Tree::Address::Address() : _n_dim{0}, _rank{world_rank()}, _local{nullptr}, _remote{mpi_nullptr} {}
 Tree::Address::Address(Tree& t) : _n_dim{t.n_dim}, _rank{world_rank()}, _local{&t}, _remote{t._mpi_ptr} {}
 
 Tree::Address::Address(int n_dim, int rank, Mpi_ptr ptr) : _n_dim{n_dim}, _rank{rank}, _local{nullptr}, _remote{ptr} {
-  if (_rank == world_rank() && _remote != Mpi_nullptr) {
+  if (_rank == world_rank() && _remote != mpi_nullptr) {
     int sz = sizeof(Tree*);
     std::vector<std::byte> data(sz);
     #if HEXED_USE_MPI
@@ -110,7 +110,7 @@ Tree::Address::Address(int n_dim, int rank, Mpi_ptr ptr) : _n_dim{n_dim}, _rank{
 Tree::Info Tree::Address::info() {
   Info i;
   i._address = *this;
-  if (_remote == Mpi_nullptr) return i;
+  if (_remote == mpi_nullptr) return i;
   if (_rank == world_rank()) {
     HEXED_ASSERT(_local, "Local pointer should be available.")
     i._reader = Reader(_n_dim, _local->_storage.data());
@@ -175,11 +175,11 @@ Tree& Tree::Address::local() {
 }
 
 bool Tree::Address::is_local() const {
-  return _remote != Mpi_nullptr && _rank == world_rank();
+  return _remote != mpi_nullptr && _rank == world_rank();
 }
 
 Tree::Address::operator bool() const {
-  return _remote != Mpi_nullptr;
+  return _remote != mpi_nullptr;
 }
 
 bool operator==(const Tree::Address addr0, const Tree::Address addr1) {
@@ -614,6 +614,11 @@ void Tree::Info::_free() {
   _owns = false;
 }
 
+Tree::Container::Container(int n_dim)
+: _n_dim{n_dim}
+, _dyn_win(rma_size(n_dim), 100*rma_size(n_dim), 10)
+{}
+
 void Tree::Container::send(Tree::Address addr, int rank) {
   #if HEXED_USE_MPI
   auto& tree = addr.local();
@@ -689,7 +694,7 @@ Tree& Tree::Container::recv(int rank) {
   Array<double> data0({n_dim + 1});
   #pragma omp critical(hexed_tree)
   MPI_Recv(data0.data(), data0.size(), MPI_DOUBLE, rank, tag::container_send, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-  Tree& tree = create(n_dim, data0[n_dim], data0(0, n_dim).vector());
+  Tree& tree = create(data0[n_dim], data0(0, n_dim).vector());
   #pragma omp critical(hexed_tree)
   MPI_Recv(tree._storage.data(), tree._storage.size(), MPI_BYTE, rank, tag::container_send, MPI_COMM_WORLD,
            MPI_STATUS_IGNORE);
@@ -868,55 +873,20 @@ int Tree::Reader::target_rank() const {
   return get_packed_int(_data, _n_dim, 2 + math::pow(2, _n_dim) + 7*_n_dim);
 }
 
-Tree::Storage::Storage(int n_dim, bool attach)
+Tree::Storage::Storage(Dynamic_window& win, int n_dim)
 : _n_dim{n_dim}
-, _attached{attach}
+, _segment(win)
+, _reader(n_dim, _segment.data())
 {
-  int sz = rma_size(n_dim);
-  #if HEXED_USE_MPI
-  if (attach) {
-    #pragma omp critical(hexed_tree)
-    {
-      HEXED_ASSERT(MPI_Alloc_mem(sz, MPI_INFO_NULL, &_data) == MPI_SUCCESS, "MPI allocation failed.")
-      MPI_Win_attach(Mpi::dynamic_window(), _data, sz);
-      for (int i = 0; i < sz; ++i) _data[i] = std::byte{0};
-    }
-  } else {
-    _storage.resize(sz, std::byte{0});
-    _data = _storage.data();
-  }
-  #else
-  _storage.resize(sz, std::byte{0});
-  _data = _storage.data();
-  #endif
-  _reader = Reader(n_dim, _data);
-}
-
-Tree::Storage::Storage(int n_dim, std::byte* d)
-: _n_dim{n_dim}
-, _attached{false}
-, _data{d}
-, _reader(n_dim, _data)
-{}
-
-Tree::Storage::~Storage() {
-  #if HEXED_USE_MPI
-  if (_attached) {
-    #pragma omp critical(hexed_tree)
-    {
-      MPI_Win_detach(Mpi::dynamic_window(), _data);
-      MPI_Free_mem(_data);
-    }
-  }
-  #endif
+  HEXED_ASSERT(win.segment_size() == rma_size(n_dim), "Window segment size is wrong.")
 }
 
 void Tree::Storage::set_ref_level(Array<int> ref_level) {
-  std::memcpy(_data + start_int(_n_dim), ref_level.data(), _n_dim*sizeof(int));
+  std::memcpy(_segment.data() + start_int(_n_dim), ref_level.data(), _n_dim*sizeof(int));
 }
 
 void Tree::Storage::set_coords(Array<Int> coords) {
-  std::memcpy(_data + start_Int(_n_dim), coords.data(), _n_dim*sizeof(Int));
+  std::memcpy(_segment.data() + start_Int(_n_dim), coords.data(), _n_dim*sizeof(Int));
 }
 
 std::shared_ptr<Tree> Tree::Storage::child_ptr(int i_child) {
@@ -925,8 +895,8 @@ std::shared_ptr<Tree> Tree::Storage::child_ptr(int i_child) {
 }
 
 void Tree::Storage::set_parent(Tree::Address p) {
-  put_packed_int(_data, _n_dim, _n_dim, p.rank());
-  put_packed_Mpi_ptr(_data, _n_dim, 0, p.remote());
+  put_packed_int(_segment.data(), _n_dim, _n_dim, p.rank());
+  put_packed_Mpi_ptr(_segment.data(), _n_dim, 0, p.remote());
 }
 
 void Tree::Storage::allocate_children() {
@@ -944,8 +914,8 @@ void Tree::Storage::clear_children() {
 
 void Tree::Storage::set_child(int i_child, Tree::Address child) {
   HEXED_ASSERT(has_children(), "Must `allocate_children()` first.")
-  put_packed_int(_data, _n_dim, _n_dim + 1 + i_child, child.rank());
-  put_packed_Mpi_ptr(_data, _n_dim, 1 + i_child, child.remote());
+  put_packed_int(_segment.data(), _n_dim, _n_dim + 1 + i_child, child.rank());
+  put_packed_Mpi_ptr(_segment.data(), _n_dim, 1 + i_child, child.remote());
   _children[i_child] = {};
 }
 
@@ -956,63 +926,63 @@ void Tree::Storage::set_child(int i_child, std::shared_ptr<Tree> child) {
 }
 
 void Tree::Storage::set_is_graft(bool is_graft) {
-  Uchar packed = get_packed_Uchar(_data, _n_dim, 0);
+  Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
   packed += is_graft - packed%2;
-  put_packed_Uchar(_data, _n_dim, 0, packed);
+  put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
 }
 
 void Tree::Storage::set_desired_refinement(int i_dim, int value) {
   HEXED_ASSERT(value >= -1 && value <= 1, "invalid desired refinement value")
-  Uchar packed = get_packed_Uchar(_data, _n_dim, 0);
+  Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
   int orig = packed/(2*math::pow(3, i_dim))%3;
   packed += ((value == -1 ? 2 : value) - orig)*2*math::pow(3, i_dim);
-  put_packed_Uchar(_data, _n_dim, 0, packed);
+  put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
 }
 
 void Tree::Storage::set_desired_refinement(Array<int> des_ref) {
   HEXED_ASSERT(des_ref.size() == _n_dim, "Desired refinement has wrong dimensionality.")
-  Uchar packed = get_packed_Uchar(_data, _n_dim, 0);
+  Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
   for (int i_dim = 0; i_dim < _n_dim; ++i_dim) {
     HEXED_ASSERT(des_ref[i_dim] >= -1 && des_ref[i_dim] <= 1, "invalid desired refinement value")
     int orig = packed/(2*math::pow(3, i_dim))%3;
     packed += ((des_ref[i_dim] == -1 ? 2 : des_ref[i_dim]) - orig)*2*math::pow(3, i_dim);
   }
-  put_packed_Uchar(_data, _n_dim, 0, packed);
+  put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
 }
 
 bool Tree::Storage::has_children() const {return _children.size();}
 
 void Tree::Storage::set_connection(int i_face, Connection con) {
-  write_connection(_n_dim, _data, i_face, con);
+  write_connection(_n_dim, _segment.data(), i_face, con);
 }
 
 void Tree::Storage::set_fake_parent(int i_face, Address parent) {
-  put_packed_int(_data, _n_dim, _n_dim + 1 + math::pow(2, _n_dim) + 4*_n_dim + i_face, parent.rank());
-  put_packed_Mpi_ptr(_data, _n_dim, 1 + math::pow(2, _n_dim) + 4*_n_dim + i_face, parent.remote());
+  put_packed_int(_segment.data(), _n_dim, _n_dim + 1 + math::pow(2, _n_dim) + 4*_n_dim + i_face, parent.rank());
+  put_packed_Mpi_ptr(_segment.data(), _n_dim, 1 + math::pow(2, _n_dim) + 4*_n_dim + i_face, parent.remote());
 }
 
 void Tree::Storage::set_elem_index(Int value) {
-  put_packed_Int(_data, _n_dim, _n_dim, value);
+  put_packed_Int(_segment.data(), _n_dim, _n_dim, value);
 }
 
 void Tree::Storage::set_n_total(Int value) {
-  put_packed_Int(_data, _n_dim, _n_dim + 1, value);
+  put_packed_Int(_segment.data(), _n_dim, _n_dim + 1, value);
 }
 
 void Tree::Storage::set_total_index(Int value) {
-  put_packed_Int(_data, _n_dim, _n_dim + 2, value);
+  put_packed_Int(_segment.data(), _n_dim, _n_dim + 2, value);
 }
 
 void Tree::Storage::set_status(int value) {
-  put_packed_int(_data, _n_dim, 1 + math::pow(2, _n_dim) + 7*_n_dim, value);
+  put_packed_int(_segment.data(), _n_dim, 1 + math::pow(2, _n_dim) + 7*_n_dim, value);
 }
 
 void Tree::Storage::set_target_rank(int value) {
-  put_packed_int(_data, _n_dim, 2 + math::pow(2, _n_dim) + 7*_n_dim, value);
+  put_packed_int(_segment.data(), _n_dim, 2 + math::pow(2, _n_dim) + 7*_n_dim, value);
 }
 
 std::byte* Tree::Storage::data() {
-  return _data;
+  return _segment.data();
 }
 
 int Tree::Storage::size() const {
@@ -1063,23 +1033,19 @@ bool Tree::Connection_neighbors::valid() {
   return true;
 }
 
-Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Array<Int> root_coords)
+Tree::Tree(Dynamic_window& win, int nd, double root_size, Mat<> origin, Array<int> root_ref_level,
+           Array<Int> root_coords)
 : n_dim{nd}
 , elem(this)
 , _root_sz{root_size}
-, _storage(n_dim, true)
+, _storage(win, n_dim)
 {
   HEXED_ASSERT(origin.size() >= n_dim, "`origin` is too small")
   _orig = origin(Eigen::seqN(0, n_dim));
   put_packed_Treestar(_storage.data(), n_dim, 0, this);
   _storage.set_ref_level(root_ref_level);
   _storage.set_coords(root_coords);
-  #if HEXED_USE_MPI
-  #pragma omp critical(hexed_tree)
-  MPI_Get_address(_storage.data(), &_mpi_ptr);
-  #else
-  _mpi_ptr = reinterpret_cast<Mpi_ptr>(_storage.data());
-  #endif
+  _mpi_ptr = _storage.window_segment().mpi_address();
   for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
     _storage.set_connection(i_face, Connection());
     _storage.set_fake_parent(i_face, Address());
@@ -1089,8 +1055,9 @@ Tree::Tree(int nd, double root_size, Mat<> origin, Array<int> root_ref_level, Ar
   set_target_rank(world_rank());
 }
 
-Tree::Tree(std::string file_name)
+Tree::Tree(Dynamic_window& win, int nd, std::string file_name)
 : Tree(
+    win,
     hdf5_utils::get_attr<int>(file_name + ".tree.h5", "n_dim"),
     hdf5_utils::get_attr<double>(file_name + ".tree.h5", "root_size"),
     Mat<3>{
@@ -1100,6 +1067,7 @@ Tree::Tree(std::string file_name)
     }
   )
 {
+  HEXED_ASSERT(n_dim == nd, "Dimension mismatch in constructor arguments.")
   H5::H5File file(file_name + ".tree.h5", H5F_ACC_RDONLY);
   auto child_dset = file.openDataSet("/children");
   hsize_t dims[2];
@@ -1276,7 +1244,8 @@ void Tree::force_unrefine() {_storage.clear_children();}
 Tree* Tree::graft(Array<int> ref_level, Array<Int> coords) {
   HEXED_ASSERT(coords.size() == n_dim, "`coords` has wrong number of entries.")
   HEXED_ASSERT(ref_level.size() == n_dim, "`ref_level` has wrong number of entries.")
-  _grafts.push_back(std::make_shared<Tree>(n_dim, _root_sz, _orig, ref_level, coords));
+  auto& win = _storage.window_segment().window();
+  _grafts.push_back(std::make_shared<Tree>(win, n_dim, _root_sz, _orig, ref_level, coords));
   Tree* g = _grafts.back().get();
   g->_storage.set_is_graft(true);
   g->_storage.set_parent(*this);

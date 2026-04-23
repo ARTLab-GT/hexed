@@ -33,8 +33,10 @@ Dynamic_window::Segment::~Segment() {
 std::byte* Dynamic_window::Segment::data() {return _data;}
 
 Mpi_ptr Dynamic_window::Segment::mpi_address() {
-  Mpi_ptr ptr;
+  Mpi_ptr ptr = mpi_nullptr;
+  #if HEXED_USE_MPI
   MPI_Get_address(_data, &ptr);
+  #endif
   return ptr;
 }
 
@@ -65,14 +67,22 @@ Int Dynamic_window::capacity() const {
 
 void Dynamic_window::_allocate() {
   std::byte* d;
+  #if HEXED_USE_MPI
   HEXED_ASSERT(MPI_Alloc_mem(_curr_sz, MPI_INFO_NULL, &d) == MPI_SUCCESS, "MPI allocation failed.")
   MPI_Win_attach(Mpi::dynamic_window(), d, _curr_sz);
+  #else
+  d = new std::byte [_curr_sz];
+  #endif
   _data.push_back(d);
 }
 
 void Dynamic_window::_free() {
+  #if HEXED_USE_MPI
   MPI_Win_detach(Mpi::dynamic_window(), _data.back());
   MPI_Free_mem(_data.back());
+  #else
+  delete [] d;
+  #endif
   _data.pop_back();
   _curr_sz /= _growth;
   _pos = _curr_sz;

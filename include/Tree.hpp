@@ -7,6 +7,7 @@
 #include "Element.hpp"
 #include "Array.hpp"
 #include "Visualizer.hpp"
+#include "Dynamic_window.hpp"
 
 namespace hexed {
 
@@ -198,9 +199,10 @@ class Tree : public Mortal {
 
   class Container {
     public:
+    Container(int n_dim);
     template <typename... Args>
     Tree& create(Args... args) {
-      std::shared_ptr<Tree> tree = std::make_shared<Tree>(args...);
+      std::shared_ptr<Tree> tree = std::make_shared<Tree>(_dyn_win, _n_dim, args...);
       _trees[tree->_mpi_ptr] = tree;
       return *tree;
     }
@@ -213,18 +215,19 @@ class Tree : public Mortal {
     void traverse(Tree&, std::function<void(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
                   bool include_fake = false);
     private:
+    int _n_dim;
+    Dynamic_window _dyn_win;
     std::map<Mpi_ptr, std::shared_ptr<Tree>> _trees;
   };
 
   class Storage {
     public:
-    Storage(int n_dim, bool attach);
-    Storage(int n_dim, std::byte* data);
+    Storage(Dynamic_window& win, int n_dim);
     Storage(const Storage&) = delete;
     Storage(Storage&&) = delete;
     Storage& operator=(const Storage&) = delete;
     Storage& operator=(Storage&&) = delete;
-    virtual ~Storage();
+    virtual ~Storage() = default;
     void set_ref_level(Array<int>);
     void set_coords(Array<Int>);
     std::shared_ptr<Tree> child_ptr(int i_child);
@@ -248,11 +251,10 @@ class Tree : public Mortal {
     int size() const;
     inline Reader reader() {return _reader;}
     inline const Reader& reader() const {return _reader;}
+    inline Dynamic_window::Segment& window_segment() {return _segment;}
     private:
     int _n_dim;
-    bool _attached;
-    std::vector<std::byte> _storage;
-    std::byte* _data;
+    Dynamic_window::Segment _segment;
     std::vector<std::shared_ptr<Tree>> _children;
     Reader _reader;
   };
@@ -275,7 +277,7 @@ class Tree : public Mortal {
    * \param root_coords The `coordinates()` of the root element.
    *   Only used for transferring elements between processes.
    */
-  Tree(int n_dim, double root_size, Mat<> origin = Mat<>::Zero(3),
+  Tree(Dynamic_window&, int n_dim, double root_size, Mat<> origin = Mat<>::Zero(3),
        Array<int> root_ref_level = Array<int>::make_uniform({3}, 0),
        Array<Int> root_coords = Array<Int>::make_uniform({3}, 0));
   //! \brief Reads a tree from a file previously written with `write()`.
@@ -283,7 +285,7 @@ class Tree : public Mortal {
   //! (resulting in the same `leaf_index()` and `n_leaves()` as the original)
   //! but will forget the `Tree::elem` and `Tree::misc_data`.
   //! File extension (`.tree.h5`) is added automatically.
-  Tree(std::string file_name);
+  Tree(Dynamic_window&, int n_dim, std::string file_name);
   virtual ~Tree() = default;
   const int n_dim;
   //! \brief `Element` generated from this tree (to be managed by the user of this class)

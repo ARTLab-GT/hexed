@@ -1341,6 +1341,7 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 , kernel_elems{elems}
 , _remote_face_data{nullptr}
 , _remote_face_window{0}
+, _container(params.n_dim)
 , _tree{nullptr}
 , _mask_levels{0}
 , _basis(params.row_size)

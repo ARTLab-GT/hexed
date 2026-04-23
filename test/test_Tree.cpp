@@ -8,11 +8,13 @@
 
 TEST_CASE("Tree") {
   // root properties
-  hexed::Tree tree2(2, 7., hexed::Mat<4>{.1, .3, -.2, .5});
+  hexed::Tree::Container container2(2);
+  hexed::Tree& tree2 = container2.create(7., hexed::Mat<4>{.1, .3, -.2, .5});
   REQUIRE(tree2.n_dim == 2);
   REQUIRE_THAT(tree2.origin(), Catch::Matchers::RangeEquals(hexed::Mat<2>{.1, .3}, hexed::math::Approx_equal()));
   REQUIRE_THAT(tree2.center(), Catch::Matchers::RangeEquals(hexed::Mat<2>{3.6, 3.8}, hexed::math::Approx_equal()));
-  hexed::Tree tree3(3, .8);
+  hexed::Tree::Container container3(3);
+  hexed::Tree& tree3 = container3.create(.8);
   REQUIRE(tree3.n_dim == 3);
   REQUIRE_THAT(tree3.origin(), Catch::Matchers::RangeEquals(hexed::Mat<3>::Zero(),
                                                             hexed::math::Approx_equal(0., 1e-16)));
@@ -25,7 +27,7 @@ TEST_CASE("Tree") {
                                                                       hexed::math::Approx_equal(0., 1e-16)));
   REQUIRE(tree3.get_target_rank() == hexed::world_rank());
   SECTION("root refinement level") {
-    hexed::Tree t(2, .3, hexed::Mat<>::Zero(2), hexed::Array<int>::make(3, 4));
+    hexed::Tree& t = container2.create(.3, hexed::Mat<>::Zero(2), hexed::Array<int>::make(3, 4));
     REQUIRE_THAT(t.anisotropic_refinement_level(), Catch::Matchers::RangeEquals(std::vector<int>{3, 4}));
     REQUIRE_THAT(t.nominal_shape(), Catch::Matchers::RangeEquals(std::vector<double>{.3/8., .3/16.},
                                                                  hexed::math::Approx_equal()));
@@ -94,9 +96,9 @@ TEST_CASE("Tree") {
     // peform all writes before checking any reads to make sure that the writes didn't overlap
     storage2.set_ref_level(hexed::Array<int>::make(3, 4));
     storage2.set_coords(hexed::Array<hexed::Int>::make(1309, 63));
-    hexed::Tree parent(2, 1.);
+    hexed::Tree& parent = container2.create(1.);
     storage2.set_parent(parent);
-    hexed::Tree child0(2, 1.);
+    hexed::Tree& child0 = container2.create(1.);
     std::shared_ptr<hexed::Tree> child3 = std::make_shared<hexed::Tree>(2, 1.);
     storage2.allocate_children();
     storage2.set_child(0, child0);
@@ -265,8 +267,8 @@ TEST_CASE("Tree") {
   REQUIRE(children[3]->children()[1]->get_status() == 0);
 
   SECTION("anisotropic refinement 2D") {
-    hexed::Tree::Container container;
-    hexed::Tree& tree = container.create(2, .7, hexed::Mat<2>{.1, .2});
+    hexed::Tree::Container container(2);
+    hexed::Tree& tree = container.create(.7, hexed::Mat<2>{.1, .2});
     tree.refine();
     auto child = tree.children()[2];
     REQUIRE(child->unique_children().empty());
@@ -552,7 +554,7 @@ TEST_CASE("Tree") {
   }
 
   SECTION("anisotropic refinement 3D") {
-    hexed::Tree tree(3, 1.);
+    hexed::Tree& tree = container3.create(1.);
     SECTION("general") {
       tree.refine({1, 0, 1});
       auto uc = tree.unique_children();
@@ -669,8 +671,8 @@ TEST_CASE("Tree") {
   }
 
   SECTION("2D grafting") {
-    hexed::Tree::Container container;
-    hexed::Tree& tree = container.create(2, .9, hexed::Mat<2>{.2, .1});
+    hexed::Tree::Container container(2);
+    hexed::Tree& tree = container.create(.9, hexed::Mat<2>{.2, .1});
     REQUIRE(!tree.is_graft());
     auto graft0 = tree.graft(hexed::Array<int>::make(0, 0), hexed::Array<hexed::Int>::make(-1, -1));
     REQUIRE(graft0->is_root());
@@ -1005,7 +1007,7 @@ TEST_CASE("Tree") {
 
   SECTION("3D grafting") {
     SECTION("same dim, rotated") {
-      hexed::Tree tree(3, .9, hexed::Mat<3>{-.15, -.03, -.09});
+      hexed::Tree& tree = container3.create(.9, hexed::Mat<3>{-.15, -.03, -.09});
       REQUIRE(!tree.is_graft());
       hexed::Tree* graft0 = tree.graft(hexed::Array<int>::make(0, 0, 0), hexed::Array<hexed::Int>::make(1, 0, 0));
       tree.connect({&tree, graft0}, {{0, 0}, {1, 0}, 1});
@@ -1167,7 +1169,7 @@ TEST_CASE("Tree") {
       }
     }
     SECTION("different dimensions, not rotated") {
-      hexed::Tree tree1(3, .9);
+      hexed::Tree& tree1 = container3.create(.9);
       hexed::Tree* graft1 = tree1.graft(hexed::Array<int>::make(1, 3, 2), hexed::Array<hexed::Int>::make(2, 4, 4));
       tree1.connect({graft1, &tree1}, {{0, 2}, {0, 1}, 0});
       tree1.refine();
@@ -1232,7 +1234,7 @@ TEST_CASE("Tree") {
       }
     }
     SECTION("different dims, rotated") {
-      hexed::Tree tree1(3, .9);
+      hexed::Tree& tree1 = container3.create(.9);
       hexed::Tree* graft1 = tree1.graft(hexed::Array<int>::make(1, 3, 2), hexed::Array<hexed::Int>::make(-1, 4, 4));
       tree1.connect({graft1, &tree1}, {{0, 2}, {1, 1}, 1});
       REQUIRE(graft1->info().find_neighbor(1).address() == &tree1);
@@ -1265,7 +1267,7 @@ TEST_CASE("Tree") {
       ));
     }
     SECTION("multiple graft") {
-      hexed::Tree tree(3, .9);
+      hexed::Tree& tree = container3.create(.9);
       hexed::Tree* graft0 = tree.graft(hexed::Array<int>::make(2, 2, 2), hexed::Array<hexed::Int>::make(0, -1, -1));
       hexed::Tree* graft1 = tree.graft(hexed::Array<int>::make(2, 2, 2), hexed::Array<hexed::Int>::make(1, -1, -1));
       std::array<std::vector<hexed::Tree*>, 2> to_connect;
@@ -1310,7 +1312,7 @@ TEST_CASE("Tree") {
       REQUIRE_THAT(cn.trees[1], Catch::Matchers::RangeEquals(trees1));
     }
     SECTION("thorough ordering test") {
-      hexed::Tree tree(3, 1.);
+      hexed::Tree& tree = container3.create(1.);
       hexed::Tree* graft = tree.graft(hexed::Array<int>::make(0, 0, 0), hexed::Array<hexed::Int>::make(0, 0, 0));
       tree.refine();
       graft->refine();
@@ -1336,7 +1338,7 @@ TEST_CASE("Tree") {
 
   SECTION("indexing and writing") {
     if (hexed::world_rank() == 0) {
-      hexed::Tree tree(3, .6, hexed::Mat<3>{-.1, -.2, -.3});
+      hexed::Tree& tree = container3.create(.6, hexed::Mat<3>{-.1, -.2, -.3});
       tree.update_indices();
       tree.refine();
       tree.children()[1]->refine(1);
@@ -1425,7 +1427,7 @@ TEST_CASE("Tree") {
       tree.children()[2]->set_status(3);
 
       tree.write("test");
-      hexed::Tree tree_copy("test");
+      hexed::Tree& tree_copy = container3.create("test");
       tree_copy.visualize("default", "reconstructed_tree");
       REQUIRE(tree_copy.n_dim == 3);
       REQUIRE(tree_copy.nominal_size() == Catch::Approx(.6));
