@@ -1949,19 +1949,22 @@ void Accessible_mesh::connect_new() {
   }
 
   #if HEXED_USE_MPI
-  printers::log("start allocate window\n");
   Int remote_face_start = 0;
-  Int win_size = n_remote*params.face_size(true, true);
+  // always allocate at least 1 byte so that `_remote_face_data` won't be null
+  Int win_size = std::max(n_remote*params.face_size(true, true), (Int)1);
   if (is_distributed()) {
+    printers::log("start free window\n");
     if (_remote_face_data) MPI_Win_free(&_remote_face_window);
+    printers::log("end free window\n");
+    printers::log("start allocate window\n");
     MPI_Win_allocate(win_size*sizeof(double), sizeof(double), MPI_INFO_NULL, MPI_COMM_WORLD, &_remote_face_data,
                      &_remote_face_window);
     int* model;
     int flag;
     MPI_Win_get_attr(_remote_face_window, MPI_WIN_MODEL, &model, &flag);
     HEXED_ASSERT(flag && (*model == MPI_WIN_UNIFIED), "System does not support unified memory model..")
+    printers::log("end allocate window\n");
   }
-  printers::log("end allocate window\n");
   for (int send_rank = 0; send_rank < (is_distributed() ? world_size() : 0); ++send_rank) {
     if (world_rank() == send_rank) {
       std::vector<Int> n_cons(world_size(), 0);
