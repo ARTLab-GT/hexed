@@ -268,6 +268,7 @@ class Tree : public Mortal {
   };
   /*! \brief Constructs the root element of a tree.
    * \details All other elements will be descendents of this one.
+   * \param window `Dynamic_window` that will be used to allocate RMA-accessible memory
    * \param n_dim number of spatial dimensions of the tree. `n_dim = 1` => bintree, `n_dim = 2` => quadtree, etc.
    * \param root_size sets the `nominal_size` of the root element.
    * \param origin sets the origin of the physical coordinate system.
@@ -278,7 +279,7 @@ class Tree : public Mortal {
    * \param root_coords The `coordinates()` of the root element.
    *   Only used for transferring elements between processes.
    */
-  Tree(Dynamic_window&, int n_dim, double root_size, Mat<> origin = Mat<>::Zero(3),
+  Tree(Dynamic_window& window, int n_dim, double root_size, Mat<> origin = Mat<>::Zero(3),
        Array<int> root_ref_level = Array<int>::make_uniform({3}, 0),
        Array<Int> root_coords = Array<Int>::make_uniform({3}, 0));
   //! \brief Reads a tree from a file previously written with `write()`.
