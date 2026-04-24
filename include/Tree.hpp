@@ -80,6 +80,7 @@ class Tree : public Mortal {
     Array<int> ref_level() const;
     Array<Int> coords() const;
     Address any_parent();
+    Address graft_child();
     Address child_addr(int i_child);
     Connection connection(int i_face);
     Address fake_parent(int i_face);
@@ -232,6 +233,9 @@ class Tree : public Mortal {
     void set_coords(Array<Int>);
     std::shared_ptr<Tree> child_ptr(int i_child);
     void set_parent(Address);
+    void set_graft_child(Address);
+    void set_graft_child(std::shared_ptr<Tree>);
+    std::shared_ptr<Tree> graft_child_ptr();
     void allocate_children();
     void clear_children();
     void set_child(int i_child, Address child);
@@ -257,6 +261,7 @@ class Tree : public Mortal {
     int _n_dim;
     Dynamic_window::Segment _segment;
     std::vector<std::shared_ptr<Tree>> _children;
+    std::shared_ptr<Tree> _graft_child;
     Reader _reader;
   };
 
@@ -519,11 +524,11 @@ class Tree : public Mortal {
   void _set_connection(int i_face, Connection);
   Address _get_fake_parent(int i_face);
   void _set_fake_parent(int i_face, Address);
+  void _set_graft_child(std::shared_ptr<Tree>);
 
   Mat<> _orig;
   double _root_sz;
   Storage _storage;
-  std::vector<std::shared_ptr<Tree>> _grafts;
   Mpi_ptr _mpi_ptr;
 };
 
