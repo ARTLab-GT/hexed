@@ -168,6 +168,18 @@ Tree::Info::~Info() {
   _free();
 }
 
+Tree::Info Tree::Info::real_parent() {
+  Info p = _reader.any_parent().info();
+  if (p) if (p->is_fake()) return p.real_parent();
+  return p;
+}
+
+Tree::Info Tree::Info::real_graft_child() {
+  Info c = _reader.graft_child().info();
+  if (c) if (c->is_fake()) return c.real_graft_child();
+  return c;
+}
+
 Tree& Tree::Address::local() {
   HEXED_ASSERT(_remote, "`Address` is null.")
   HEXED_ASSERT(_local, "`Address` is remote.")
@@ -845,9 +857,13 @@ bool Tree::Reader::is_graft_root() const {
   return get_packed_Uchar(_data, _n_dim, 0)%2;
 }
 
+bool Tree::Reader::is_fake() const {
+  return get_packed_Uchar(_data, _n_dim, 0)/2%2;
+}
+
 int Tree::Reader::desired_refinement(int i_dim) const {
   Uchar packed = get_packed_Uchar(_data, _n_dim, 0);
-  int component = packed/(2*math::pow(3, i_dim))%3;
+  int component = packed/(4*math::pow(3, i_dim))%3;
   return component == 2 ? -1 : component;
 }
 
@@ -958,11 +974,17 @@ void Tree::Storage::set_is_graft(bool is_graft) {
   put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
 }
 
+void Tree::Storage::set_is_fake(bool is_fake) {
+  Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
+  packed += 2*(is_fake - packed/2%2);
+  put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
+}
+
 void Tree::Storage::set_desired_refinement(int i_dim, int value) {
   HEXED_ASSERT(value >= -1 && value <= 1, "invalid desired refinement value")
   Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
-  int orig = packed/(2*math::pow(3, i_dim))%3;
-  packed += ((value == -1 ? 2 : value) - orig)*2*math::pow(3, i_dim);
+  int orig = packed/(4*math::pow(3, i_dim))%3;
+  packed += ((value == -1 ? 2 : value) - orig)*4*math::pow(3, i_dim);
   put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
 }
 
@@ -971,8 +993,8 @@ void Tree::Storage::set_desired_refinement(Array<int> des_ref) {
   Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
   for (int i_dim = 0; i_dim < _n_dim; ++i_dim) {
     HEXED_ASSERT(des_ref[i_dim] >= -1 && des_ref[i_dim] <= 1, "invalid desired refinement value")
-    int orig = packed/(2*math::pow(3, i_dim))%3;
-    packed += ((des_ref[i_dim] == -1 ? 2 : des_ref[i_dim]) - orig)*2*math::pow(3, i_dim);
+    int orig = packed/(4*math::pow(3, i_dim))%3;
+    packed += ((des_ref[i_dim] == -1 ? 2 : des_ref[i_dim]) - orig)*4*math::pow(3, i_dim);
   }
   put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
 }
@@ -1031,14 +1053,13 @@ void Tree::Container::traverse(std::function<void(Tree&)> before, std::function<
 
 void Tree::Container::traverse(Tree& tree, std::function<void(Tree&)> before, std::function<void(Tree&)> after,
                                bool include_fake) {
-  if (!include_fake && tree._is_fake()) return;
   before(tree);
-  for (Address child : tree.info().unique_children()) {
+  Info info = tree.info();
+  for (Address child : info.unique_children()) {
     if (child.is_local()) traverse(child.local(), before, after, include_fake);
   }
-  if (tree._storage.graft_child_ptr().use_count()) {
-    traverse(*tree._storage.graft_child_ptr(), before, after, include_fake);
-  }
+  Address gc = include_fake ? info->graft_child() : info.real_graft_child().address();
+  if (gc.is_local()) traverse(gc.local(), before, after, include_fake);
   after(tree);
 }
 
@@ -1295,7 +1316,6 @@ void Tree::update_indices() {
 }
 
 void Tree::traverse(std::function<void(Tree&)> before, std::function<void(Tree&)> after, bool include_fake) {
-  if (!include_fake && _is_fake()) return;
   before(*this);
   if (_storage.has_children()) {
     for (int i_child = 0; i_child < _n_vert(); ++i_child) if (_storage.reader().child_addr(i_child).is_local()) {
@@ -1306,7 +1326,8 @@ void Tree::traverse(std::function<void(Tree&)> before, std::function<void(Tree&)
       if (!already_done) _storage.child_ptr(i_child)->traverse(before, after, include_fake);
     }
   }
-  if (_storage.graft_child_ptr().use_count()) _storage.graft_child_ptr()->traverse(before, after, include_fake);
+  Address gc = include_fake ? _storage.reader().graft_child() : info().real_graft_child().address();
+  if (gc.is_local()) gc.local().traverse(before, after, include_fake);
   after(*this);
 }
 
@@ -1332,7 +1353,6 @@ void Tree::Container::update_indices() {
 }
 
 void Tree::_update_inds(Int& n_recv, Int& i_elem) {
-  if (_is_fake()) return;
   auto recv = [this, &n_recv, &i_elem](int rank, int tag) {
     std::array<Int, 2> data {0, 0};
     #if HEXED_USE_MPI
@@ -1354,7 +1374,7 @@ void Tree::_update_inds(Int& n_recv, Int& i_elem) {
     return data;
   };
   _storage.set_total_index(0);
-  auto par = _storage.reader().any_parent();
+  auto par = info().real_parent().address();
   if (par) {
     if (par.is_local()) {
       Tree& p = par.local();
@@ -1396,7 +1416,7 @@ void Tree::_update_inds(Int& n_recv, Int& i_elem) {
       if (call) call_child(child);
     }
   }
-  Address graft_child = _storage.reader().graft_child();
+  Address graft_child = info().real_graft_child().address();
   if (graft_child) call_child(graft_child);
   if (par) {
     Int n = _storage.reader().n_total();
@@ -1410,16 +1430,6 @@ void Tree::_update_inds(Int& n_recv, Int& i_elem) {
       #endif
     }
   }
-}
-
-bool Tree::_is_fake() {
-  if (is_leaf()) return false;
-  for (int i_child = 0; i_child < _n_vert(); ++i_child) if (_storage.child_ptr(i_child).use_count()) {
-    for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
-      if (_storage.child_ptr(i_child)->_get_fake_parent(i_face) == this) return true;
-    }
-  }
-  return false;
 }
 
 Tree::Connection Tree::_get_connection(int i_face) {
@@ -1503,6 +1513,7 @@ void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction
       std::shared_ptr<Tree> fake_root = std::make_shared<Tree>(win, n_dim, _root_sz, _orig, rl, coords);
       // make `fake_root` a graft of the first tree's parent, but insert it at the top of the graft list
       fake_root->_storage.set_is_graft(true);
+      fake_root->_storage.set_is_fake(true);
       if (parent0._storage.reader().graft_child()) {
         auto ptr = parent0._storage.graft_child_ptr();
         HEXED_ASSERT(ptr.use_count(), "remote graft child")
@@ -1583,7 +1594,7 @@ void Tree::write(std::string file_name) {
     hdf5_utils::write<Int>(child_dset, t.total_index(), t._n_vert(), t.get_status());
     if (t._storage.reader().is_graft_root()) {
       hdf5_utils::write(graft_dset, graft_row, 0, t.total_index());
-      hdf5_utils::write(graft_dset, graft_row, 1, t._storage.reader().any_parent().info()->total_index());
+      hdf5_utils::write(graft_dset, graft_row, 1, t.info().real_parent()->total_index());
       Array<int> arl = t.anisotropic_refinement_level();
       Array<Int> c = t.coordinates();
       for (int i_dim = 0; i_dim < t.n_dim; ++i_dim) {
@@ -1611,7 +1622,7 @@ void Tree::write(std::string file_name) {
         for (int i_side = 0; i_side < 2; ++i_side) {
           for (Row_index ind(n_dim, 2, con.direction.i_dim[i_side]); ind; ++ind) {
             Tree* tree = &con.trees[i_side].local();
-            if (tree->_is_fake()) {
+            if (tree->_storage.reader().is_fake()) {
               tree = &tree->_storage.reader().child_addr(ind.i_qpoint(con.direction.face_sign[i_side])).local();
             }
             hdf5_utils::write(connection_dset, i_con, i_side*_n_vert()/2 + ind.i_face_qpoint(), tree->total_index());
@@ -1650,7 +1661,7 @@ Tree* Tree::find_index(Int index) {
     Tree* result = c->find_index(index);
     if (result) return result;
   }
-  Address graft_child = _storage.reader().graft_child();
+  Address graft_child = info().real_graft_child().address();
   if (graft_child) return graft_child.local().find_index(index);
   HEXED_THROW("corrupted index") throw;
 }
@@ -1658,7 +1669,6 @@ Tree* Tree::find_index(Int index) {
 void Tree::visualize(std::string format, std::string name) {
   auto vis = Visualizer::create(format, n_dim, n_dim, name, {}, 0., Visualizer::block);
   auto task = [&vis](Tree& t) {
-    if (t._is_fake()) return;
     std::vector<Int> shape(t.n_dim, 2);
     shape.insert(shape.begin(), t.n_dim);
     Array<double> pos(shape);

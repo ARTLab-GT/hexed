@@ -85,6 +85,7 @@ class Tree : public Mortal {
     Connection connection(int i_face);
     Address fake_parent(int i_face);
     bool is_graft_root() const;
+    bool is_fake() const;
     int desired_refinement(int i_dim) const;
     Int element_index() const;
     Int n_total() const;
@@ -96,7 +97,8 @@ class Tree : public Mortal {
     int _n_dim;
   };
 
-  struct Info {
+  class Info {
+    public:
     Info(const Info&);
     Info(Info&&);
     Info& operator=(const Info&);
@@ -107,6 +109,8 @@ class Tree : public Mortal {
     inline operator bool() {return _address;}
     inline int n_dim() const {return _reader.n_dim();}
     inline Address parent() {return _reader.is_graft_root() ? Address() : _reader.any_parent();}
+    Info real_parent();
+    Info real_graft_child();
     bool is_leaf();
     std::vector<Address> children();
     std::vector<Address> unique_children();
@@ -244,6 +248,7 @@ class Tree : public Mortal {
     void set_connection(int i_face, Connection);
     void set_fake_parent(int i_face, Address);
     void set_is_graft(bool);
+    void set_is_fake(bool);
     void set_desired_refinement(int i_dim, int value);
     void set_desired_refinement(Array<int>);
     void set_elem_index(Int);
@@ -519,7 +524,6 @@ class Tree : public Mortal {
   void _simplify_aniso_ref();
   inline int _n_vert() const {return math::pow(2, n_dim);}
   void _update_inds(Int& n_recv, Int& i_elem);
-  bool _is_fake();
   Connection _get_connection(int i_face);
   void _set_connection(int i_face, Connection);
   Address _get_fake_parent(int i_face);

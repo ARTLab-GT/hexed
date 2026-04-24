@@ -137,6 +137,7 @@ TEST_CASE("Tree") {
     REQUIRE(con.direction == dir);
     REQUIRE(storage2.reader().fake_parent(3) == parent);
     REQUIRE(storage2.reader().is_graft_root());
+    REQUIRE(!storage2.reader().is_fake());
     REQUIRE(storage2.reader().desired_refinement(0) == -1);
     REQUIRE(storage2.reader().desired_refinement(1) == -1);
     REQUIRE(storage2.reader().element_index() == 9);
@@ -145,9 +146,12 @@ TEST_CASE("Tree") {
     REQUIRE(storage2.reader().n_total() == 1000);
     REQUIRE(storage2.reader().total_index() == 13);
     storage2.set_is_graft(false);
+    storage2.set_is_fake(true);
     REQUIRE(!storage2.reader().is_graft_root());
     REQUIRE(storage2.reader().desired_refinement(0) == -1);
     REQUIRE(storage2.reader().desired_refinement(1) == -1);
+    REQUIRE(storage2.reader().is_fake());
+    REQUIRE(!storage2.reader().is_graft_root());
     storage2.set_desired_refinement(0, 1);
     REQUIRE(!storage2.reader().is_graft_root());
     REQUIRE(storage2.reader().desired_refinement(0) ==  1);
