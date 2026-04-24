@@ -1498,7 +1498,19 @@ void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction
                        "Incompatible coordinates in graft connection.")
         }
       }
-      Tree* fake_root = graft(rl, coords);
+      Tree& parent0 = t0->_storage.reader().any_parent().local();
+      auto& win = parent0._storage.window_segment().window();
+      std::shared_ptr<Tree> fake_root = std::make_shared<Tree>(win, n_dim, _root_sz, _orig, rl, coords);
+      // make `fake_root` a graft of the first tree's parent, but insert it at the top of the graft list
+      fake_root->_storage.set_is_graft(true);
+      if (parent0._storage.reader().graft_child()) {
+        auto ptr = parent0._storage.graft_child_ptr();
+        HEXED_ASSERT(ptr.use_count(), "remote graft child")
+        fake_root->_storage.set_graft_child(ptr);
+        ptr->_storage.set_parent(*fake_root);
+      }
+      fake_root->_storage.set_parent(parent0);
+      parent0._storage.set_graft_child(fake_root);
       con.trees[i_side] = fake_root->info().address();
       fake_root->_storage.allocate_children();
       for (Row_index ind(n_dim, 2, dir.i_dim[i_side]); ind; ++ind) {
