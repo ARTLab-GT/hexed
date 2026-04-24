@@ -651,11 +651,15 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   }
   std::shared_ptr<Tree> tree_ptr;
   std::vector<Address> parent_addrs {parent};
-  for (int i_face = 0; i_face < 2*n_dim; ++i_face) parent_addrs.push_back(tree._storage.reader().fake_parent(i_face));
+  for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
+    Address addr = tree._storage.reader().fake_parent(i_face);
+    if (addr != parent) parent_addrs.push_back(addr);
+  }
   for (Address parent_addr : parent_addrs) if (parent_addr.is_local()) {
     auto& par = parent_addr.local();
     for (int i_child = 0; i_child < par._n_vert(); ++i_child) {
       if (par._storage.reader().child_addr(i_child) == &tree) {
+        HEXED_ASSERT(par._storage.child_ptr(i_child).use_count(), "empty pointer for local child")
         tree_ptr = par._storage.child_ptr(i_child);
         par._storage.set_child(i_child, Address(tree));
       }
@@ -700,34 +704,80 @@ Tree& Tree::Container::recv(int rank) {
            MPI_STATUS_IGNORE);
   put_packed_Treestar(tree._storage.data(), n_dim, 0, &tree);
   Window_t win = Mpi::dynamic_window();
+  Mpi_ptr old_addr;
+  #pragma omp critical(hexed_tree)
+  MPI_Recv(&old_addr, 1, MPI_AINT, rank, tag::container_send, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  Address new_addr(tree);
+  int r = world_rank();
   std::vector<Mpi_ptr> to_erase;
   for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
     Address child = tree._storage.reader().child_addr(i_child);
     if (child) {
       tree._storage.allocate_children();
-      if (child.rank() == world_rank()) {
-        child.local()._storage.set_parent(tree);
-        tree._storage.set_child(i_child, _trees[child.remote()]);
-        to_erase.push_back(child.remote());
+      if (child.is_local()) {
+        std::shared_ptr<Tree> child_ptr;
+        if (_trees.count(child.remote())) {
+          child_ptr = _trees[child.remote()];
+          to_erase.push_back(child.remote());
+        } else {
+          auto& child_par = child.info()->any_parent().local();
+          if (child_par._storage.reader().graft_child() == child) {
+            child_ptr = child_par._storage.graft_child_ptr();
+          } else {
+            for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
+              if (child_par._storage.reader().child_addr(i_child) == child) {
+                child_ptr = child_par._storage.child_ptr(i_child);
+              }
+            }
+          }
+        }
+        if (tree._storage.reader().is_fake()) {
+          for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
+            if (child_ptr->_storage.reader().fake_parent(i_face) == Address(n_dim, rank, old_addr)) {
+              child_ptr->_storage.set_fake_parent(i_face, tree);
+            }
+          }
+        } else {
+          child_ptr->_storage.set_parent(tree);
+        }
+        tree._storage.set_child(i_child, child_ptr);
       } else {
         #pragma omp critical(hexed_tree)
         {
-          MPI_Win_lock(MPI_LOCK_EXCLUSIVE, child.rank(), 0, win);
-          Mpi_ptr target_addr = child.remote() + start_int(n_dim) + n_dim*sizeof(int);
-          int r = world_rank();
-          MPI_Put(&r, sizeof(int), MPI_BYTE, child.rank(), target_addr, sizeof(int), MPI_BYTE, win);
-          target_addr = child.remote() + start_Mpi_ptr(n_dim);
-          MPI_Put(&tree._mpi_ptr, sizeof(Mpi_ptr), MPI_BYTE, child.rank(), target_addr, sizeof(Mpi_ptr), MPI_BYTE,
-                  win);
-          MPI_Win_unlock(child.rank(), win);
+          if (tree._storage.reader().is_fake()) {
+            for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
+              MPI_Win_lock(MPI_LOCK_SHARED, child.rank(), 0, win);
+              Mpi_ptr fake_rank_addr = child.remote() + start_int(n_dim)
+                                       + (n_dim + 2 + math::pow(2, n_dim) + 4*n_dim + i_face)*sizeof(int);
+              Mpi_ptr fake_remote_addr = child.remote() + start_Mpi_ptr(n_dim)
+                                         + (2 + math::pow(2, n_dim) + 4*n_dim + i_face)*sizeof(Mpi_ptr);
+              int fake_rank;
+              Mpi_ptr fake_remote;
+              MPI_Get(&fake_rank, sizeof(int), MPI_BYTE, child.rank(), fake_rank_addr, sizeof(int), MPI_BYTE, win);
+              MPI_Get(&fake_remote, sizeof(Mpi_ptr), MPI_BYTE, child.rank(), fake_remote_addr, sizeof(Mpi_ptr),
+                      MPI_BYTE, win);
+              MPI_Win_unlock(child.rank(), win);
+              MPI_Win_lock(MPI_LOCK_EXCLUSIVE, child.rank(), 0, win);
+              if (fake_rank == rank && fake_remote == old_addr) {
+                MPI_Put(&r, sizeof(int), MPI_BYTE, child.rank(), fake_rank_addr, sizeof(int), MPI_BYTE, win);
+                MPI_Put(&tree._mpi_ptr, sizeof(Mpi_ptr), MPI_BYTE, child.rank(), fake_remote_addr, sizeof(Mpi_ptr),
+                        MPI_BYTE, win);
+              }
+              MPI_Win_unlock(child.rank(), win);
+            }
+          } else {
+            MPI_Win_lock(MPI_LOCK_EXCLUSIVE, child.rank(), 0, win);
+            Mpi_ptr target_addr = child.remote() + start_int(n_dim) + n_dim*sizeof(int);
+            MPI_Put(&r, sizeof(int), MPI_BYTE, child.rank(), target_addr, sizeof(int), MPI_BYTE, win);
+            target_addr = child.remote() + start_Mpi_ptr(n_dim);
+            MPI_Put(&tree._mpi_ptr, sizeof(Mpi_ptr), MPI_BYTE, child.rank(), target_addr, sizeof(Mpi_ptr), MPI_BYTE,
+                    win);
+            MPI_Win_unlock(child.rank(), win);
+          }
         }
       }
     }
   }
-  Mpi_ptr old_addr;
-  #pragma omp critical(hexed_tree)
-  MPI_Recv(&old_addr, 1, MPI_AINT, rank, tag::container_send, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-  Address new_addr(tree);
   for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
     Connection con = tree._storage.reader().connection(i_face);
     if (con) {
@@ -744,7 +794,6 @@ Tree& Tree::Container::recv(int rank) {
             MPI_Win_lock(MPI_LOCK_EXCLUSIVE, other.rank(), 0, win);
             Mpi_ptr target_addr = other.remote() + start_int(n_dim)
                                   + (n_dim + 2 + math::pow(2, n_dim) + 2*j_face + i_side)*sizeof(int);
-            int r = world_rank();
             MPI_Put(&r, sizeof(int), MPI_BYTE, other.rank(), target_addr, sizeof(int), MPI_BYTE, win);
             target_addr = other.remote() + start_Mpi_ptr(n_dim)
                           + (2 + math::pow(2, n_dim) + 2*j_face + i_side)*sizeof(Mpi_ptr);
@@ -767,11 +816,9 @@ Tree& Tree::Container::recv(int rank) {
         {
           MPI_Win_lock(MPI_LOCK_EXCLUSIVE, parent.rank(), 0, win);
           Mpi_ptr target_addr = parent.remote() + start_int(n_dim) + (n_dim + 1)*sizeof(int);
-          int r = world_rank();
           MPI_Put(&r, sizeof(int), MPI_BYTE, parent.rank(), target_addr, sizeof(int), MPI_BYTE, win);
           target_addr = parent.remote() + start_Mpi_ptr(n_dim) + 1*sizeof(Mpi_ptr);
-          Mpi_ptr remote = new_addr.remote();
-          MPI_Put(&remote, sizeof(Mpi_ptr), MPI_BYTE, parent.rank(), target_addr, sizeof(Mpi_ptr), MPI_BYTE, win);
+          MPI_Put(&tree._mpi_ptr, sizeof(Mpi_ptr), MPI_BYTE, parent.rank(), target_addr, sizeof(Mpi_ptr), MPI_BYTE, win);
           MPI_Win_unlock(parent.rank(), win);
         }
       }
@@ -784,14 +831,16 @@ Tree& Tree::Container::recv(int rank) {
       graft_child.local()._storage.set_parent(tree);
       to_erase.push_back(graft_child.remote());
     } else {
-      MPI_Win_lock(MPI_LOCK_EXCLUSIVE, graft_child.rank(), 0, win);
-      Mpi_ptr target_addr = graft_child.remote() + start_int(n_dim) + n_dim*sizeof(int);
-      int r = world_rank();
-      MPI_Put(&r, sizeof(int), MPI_BYTE, graft_child.rank(), target_addr, sizeof(int), MPI_BYTE, win);
-      target_addr = graft_child.remote() + start_Mpi_ptr(n_dim);
-      MPI_Put(&tree._mpi_ptr, sizeof(Mpi_ptr), MPI_BYTE, graft_child.rank(), target_addr, sizeof(Mpi_ptr), MPI_BYTE,
-              win);
-      MPI_Win_unlock(graft_child.rank(), win);
+      #pragma omp critical(hexed_tree)
+      {
+        MPI_Win_lock(MPI_LOCK_EXCLUSIVE, graft_child.rank(), 0, win);
+        Mpi_ptr target_addr = graft_child.remote() + start_int(n_dim) + n_dim*sizeof(int);
+        MPI_Put(&r, sizeof(int), MPI_BYTE, graft_child.rank(), target_addr, sizeof(int), MPI_BYTE, win);
+        target_addr = graft_child.remote() + start_Mpi_ptr(n_dim);
+        MPI_Put(&tree._mpi_ptr, sizeof(Mpi_ptr), MPI_BYTE, graft_child.rank(), target_addr, sizeof(Mpi_ptr), MPI_BYTE,
+                win);
+        MPI_Win_unlock(graft_child.rank(), win);
+      }
     }
   }
   std::vector<Address> parent_addrs {parent};
@@ -806,7 +855,6 @@ Tree& Tree::Container::recv(int rank) {
           #pragma omp critical(hexed_tree)
           {
             MPI_Win_lock(MPI_LOCK_EXCLUSIVE, parent_addr.rank(), 0, win);
-            int r = world_rank();
             Mpi_ptr target_addr = parent_addr.remote() + start_int(n_dim) + (n_dim + 2 + i_child)*sizeof(int);
             MPI_Put(&r, sizeof(int), MPI_BYTE, parent_addr.rank(), target_addr, sizeof(int), MPI_BYTE, win);
             target_addr = parent_addr.remote() + start_Mpi_ptr(n_dim) + (2 + i_child)*sizeof(Mpi_ptr);

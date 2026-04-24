@@ -1295,19 +1295,13 @@ TEST_CASE("Tree") {
       to_connect[0] = {graft0, graft0, graft1, graft1};
       to_connect[1].resize(4, tree);
       tree->connect(to_connect, {{2, 1}, {1, 0}});
-      #if 0
       if (hexed::world_size() >= 4) {
         if (hexed::world_rank() == 0) {
           hexed::Tree::Address fake_parent = graft0->info()->fake_parent(5);
-          hexed::printers::error("sending graft0\n");
           container3.send(*graft0, 1);
-          hexed::printers::error("sending fake parent\n");
           container3.send(fake_parent, 2);
-          hexed::printers::error("sending tree\n");
           container3.send(*tree, 3);
-          hexed::printers::error("sending graft1\n");
           container3.send(*graft1, 1);
-          hexed::printers::error("done sending\n");
           hexed::world_barrier();
           hexed::world_barrier();
           graft0 = &container3.recv(1);
@@ -1363,7 +1357,6 @@ TEST_CASE("Tree") {
           hexed::world_barrier();
         }
       }
-      #endif
       REQUIRE(tree->info().find_neighbor(2).address() == graft0);
       REQUIRE(graft0->info().find_neighbor(5).address() == tree);
       REQUIRE(graft1->info().find_neighbor(5).address() == tree);
