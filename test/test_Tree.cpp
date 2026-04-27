@@ -344,6 +344,7 @@ TEST_CASE("Tree") {
           }) {
             REQUIRE_THAT(con.trees[0], Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>(2, tree.children()[0])));
             REQUIRE_THAT(con.trees[1], Catch::Matchers::RangeEquals(remote_uc));
+            REQUIRE(con.face_ref_level() == 3);
           }
           REQUIRE(tree.info().children()[2].info()->element_index() == -1);
           hexed::world_barrier();
@@ -751,6 +752,7 @@ TEST_CASE("Tree") {
       REQUIRE_THAT(cn.trees[0], Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0->children()[2], graft0->children()[3]}));
       REQUIRE_THAT(cn.trees[1], Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{&tree, &tree}));
       REQUIRE(cn.direction == hexed::Connection_direction{{0, 1}, {1, 0}});
+      REQUIRE(cn.face_ref_level() == 1);
     }
     tree.refine();
 
@@ -883,6 +885,7 @@ TEST_CASE("Tree") {
       REQUIRE_THAT(cn.trees[0], Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{graft0->children()[3], graft0->children()[3]}));
       REQUIRE_THAT(cn.trees[1], Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{tree.children()[0], tree.children()[0]}));
       REQUIRE(cn.direction == hexed::Connection_direction{{0, 1}, {1, 0}});
+      REQUIRE(cn.face_ref_level() == 2);
     }
     for (int i_child : {2, 3}) graft0->children()[i_child]->refine(0);
     for (int i_child : {0, 2}) tree.children()[i_child]->refine(0);
@@ -1133,6 +1136,7 @@ TEST_CASE("Tree") {
           REQUIRE(con.direction == hexed::Connection_direction{{0, 0}, {1, 0}, 1});
           REQUIRE_THAT(con.trees[0], Catch::Matchers::RangeEquals(trees0));
           REQUIRE_THAT(con.trees[1], Catch::Matchers::RangeEquals(trees1));
+          REQUIRE(con.face_ref_level() == 3);
         }
       }
       SECTION("2 on 2 conformal") {
@@ -1186,6 +1190,7 @@ TEST_CASE("Tree") {
         for (auto con : cons) {
           REQUIRE_THAT(con.trees[0], Catch::Matchers::RangeEquals(trees0));
           REQUIRE_THAT(con.trees[1], Catch::Matchers::RangeEquals(trees1));
+          REQUIRE(con.face_ref_level() == 2);
         }
       }
     }

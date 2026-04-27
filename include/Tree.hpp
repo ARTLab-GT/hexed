@@ -275,6 +275,7 @@ class Tree : public Mortal {
     Connection_direction direction;
     std::array<std::vector<Element*>, 2> elements();
     bool valid();
+    int face_ref_level();
   };
   /*! \brief Constructs the root element of a tree.
    * \details All other elements will be descendents of this one.

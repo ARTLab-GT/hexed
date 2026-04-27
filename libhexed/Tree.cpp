@@ -1115,19 +1115,35 @@ void Tree::Container::traverse(Tree& tree, std::function<void(Tree&)> before, st
 std::array<std::vector<Element*>, 2> Tree::Connection_neighbors::elements() {
   std::array<std::vector<Element*>, 2> elems;
   for (int i_side = 0; i_side < 2; ++i_side) {
-    for (Info t : trees[i_side]) elems[i_side].push_back(t.address().local().elem.get());
+    for (Info& t : trees[i_side]) elems[i_side].push_back(t.address().local().elem.get());
   }
   return elems;
 }
 
 bool Tree::Connection_neighbors::valid() {
   for (int i_side = 0; i_side < 2; ++i_side) {
-    for (Info t : trees[i_side]) {
+    for (Info& t : trees[i_side]) {
       if (!t) return false;
       if (!t.address().local().elem) return false;
     }
   }
   return true;
+}
+
+int Tree::Connection_neighbors::face_ref_level() {
+  int total = 0;
+  for (int i_side = 0; i_side < 2; ++i_side) {
+    Array<int> min_rl = Array<int>::make_uniform({trees[i_side][0].n_dim()}, std::numeric_limits<int>::max());
+    min_rl[direction.i_dim[i_side]] = 0;
+    for (Info& t : trees[i_side]) {
+      Array<int> rl = t->ref_level();
+      for (int i_dim = 0; i_dim < t.n_dim(); ++i_dim) {
+        min_rl[i_dim] = std::min(min_rl[i_dim], rl[i_dim]);
+      }
+    }
+    total += min_rl.sum();
+  }
+  return total;
 }
 
 Tree::Tree(Dynamic_window& win, int nd, double root_size, Mat<> origin, Array<int> root_ref_level,
