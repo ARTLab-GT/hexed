@@ -43,16 +43,16 @@ Mpi_ptr get_mpi_address(void* ptr);
 //! \brief Global list of all tags used in MPI send/receive calls to prevent collisions.
 //! \details I originally tried to implement this as an `enum`, but that ended up requiring annoying type conversions.
 namespace tag {
-  const int null /******************************/ = 0;
-  const int update_inds_next /******************/ = 1;
-  const int update_inds_data /******************/ = 2;
-  const int update_inds_result /****************/ = 3;
-  const int container_send /********************/ = 4;
-  const int send_elem /*************************/ = 5;
-  const int send_shape /************************/ = 6;
-  const int rf_construct /**********************/ = 7;
-  const int n_cons /****************************/ = 8;
-  const int remote_face_plan /******************/ = 9;
+  const int null /******************************/ =  0;
+  const int update_inds_next /******************/ =  1;
+  const int update_inds_data /******************/ =  2;
+  const int update_inds_result /****************/ =  3;
+  const int container_send /********************/ =  4;
+  const int send_elem /*************************/ =  5;
+  const int send_shape /************************/ =  6;
+  const int rf_construct /**********************/ =  7;
+  const int n_cons /****************************/ =  8;
+  const int remote_face_plan /******************/ =  9;
 }
 
 }
