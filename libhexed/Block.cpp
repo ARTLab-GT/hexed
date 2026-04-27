@@ -736,6 +736,8 @@ void Surface_face::reset() {
 }
 
 void Surface_face::set_points(Array<double> pts) {
+  HEXED_ASSERT(pts.size() == 3*row_size()*row_size(), "Argument has wrong size.")
+  pts.reshape({n_dim(), row_size(), row_size()});
   for (int i = 0; i < 2; ++i) {
     for (int j = 0; j < 2; ++j) {
       edge(i).vertex(j).set_pos(pts.column(j*(row_size() - 1)).column(i*(row_size() - 1)).vector());
