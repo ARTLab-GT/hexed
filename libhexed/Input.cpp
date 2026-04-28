@@ -182,9 +182,11 @@ void Input::visualize(std::string suffix) {
     else break;
   }
   std::string rank_str = (HEXED_USE_MPI) ? str_cat("_rank", world_rank()) : "";
-  suffix += rank_str;
   for (std::string v : vis_objects) if (inter.variables->get<int>("vis_" + strip_trailing_digits(v))) {
     for (std::string format : {"xdmf", "tecplot", "csv", "vtkhdf"}) if (inter.variables->get<int>("vis_" + format)) {
+      // vtkhdf writes a single parallel file; other formats keep per-rank files
+      std::string fmt_suffix = suffix + ((format == "vtkhdf") ? "" : rank_str);
+      std::string fmt_rank_str = (format == "vtkhdf") ? "" : rank_str;
       for (bool edges : {false, true}) {
         std::string vis_expr;
         if (!edges) vis_expr = inter.variables->get<std::string>("vis_" + strip_trailing_digits(v)
@@ -193,14 +195,14 @@ void Input::visualize(std::string suffix) {
         if (edges) name = name + "_edges";
         if (!edges || (inter.variables->get<int>("vis_edges") && inter.variables->get<int>("n_dim")
                                                                  + (v == "field") > 2)) {
-          std::string file_name = wd + name + suffix;
+          std::string file_name = wd + name + fmt_suffix;
           if (v == "surface") {
             int bc_sn = 2*inter.variables->get<int>("n_dim");
             _solver->visualize_surface(format, file_name, bc_sn, vis_expr, n_sample, edges);
           } else if (v == "field") {
             _solver->visualize_field(format, file_name, vis_expr, n_sample, edges);
             if (inter.variables->get<int>("vis_lts_constraints")) {
-              _solver->vis_lts_constraints(format, wd + "lts_constraints" + suffix, n_sample);
+              _solver->vis_lts_constraints(format, wd + "lts_constraints" + fmt_suffix, n_sample);
             }
           } else if (!edges) { // vis_type == contour0, contour1, etc
             auto tol = inter.variables->lookup<double>(name + "_tol");
@@ -209,9 +211,9 @@ void Input::visualize(std::string suffix) {
                                         inter.variables->get<std::string>("vis_contour_vars"), const_tol, n_sample);
           }
           if (format == "xdmf") {
-            std::string latest = wd + name + "_latest1" + rank_str + ".xmf";
+            std::string latest = wd + name + "_latest1" + fmt_rank_str + ".xmf";
             if (std::filesystem::exists(latest)) {
-              std::filesystem::copy_file(latest, wd + name + "_latest0" + rank_str + ".xmf",
+              std::filesystem::copy_file(latest, wd + name + "_latest0" + fmt_rank_str + ".xmf",
                                          std::filesystem::copy_options::overwrite_existing);
             }
             if (std::filesystem::exists(file_name + ".xmf")) {
@@ -219,9 +221,9 @@ void Input::visualize(std::string suffix) {
             }
           }
           if (format == "vtkhdf") {
-            std::string latest = wd + name + "_latest1" + rank_str + ".vtkhdf";
+            std::string latest = wd + name + "_latest1" + fmt_rank_str + ".vtkhdf";
             if (std::filesystem::exists(latest)) {
-              std::filesystem::copy_file(latest, wd + name + "_latest0" + rank_str + ".vtkhdf",
+              std::filesystem::copy_file(latest, wd + name + "_latest0" + fmt_rank_str + ".vtkhdf",
                                          std::filesystem::copy_options::overwrite_existing);
             }
             if (std::filesystem::exists(file_name + ".vtkhdf")) {

@@ -7,7 +7,6 @@ altitude = 0.
 freestream_mach = 0.3
 attack = 4*degree
 vis_xdmf = true
-working_dir = {hexed_out_main_no_mpi}
 
 $simulate
 $print_force

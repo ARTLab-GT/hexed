@@ -3,6 +3,10 @@
 
 #include <H5Cpp.h>
 #include <Eigen/Dense>
+#include "config.hpp"
+#if HEXED_USE_MPI
+#include <mpi.h>
+#endif
 #include "Visualizer.hpp"
 
 namespace hexed {
@@ -26,9 +30,10 @@ class Vtkhdf : public Visualizer {
   Eigen::MatrixXi _node_inds;
   std::vector<int> _permutation;
   unsigned char _cell_type;
+  bool _parallel = false;
   public:
   Vtkhdf(int n_dim_geom, int n_dim_topo, std::string file_name, std::vector<std::string> var_names,
-         double time, elem_type element_type = block);
+         double time, elem_type element_type = block, bool parallel = false);
   ~Vtkhdf(); //!< writes the data to the file
   void write_block(Array<double> pos, Array<double> vars) override;
   void write_unstruct(Array<Int> elements, Array<double> pos, Array<double> vars) override;
