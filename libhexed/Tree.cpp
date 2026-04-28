@@ -1740,7 +1740,8 @@ Tree* Tree::find_index(Int index) {
 }
 
 void Tree::visualize(std::string format, std::string name) {
-  auto vis = Visualizer::create(format, n_dim, n_dim, name, {}, 0., Visualizer::block);
+  auto vis = Visualizer::create(format, n_dim, n_dim, name, {}, 0., Visualizer::block,
+                                false, (Int)n_total(), 2, 0, 0);
   auto task = [&vis](Tree& t) {
     std::vector<Int> shape(t.n_dim, 2);
     shape.insert(shape.begin(), t.n_dim);

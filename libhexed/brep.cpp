@@ -1223,7 +1223,8 @@ Geom_2d::Geom_2d(std::string file_name, Int n_div) {
 void Geom_2d::visualize(std::string format, std::string file_name, Int n_div) {
   Int n_nodes = n_div + 1;
   double sz = 1./n_div;
-  auto vis = Visualizer::create(format, 3, 1, file_name + "_curves", {}, 0., Visualizer::block);
+  auto vis = Visualizer::create(format, 3, 1, file_name + "_curves", {}, 0., Visualizer::block,
+                                false, (Int)_curves.size(), n_nodes, 0, 0);
   for (auto& curve : _curves) {
     Array<double> coords({3, n_nodes});
     for (int i_node = 0; i_node < n_nodes; ++i_node) {
@@ -1470,7 +1471,8 @@ void Geom_3d::visualize(std::string format, std::string file_name, Int n_div, bo
   double sz = 1./n_div;
   {
     std::vector<std::string> var_names {"normal0", "normal1", "normal2", "inside"};
-    auto vis = Visualizer::create(format, 3, 2, file_name + "_surfaces", var_names, 0., Visualizer::block);
+    auto vis = Visualizer::create(format, 3, 2, file_name + "_surfaces", var_names, 0., Visualizer::block,
+                                  false, (Int)_surfaces.size(), n_nodes, 0, 0);
     for (auto& s : _surfaces) {
       Array<double> discrete({3, n_nodes, n_nodes});
       Array<double> data({4, n_nodes, n_nodes});
@@ -1488,10 +1490,13 @@ void Geom_3d::visualize(std::string format, std::string file_name, Int n_div, bo
     }
   }
   {
-    auto vis = Visualizer::create(format, 3, 1, file_name + "_tangent_curves", {}, 0.,
-                                  Visualizer::block);
     auto tc = _trim_curves();
     std::vector<Int>& vec = _tangent_curves;
+    // pre-count total verts/cells since row_size varies per curve
+    Int total_tc_verts = 0;
+    for (Int i_curve : vec) total_tc_verts += tc[i_curve].curve.nodes().shape()[0];
+    auto vis = Visualizer::create(format, 3, 1, file_name + "_tangent_curves", {}, 0.,
+                                  Visualizer::block, false, 0, 0, total_tc_verts, (Int)vec.size());
     for (Int i_curve : vec) {
       Array<double> nodes = tc[i_curve].curve.nodes();
       Array<double> transposed({3, nodes.shape()[0]});
@@ -1505,7 +1510,7 @@ void Geom_3d::visualize(std::string format, std::string file_name, Int n_div, bo
   }
   {
     auto vis = Visualizer::create(format, 3, 1, file_name + "_edges", {"index"}, 0.,
-                                  Visualizer::block);
+                                  Visualizer::block, false, (Int)_geom_edges.size(), n_div + 1, 0, 0);
     auto tc = _trim_curves();
     for (Int i_edge = 0; i_edge < (Int)_geom_edges.size(); ++i_edge) {
       Geom_edge& edge = *_geom_edges[i_edge];
@@ -1519,7 +1524,14 @@ void Geom_3d::visualize(std::string format, std::string file_name, Int n_div, bo
     }
   }
   {
-    auto vis = Visualizer::create(format, 3, 1, file_name + "_tangents", {}, 0., Visualizer::block);
+    Int n_tang_blocks = 0;
+    for (auto& s : _surfaces) for (auto& curve : s.trimming_curves()) {
+      Int np = curve.curve.n_points();
+      Int freq = std::max<Int>(1, np/n_div);
+      for (Int i_node = 0; i_node < np - 1; ++i_node) if (i_node%freq == 0) ++n_tang_blocks;
+    }
+    auto vis = Visualizer::create(format, 3, 1, file_name + "_tangents", {}, 0., Visualizer::block,
+                                  false, n_tang_blocks, 2, 0, 0);
     for (auto& s : _surfaces) {
       for (auto& curve : s.trimming_curves()) {
         Int np = curve.curve.n_points();
@@ -1538,7 +1550,8 @@ void Geom_3d::visualize(std::string format, std::string file_name, Int n_div, bo
     }
   }
   if (vis_volume) {
-    auto vis = Visualizer::create("default", 3, 3, file_name + "_distance", {"distance"}, 0., Visualizer::block);
+    auto vis = Visualizer::create("default", 3, 3, file_name + "_distance", {"distance"}, 0., Visualizer::block,
+                                  false, 1, n_nodes, 0, 0);
     Array<double> coords({3, n_nodes, n_nodes, n_nodes});
     Array<double> dist({1, n_nodes, n_nodes, n_nodes});
     double dist_guess = .1*(bounds(all, 1) - bounds(all, 0)).norm();

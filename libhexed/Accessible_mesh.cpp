@@ -435,8 +435,10 @@ void Accessible_mesh::_fit_surface() {
         }
       }
     }
-    auto vis = Visualizer::create("default", 3, 1, "edge_match", {"snapped_edge", "vert_snapped_edge"}, 0., Visualizer::block);
     auto faces = _blocks.faces_3d();
+    Int n_edge_blocks = 0;
+    for (auto& face : faces) for (int i_edge = 0; i_edge < 4; ++i_edge) if (!face.edge(i_edge).glued()) ++n_edge_blocks;
+    auto vis = Visualizer::create("default", 3, 1, "edge_match", {"snapped_edge", "vert_snapped_edge"}, 0., Visualizer::block, false, n_edge_blocks, 2, 0, 0);
     for (auto& face : faces) {
       for (int i_edge = 0; i_edge < 4; ++i_edge) {
         auto& edge = face.edge(i_edge);
@@ -3443,8 +3445,11 @@ void Accessible_mesh::export_polymesh(std::string dir_name) {
 
 void Accessible_mesh::visualize_deformed(std::string format, std::string file_name, double time) {
   int nd = params.n_dim;
-  auto vis_elems = Visualizer::create("default", nd, 1, file_name, {"last_improve_iters"}, time, Visualizer::block);
   auto& elems = elements();
+  Int n_def_blocks = 0;
+  for (int i_elem = 0; i_elem < elems.size(); ++i_elem)
+    if (elems[i_elem].deformed()) n_def_blocks += nd * params.n_vertices()/2;
+  auto vis_elems = Visualizer::create("default", nd, 1, file_name, {"last_improve_iters"}, time, Visualizer::block, false, n_def_blocks, 2, 0, 0);
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
     if (!elem.deformed()) continue;
