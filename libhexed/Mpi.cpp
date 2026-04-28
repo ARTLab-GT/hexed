@@ -52,4 +52,14 @@ void world_barrier() {
   #endif
 }
 
+Mpi_ptr get_mpi_address(void* ptr) {
+  Mpi_ptr mpi_addr;
+  #if HEXED_USE_MPI
+  MPI_Get_address(ptr, &mpi_addr);
+  #else
+  mpi_addr = reinterpret_cast<Mpi_ptr>(ptr);
+  #endif
+  return mpi_addr;
+}
+
 }

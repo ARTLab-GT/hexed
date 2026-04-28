@@ -1541,6 +1541,11 @@ class Vis_evaluator {
         visualizer->write_block(interior(0, _n_dim), interior(_n_dim, _n_dim + _n_var));
       }
     }
+    if (!wireframe) {
+      Array<double> dummy(_shape);
+      dummy = 0;
+      visualizer->write_block(dummy(0, _n_dim), dummy(_n_dim, _n_dim + _n_var));
+    }
     if (world_rank() == 0) printers::info("]");
   }
 
@@ -1739,15 +1744,17 @@ void Solver::visualize_surface(std::string format, std::string name, int bc_sn, 
   HEXED_ASSERT(params.n_dim > 1, "cannot visualize surfaces in 1D");
   HEXED_ASSERT(params.n_dim > 1 + wireframe, "can only visualize surface wireframes in 3D");
   auto bc_cons {acc_mesh->boundary_connections()};
-  Boundary_connection* reference_con = nullptr;
-  for (auto& con : bc_cons) {
-    if (con.boundary_condition() == bc_sn) reference_con = &con;
-  }
-  if (!reference_con) return;
+  int nd = params.n_dim;
+  Tree::Container dummy_container(nd);
+  Tree& dummy_tree = dummy_container.create(1);
+  Element dummy_elem(params, dummy_tree, true);
+  next::Mesh_blocks dummy_blocks(nd, basis);
+  dummy_elem.create_shape(dummy_blocks);
+  Boundary_connection dummy_con(dummy_elem.face(0), bc_sn, params.n_dim);
   Vis_evaluator<Boundary_connection> evaluator(
     _interpreter(),
     [&](Namespace& space, Boundary_connection& con){vis_variables::surface(space, con);},
-    expr, *reference_con, params.n_dim - 1
+    expr, dummy_con, params.n_dim - 1
   );
   evaluator.visualize(format, name, n_sample, wireframe, bc_cons,
                       _namespace->get<double>("flow_time"), basis,

@@ -71,7 +71,7 @@ std::shared_ptr<Surface_geom> Case::_make_geom() {
         auto ptr = std::make_shared<brep::Geom_3d>(geom.value(), n_div_min, n_div_max, _vard("coincidence_tol_bbox"),
                                                    _vard("coincidence_tol_abs"), _vard("coincidence_tol_subdiv"),
                                                    _vard("tangency_tol_angle"), _vard("tangency_tol_subdiv"));
-        if (_vari("vis_geom")) {
+        if (_vari("vis_geom") && world_rank() == 0) {
           Mat<3, 2> bounds;
           for (int i_dim = 0; i_dim < 3; ++i_dim) {
             for (int sign = 0; sign < 2; ++sign) {
@@ -84,7 +84,7 @@ std::shared_ptr<Surface_geom> Case::_make_geom() {
         geoms.push_back(ptr);
       } else if (nd == 2) {
         auto ptr = std::make_shared<brep::Geom_2d>(geom.value(), n_div_max);
-        if (_vari("vis_geom")) {
+        if (_vari("vis_geom") && world_rank() == 0) {
           ptr->visualize("default", _vars("working_dir") + without_ext, _vari("geom_vis_subdivisions"));
         }
         geoms.push_back(ptr);

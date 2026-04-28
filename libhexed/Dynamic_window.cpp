@@ -33,11 +33,7 @@ Dynamic_window::Segment::~Segment() {
 std::byte* Dynamic_window::Segment::data() {return _data;}
 
 Mpi_ptr Dynamic_window::Segment::mpi_address() {
-  Mpi_ptr ptr = mpi_nullptr;
-  #if HEXED_USE_MPI
-  MPI_Get_address(_data, &ptr);
-  #endif
-  return ptr;
+  return get_mpi_address(_data);
 }
 
 Dynamic_window& Dynamic_window::Segment::window() {return _window;}
@@ -81,7 +77,7 @@ void Dynamic_window::_free() {
   MPI_Win_detach(Mpi::dynamic_window(), _data.back());
   MPI_Free_mem(_data.back());
   #else
-  delete [] d;
+  delete [] _data.back();
   #endif
   _data.pop_back();
   _curr_sz /= _growth;

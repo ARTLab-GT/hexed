@@ -152,6 +152,7 @@ class Navier_stokes {
       void compute_flux_diff() {
         compute_scalars_diff();
         Mat<n_update, n_dim> flux_diff_phys; // flux in physical space
+        flux_diff_phys(i_mass, all).setZero();
         source.setZero();
 
         auto seq = Eigen::seqN(0, n_dim);
