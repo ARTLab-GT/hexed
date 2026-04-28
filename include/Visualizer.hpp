@@ -62,6 +62,8 @@ class Visualizer {
    *   - `"tecplot"`: Writes all data in [Tecplot](https://tecplot.com/)'s
    *     [native format](https://tecplot.azureedge.net/products/360/current/360_data_format_guide.pdf).
    *     Uses `Tecplot_file`.
+   *   - `"vtkhdf"`: Writes all data in [VTKHDF](https://docs.vtk.org/en/latest/vtk_file_formats/vtkhdf_file_format/index.html) format.
+   *     Uses `Vtkhdf`.
    *   - `"default"`: Defaults to `Visualizer::default_format`.
    * \param n_dim_geom Number of geometric dimensions. I.e., does your data exist in 1D, 2D, or 3D space?
    * \param n_dim_topo Number of topological dimensions. I.e. 1 => curve, 2 => surface, 3 => solid

@@ -184,7 +184,7 @@ void Input::visualize(std::string suffix) {
   std::string rank_str = (HEXED_USE_MPI) ? str_cat("_rank", world_rank()) : "";
   suffix += rank_str;
   for (std::string v : vis_objects) if (inter.variables->get<int>("vis_" + strip_trailing_digits(v))) {
-    for (std::string format : {"xdmf", "tecplot", "csv"}) if (inter.variables->get<int>("vis_" + format)) {
+    for (std::string format : {"xdmf", "tecplot", "csv", "vtkhdf"}) if (inter.variables->get<int>("vis_" + format)) {
       for (bool edges : {false, true}) {
         std::string vis_expr;
         if (!edges) vis_expr = inter.variables->get<std::string>("vis_" + strip_trailing_digits(v)
@@ -216,6 +216,17 @@ void Input::visualize(std::string suffix) {
             }
             if (std::filesystem::exists(file_name + ".xmf")) {
               std::filesystem::copy_file(file_name + ".xmf", latest, std::filesystem::copy_options::overwrite_existing);
+            }
+          }
+          if (format == "vtkhdf") {
+            std::string latest = wd + name + "_latest1" + rank_str + ".vtkhdf";
+            if (std::filesystem::exists(latest)) {
+              std::filesystem::copy_file(latest, wd + name + "_latest0" + rank_str + ".vtkhdf",
+                                         std::filesystem::copy_options::overwrite_existing);
+            }
+            if (std::filesystem::exists(file_name + ".vtkhdf")) {
+              std::filesystem::copy_file(file_name + ".vtkhdf", latest,
+                                         std::filesystem::copy_options::overwrite_existing);
             }
           }
         }

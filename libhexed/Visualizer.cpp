@@ -2,18 +2,11 @@
 #include <Xdmf_wrapper.hpp>
 #include <Tecplot_file.hpp>
 #include <Csv.hpp>
+#include <Vtkhdf.hpp>
 
 namespace hexed {
 
-const std::string Visualizer::default_format =
-  #if HEXED_USE_XDMF
-  "xdmf"
-  #elif HEXED_USE_TECPLOT
-  "tecplot"
-  #else
-  "csv"
-  #endif
-;
+const std::string Visualizer::default_format = "vtkhdf";
 
 std::unique_ptr<Visualizer> Visualizer::create(std::string format, int n_dim_geom, int n_dim_topo,
                                                std::string file_name, std::vector<std::string> variable_names,
@@ -37,6 +30,8 @@ std::unique_ptr<Visualizer> Visualizer::create(std::string format, int n_dim_geo
     for (int i_dim = 0; i_dim < n_dim_geom; ++i_dim) all_names.push_back("pos" + std::to_string(i_dim));
     all_names.insert(all_names.end(), variable_names.begin(), variable_names.end());
     visualizer.reset(new Csv(file_name, all_names));
+  } else if (format == "vtkhdf") {
+    visualizer.reset(new Vtkhdf(n_dim_geom, n_dim_topo, file_name, variable_names, time, elem_t));
   } else HEXED_ASSERT(false, format_str(1000, "visualization format `%s` not recognized", format.c_str()));
   return visualizer;
 }

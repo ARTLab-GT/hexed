@@ -201,7 +201,7 @@ class Solver {
   void integrate_surface(std::string expression, int bc_sn);
 
   /*! \brief write a visualization file describing the entire flow field (but not identifying surfaces)
-   * \param format Which format to write the visualization file in. Accepted values are `"xdmf"` and `"tecplot"`
+   * \param format Which format to write the visualization file in. Accepted values are `"xdmf"`, `"vtkhdf"`, and `"tecplot"`
    * \param name name of file to write (not including extension)
    * \param expression HIL expression specifying variables to visualize.
    *                   Each variable assigned to in `expression` will be visualized.

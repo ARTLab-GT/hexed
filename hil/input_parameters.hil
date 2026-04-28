@@ -702,6 +702,8 @@ For details on the algorithm to compute contours, see the source code for `hexed
 
 {"If \ref true, write visualization files in XDMF format (requires compilation with \ref use_xdmf set to `yes`)."}
 vis_xdmf = false
+{"If \ref true, write visualization files in VTKHDF format (https://docs.vtk.org/en/latest/vtk_file_formats/vtkhdf_file_format/index.html)."}
+vis_vtkhdf = false
 {"If \ref true, write visualization files in Tecplot format (requires compilation with `use_tecio` set to `yes`)."}
 vis_tecplot = false
 {"
