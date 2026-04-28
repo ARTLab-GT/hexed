@@ -67,16 +67,16 @@ Vtkhdf::Vtkhdf(int n_dim_geom, int n_dim_topo, std::string file_name,
   Int n_elem_vert = math::pow(2, _n_dim_topo);
   Int unstruct_n_vert_per_elem = _permutation.size();
   if (row_size > 0) {
-    _exp_verts = n_block * block_verts + n_unstruct_vert;
-    _exp_cells = n_block * block_cells + n_unstruct_elem;
-    _exp_conn  = n_block * block_cells * n_elem_vert + n_unstruct_elem * unstruct_n_vert_per_elem;
+    _exp_verts = n_block*block_verts + n_unstruct_vert;
+    _exp_cells = n_block*block_cells + n_unstruct_elem;
+    _exp_conn  = n_block*block_cells*n_elem_vert + n_unstruct_elem*unstruct_n_vert_per_elem;
   } else {
     // row_size==0: n_unstruct_vert/n_unstruct_elem are the direct block totals; n_block must be 0
     HEXED_ASSERT(n_block == 0, "n_block must be 0 when row_size==0")
     _exp_verts = n_unstruct_vert;
     _exp_cells = n_unstruct_elem;
     // connectivity: each cell has n_elem_vert entries (block type)
-    _exp_conn  = n_unstruct_elem * n_elem_vert;
+    _exp_conn = n_unstruct_elem*n_elem_vert;
   }
 
   // global totals (= local totals in serial; gathered in parallel)

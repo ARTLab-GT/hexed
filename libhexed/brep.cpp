@@ -66,7 +66,9 @@ Mat<2, 2> Plane::reparameterize(const std::vector<Mat<3>>& points) {
   Array<double> bounds1 = bounds(1);
   bounds0 = huge;
   bounds1 = -huge;
+  #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(min:bounds0) reduction(max:bounds1)
+  #endif
   for (Mat<3> p : points) {
     Mat<2> params = _vecs.colPivHouseholderQr().solve(p - _origin);
     bounds0 = bounds0.extreme(0, Array<double>({2}, params.data()));
@@ -259,7 +261,9 @@ Trimmed_surface::Trimmed_surface(Parametric<2>* surface, std::vector<Composite_c
       set = true;
       Int prev_sz = repar_points.size();
       repar_points.resize(prev_sz + _n_div_max + 1, Mat<3>::Zero());
+      #if !HEXED_USE_MPI
       #pragma omp parallel for
+      #endif
       for (Int i_point = 0; i_point < _n_div_max + 1; ++i_point) {
         repar_points[prev_sz + i_point] = curve->point(Mat<1>{i_point*_sz_max});
       }
@@ -270,7 +274,9 @@ Trimmed_surface::Trimmed_surface(Parametric<2>* surface, std::vector<Composite_c
   for (int i_dim = 0; i_dim < 2; ++i_dim) {
     for (int sign = 0; sign < 2; ++sign) {
       Array<double> boundary({_n_div_max + 1, 3});
+      #if !HEXED_USE_MPI
       #pragma omp parallel for
+      #endif
       for (Int i_node = 0; i_node < _n_div_max + 1; ++i_node) {
         Mat<2> params;
         params(i_dim) = sign;
@@ -286,7 +292,9 @@ Trimmed_surface::Trimmed_surface(Parametric<2>* surface, std::vector<Composite_c
   Array<double> bbox_max({3}, _bbox(all, 1).data());
   bbox_min = huge;
   bbox_max = -huge;
+  #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(max:ref_dist, bbox_max) reduction(min:bbox_min)
+  #endif
   for (Int i_node = 0; i_node < _n_div_min + 1; ++i_node) {
     for (Int j_node = 0; j_node < _n_div_min + 1; ++j_node) {
       Mat<3> p = _surf->point(Mat<2>{i_node*_sz_min, j_node*_sz_min});
@@ -295,13 +303,17 @@ Trimmed_surface::Trimmed_surface(Parametric<2>* surface, std::vector<Composite_c
       bbox_min.vector() = bbox_min.vector().cwiseMin(p);
     }
   }
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (Int i_point = 0; i_point < _n_div_min + 1; ++i_point) {
     for (Int j_point = 0; j_point < _n_div_min + 1; ++j_point) {
       _nodes(i_point)(j_point).vector() = _surf->point({i_point*_sz_min, j_point*_sz_min});
     }
   }
+  #if !HEXED_USE_MPI
   #pragma omp parallel for
+  #endif
   for (Int i = 0; i < _n_div_min + 1; ++i) {
     for (Int j = 0; j < _n_div_min + 1; ++j) {
       Mat<3> vec0 = (_nodes(std::min(_n_div_min, i + 1))(j) - _nodes(std::max<Int>(0, i - 1))(j)).vector();
@@ -318,7 +330,9 @@ Trimmed_surface::Trimmed_surface(Parametric<2>* surface, std::vector<Composite_c
       Int n_panel = math::pow(2, _levels - level);
       if (i_point%n_panel == 0) {
         if (level < _levels) {
+          #if !HEXED_USE_MPI
           #pragma omp parallel for
+          #endif
           for (Int j_point = 0; j_point < _n_div_min; j_point += n_panel) {
             for (int i = 0; i < 2; ++i) {
               Array<double> a = avg(i)(_n_div_min/n_panel - 1 + j_point/n_panel);
@@ -336,7 +350,9 @@ Trimmed_surface::Trimmed_surface(Parametric<2>* surface, std::vector<Composite_c
         }
       }
     }
+    #if !HEXED_USE_MPI
     #pragma omp parallel for reduction(max:_excession)
+    #endif
     for (Int j_point = 0; j_point < _n_div_min; ++j_point) {
       for (int i_tri = 0; i_tri < 2; ++i_tri) {
         Mat<3> vec0 = (  _nodes(i_point + !i_tri)(j_point +  i_tri)
@@ -380,7 +396,9 @@ Trimmed_surface::Trimmed_surface(Parametric<2>* surface, std::vector<Composite_c
       if (is_model_space[i_composite]) {
         start = curve->point(Mat<1>{0.});
         end = curve->point(Mat<1>{1.});
+        #if !HEXED_USE_MPI
         #pragma omp parallel for
+        #endif
         for (Int i_node = 0; i_node < _n_div_max + 1; ++i_node) {
           Mat<3> pt = curve->point(Mat<1>{i_node*_sz_max});
           mean_squared_dist += (pt - start).squaredNorm();
@@ -398,7 +416,9 @@ Trimmed_surface::Trimmed_surface(Parametric<2>* surface, std::vector<Composite_c
         };
         start = _surf->point(get_params(0.));
         end = _surf->point(get_params(1.));
+        #if !HEXED_USE_MPI
         #pragma omp parallel for
+        #endif
         for (Int i_node = 0; i_node < _n_div_max + 1; ++i_node) {
           Mat<2> params = get_params(i_node*_sz_max);
           Mat<3> pt = _surf->point(params);
@@ -460,7 +480,9 @@ Trimmed_surface::Trimmed_surface(Parametric<2>* surface, std::vector<Composite_c
     }
   }
   for (Trimming_curve& curve : _curves) {
+    #if !HEXED_USE_MPI
     #pragma omp parallel for
+    #endif
     for (Int i_tangent = 0; i_tangent < curve.curve.n_points() - 1; ++i_tangent) {
       Mat<2> params = (curve.parameters(i_tangent) + curve.parameters(i_tangent + 1)).vector()/2;
       double diff = _sz_max;
@@ -1330,7 +1352,9 @@ Geom_3d::Geom_3d(std::string file_name, Int n_div_min, Int n_div_max, double coi
       double arc_len = tc[0]->arc_length()[tc[0]->n_points() - 1];
       if (std::abs(tc[1]->arc_length()[tc[1]->n_points() - 1] - arc_len) > 1e-2*arc_len) continue;
       double total_diff = 0;
+      #if !HEXED_USE_MPI
       #pragma omp parallel for reduction(+:total_diff)
+      #endif
       for (Int i_test = 1; i_test < n_div_min; ++i_test) {
         Mat<3> point = tc[0]->interp_point(i_test/double(n_div_min)*tc[0]->n_points());
         total_diff += tc[1]->nearest_point(point).distance;
@@ -1350,7 +1374,9 @@ Geom_3d::Geom_3d(std::string file_name, Int n_div_min, Int n_div_max, double coi
       Array<double> tang0 = trim_curves[group[0]].tangents();
       Array<double> tang1 = trim_curves[group[1]].tangents();
       double total_diff = 0;
+      #if !HEXED_USE_MPI
       #pragma omp parallel for reduction(+:total_diff)
+      #endif
       for (Int i_test = 1; i_test < n_div_min; ++i_test) {
         double param0 = i_test/double(n_div_min)*tc[0]->n_points();
         Mat<3> point = tc[0]->interp_point(param0);
@@ -1373,7 +1399,9 @@ Geom_3d::Geom_3d(std::string file_name, Int n_div_min, Int n_div_max, double coi
         for (Int ind : group) {
           const Tree_curve* tc [2] {&trim_curves[group[0]].curve, &trim_curves[ind].curve};
           Array<double> tang = trim_curves[ind].tangents();
+          #if !HEXED_USE_MPI
           #pragma omp parallel for
+          #endif
           for (Int i_node = 0; i_node < tc[0]->n_points(); ++i_node) {
             Mat<3> point = tc[0]->nodes()(i_node).vector();
             double param = tc[1]->nearest_point(point).interp_index;
@@ -1494,9 +1522,14 @@ void Geom_3d::visualize(std::string format, std::string file_name, Int n_div, bo
     std::vector<Int>& vec = _tangent_curves;
     // pre-count total verts/cells since row_size varies per curve
     Int total_tc_verts = 0;
-    for (Int i_curve : vec) total_tc_verts += tc[i_curve].curve.nodes().shape()[0];
+    Int total_tc_elems = 0;
+    for (Int i_curve : vec) {
+      Int nodes = tc[i_curve].curve.nodes().shape()[0];
+      total_tc_verts += nodes;
+      total_tc_elems += nodes - 1;
+    }
     auto vis = Visualizer::create(format, 3, 1, file_name + "_tangent_curves", {}, 0.,
-                                  Visualizer::block, false, 0, 0, total_tc_verts, (Int)vec.size());
+                                  Visualizer::block, false, 0, 0, total_tc_verts, total_tc_elems);
     for (Int i_curve : vec) {
       Array<double> nodes = tc[i_curve].curve.nodes();
       Array<double> transposed({3, nodes.shape()[0]});
@@ -1555,7 +1588,9 @@ void Geom_3d::visualize(std::string format, std::string file_name, Int n_div, bo
     Array<double> coords({3, n_nodes, n_nodes, n_nodes});
     Array<double> dist({1, n_nodes, n_nodes, n_nodes});
     double dist_guess = .1*(bounds(all, 1) - bounds(all, 0)).norm();
+    #if !HEXED_USE_MPI
     #pragma omp parallel for
+    #endif
     for (int i = 0; i < math::pow(n_nodes, 3); ++i) {
       Mat<3> p;
       for (int i_dim = 0; i_dim < 3; ++i_dim) {
