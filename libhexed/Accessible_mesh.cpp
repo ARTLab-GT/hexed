@@ -1964,6 +1964,7 @@ void Accessible_mesh::connect_new() {
     HEXED_ASSERT(flag && (*model == MPI_WIN_UNIFIED), "System does not support unified memory model..")
     printers::log("end allocate window\n");
   }
+  #endif
   for (int face_ref_level = 0; face_ref_level <= max_face_ref_level; ++face_ref_level) {
     for (Tree::Connection_neighbors& neighbs : local_con_plans) {
       if (neighbs.face_ref_level() == face_ref_level) {
@@ -1971,6 +1972,7 @@ void Accessible_mesh::connect_new() {
         if (!e[0][0]->face(neighbs.direction.i_face(0)).connected()) _connect(e, neighbs.direction, "connect_new");
       }
     }
+    #if HEXED_USE_MPI
     for (int send_rank = 0; send_rank < (is_distributed() ? world_size() : 0); ++send_rank) {
       if (world_rank() == send_rank) {
         std::vector<Int> n_cons(world_size(), 0);
@@ -2051,8 +2053,8 @@ void Accessible_mesh::connect_new() {
         printers::log("end receive\n");
       }
     }
+    #endif
   }
-  #endif
   printers::log("end connect new\n");
 }
 
