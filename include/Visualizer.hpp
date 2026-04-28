@@ -76,7 +76,7 @@ class Visualizer {
    */
   static std::unique_ptr<Visualizer> create(std::string format, int n_dim_geom, int n_dim_topo,
                                             std::string file_name, std::vector<std::string> variable_names,
-                                            double time, elem_type element_type);
+                                            double time, elem_type element_type, bool parallel = false);
 };
 
 }

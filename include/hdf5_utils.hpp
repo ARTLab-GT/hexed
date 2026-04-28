@@ -1,76 +1,78 @@
 #ifndef HEXED_HDF5_UTILS_HPP_
 #define HEXED_HDF5_UTILS_HPP_
 
-#include <H5Cpp.h>
+#include <hdf5.h>
+#include <string>
 #include "utils.hpp"
 
 //! \brief Convenience wrappers for some common and verbose HDF5 operations.
 namespace hexed::hdf5_utils {
 
-//! \brief Fetches the HDF5 `DataType` object that describes the type `T`.
-template <typename T>
-const H5::PredType& type() {
-  static_assert(always_false<T>(), "Not implemented for this type.");
-}
-
-template<> const H5::PredType& type<double>();
-template<> const H5::PredType& type<Int>();
-template<> const H5::PredType& type<int>();
+//! \brief Fetches the HDF5 C type ID that describes the type `T`.
+template <typename T> hid_t type();
+template<> hid_t type<double>();
+template<> hid_t type<Int>();
+template<> hid_t type<int>();
 
 //! \brief Adds a scalar attribute `attr_name` with value `value` to `obj`.
 template <typename T>
-void add_attr(H5::H5Object& obj, std::string attr_name, T value) {
-  hsize_t attr_dim = 1;
-  H5::DataSpace dspace(1, &attr_dim);
-  auto attr = obj.createAttribute(attr_name, type<T>(), dspace);
-  attr.write(type<T>(), &value);
+void add_attr(hid_t obj, std::string attr_name, T value) {
+  hsize_t dim = 1;
+  hid_t dsp = H5Screate_simple(1, &dim, nullptr);
+  hid_t attr = H5Acreate(obj, attr_name.c_str(), type<T>(), dsp, H5P_DEFAULT, H5P_DEFAULT);
+  H5Awrite(attr, type<T>(), &value);
+  H5Aclose(attr);
+  H5Sclose(dsp);
 }
 
 //! \brief Returns the value of attribute `attr_name` from `obj`.
-//! \details `attr_name` must have been previously created with C++ type `T`.
 template <typename T>
-T get_attr(H5::H5Object& obj, std::string attr_name) {
-  auto attr = obj.openAttribute(attr_name.c_str());
+T get_attr(hid_t obj, std::string attr_name) {
+  hid_t attr = H5Aopen(obj, attr_name.c_str(), H5P_DEFAULT);
   T value;
-  attr.read(type<T>(), &value);
+  H5Aread(attr, type<T>(), &value);
+  H5Aclose(attr);
   return value;
 }
 
 //! \brief Returns the value of attribute `attr_name` from HDF5 file named `file_name`.
-//! \details `attr_name` must have been previously created with C++ type `T`.
 template <typename T>
 T get_attr(std::string file_name, std::string attr_name) {
-  H5::H5File file(file_name, H5F_ACC_RDONLY);
-  return get_attr<T>(file, attr_name);
+  hid_t file = H5Fopen(file_name.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+  T value = get_attr<T>(file, attr_name);
+  H5Fclose(file);
+  return value;
 }
 
 //! \brief Writes an entry to a 2D HDF5 DataSet.
 template <typename T>
-void write(H5::DataSet& dset, Int row, Int col, T value) {
-  HEXED_ASSERT(dset.getDataType() == type<T>(), "Type mismatch.")
-  hsize_t dims [2] {1, 1};
-  H5::DataSpace mspace (2, dims, nullptr);
-  hsize_t offset [2] {hsize_t(row), hsize_t(col)};
-  hsize_t stride [2] {1, 1};
-  hsize_t block [2] {1, 1};
-  auto dspace = dset.getSpace();
-  dspace.selectHyperslab(H5S_SELECT_SET, dims, offset, stride, block);
-  dset.write(&value, dset.getDataType(), mspace, dspace);
+void write(hid_t dset, Int row, Int col, T value) {
+  hsize_t dims[2] {1, 1};
+  hid_t mspace = H5Screate_simple(2, dims, nullptr);
+  hsize_t offset[2] {hsize_t(row), hsize_t(col)};
+  hsize_t stride[2] {1, 1};
+  hsize_t block[2]  {1, 1};
+  hid_t fspace = H5Dget_space(dset);
+  H5Sselect_hyperslab(fspace, H5S_SELECT_SET, offset, stride, dims, block);
+  H5Dwrite(dset, type<T>(), mspace, fspace, H5P_DEFAULT, &value);
+  H5Sclose(fspace);
+  H5Sclose(mspace);
 }
 
 //! \brief Reads an entry from a 2D HDF5 DataSet.
 template <typename T>
-T read(H5::DataSet& dset, Int row, Int col) {
-  HEXED_ASSERT(dset.getDataType() == type<T>(), "Type mismatch.")
-  hsize_t dims [2] {1, 1};
-  H5::DataSpace mspace (2, dims, nullptr);
-  hsize_t offset [2] {hsize_t(row), hsize_t(col)};
-  hsize_t stride [2] {1, 1};
-  hsize_t block [2] {1, 1};
-  auto dspace = dset.getSpace();
-  dspace.selectHyperslab(H5S_SELECT_SET, dims, offset, stride, block);
+T read(hid_t dset, Int row, Int col) {
+  hsize_t dims[2] {1, 1};
+  hid_t mspace = H5Screate_simple(2, dims, nullptr);
+  hsize_t offset[2] {hsize_t(row), hsize_t(col)};
+  hsize_t stride[2] {1, 1};
+  hsize_t block[2]  {1, 1};
+  hid_t fspace = H5Dget_space(dset);
+  H5Sselect_hyperslab(fspace, H5S_SELECT_SET, offset, stride, dims, block);
   T data;
-  dset.read(&data, dset.getDataType(), mspace, dspace);
+  H5Dread(dset, type<T>(), mspace, fspace, H5P_DEFAULT, &data);
+  H5Sclose(fspace);
+  H5Sclose(mspace);
   return data;
 }
 

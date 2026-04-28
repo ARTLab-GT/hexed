@@ -11,7 +11,7 @@ const std::string Visualizer::default_format = "vtkhdf";
 
 std::unique_ptr<Visualizer> Visualizer::create(std::string format, int n_dim_geom, int n_dim_topo,
                                                std::string file_name, std::vector<std::string> variable_names,
-                                               double time, elem_type elem_t) {
+                                               double time, elem_type elem_t, bool parallel) {
   std::unique_ptr<Visualizer> visualizer;
   if (format == "default") format = default_format;
   if (format == "xdmf") {
@@ -32,11 +32,7 @@ std::unique_ptr<Visualizer> Visualizer::create(std::string format, int n_dim_geo
     all_names.insert(all_names.end(), variable_names.begin(), variable_names.end());
     visualizer.reset(new Csv(file_name, all_names));
   } else if (format == "vtkhdf") {
-    #if HEXED_USE_MPI
-    visualizer.reset(new Vtkhdf(n_dim_geom, n_dim_topo, file_name, variable_names, time, elem_t, true));
-    #else
-    visualizer.reset(new Vtkhdf(n_dim_geom, n_dim_topo, file_name, variable_names, time, elem_t));
-    #endif
+    visualizer.reset(new Vtkhdf(n_dim_geom, n_dim_topo, file_name, variable_names, time, elem_t, parallel));
   } else HEXED_ASSERT(false, format_str(1000, "visualization format `%s` not recognized", format.c_str()));
   return visualizer;
 }

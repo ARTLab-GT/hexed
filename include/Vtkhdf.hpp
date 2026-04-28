@@ -1,7 +1,7 @@
 #ifndef HEXED_VTKHDF_HPP_
 #define HEXED_VTKHDF_HPP_
 
-#include <H5Cpp.h>
+#include <hdf5.h>
 #include <Eigen/Dense>
 #include "config.hpp"
 #if HEXED_USE_MPI

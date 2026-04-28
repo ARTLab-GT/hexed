@@ -2,7 +2,6 @@
 #include <fstream>
 #include <queue>
 #include <set>
-#include <H5Cpp.h>
 #include <hexed/Accessible_mesh.hpp>
 #include <hexed/math.hpp>
 #include <hexed/Row_index.hpp>
@@ -3137,7 +3136,7 @@ Storage_params read_params(std::string file_name) {
 }
 
 void Accessible_mesh::write(std::string name) {
-  H5::H5File file(name + ".mesh.h5", H5F_ACC_TRUNC);
+  hid_t file = H5Fcreate((name + ".mesh.h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
   if (is_distributed()) return;
   hdf5_utils::add_attr(file, "version_major", config::version_major);
   hdf5_utils::add_attr(file, "version_minor", config::version_minor);
@@ -3145,13 +3144,14 @@ void Accessible_mesh::write(std::string name) {
   hdf5_utils::add_attr(file, "n_stage", params.n_stage);
   hdf5_utils::add_attr(file, "n_var", params.n_var);
   hdf5_utils::add_attr(file, "row_size", params.row_size);
-  file.createGroup("elements");
+  H5Gcreate(file, "elements", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
   std::string names [2] {"cartesian", "deformed"};
   hsize_t dims[2];
   Int n_shape = 0;
   dims[0] = _dereferenced_elems[1].size();
   dims[1] = 2*params.n_dim;
-  auto corner_dset = file.createDataSet("elements/glued corners", hdf5_utils::type<double>(), H5::DataSpace(2, dims));
+  hid_t corner_dset = H5Dcreate(file, "elements/glued corners", hdf5_utils::type<double>(),
+                                 H5Screate_simple(2, dims, nullptr), H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
   auto& all_elems = elements();
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < all_elems.size(); ++i_elem) {
@@ -3162,7 +3162,8 @@ void Accessible_mesh::write(std::string name) {
     auto& elem_view = _dereferenced_elems[is_def];
     dims[0] = elem_view.size();
     dims[1] = 1 + params.n_dim + is_def;
-    auto elem_dset = file.createDataSet("elements/" + names[is_def], hdf5_utils::type<Int>(), H5::DataSpace(2, dims));
+    hid_t elem_dset = H5Dcreate(file, ("elements/" + names[is_def]).c_str(), hdf5_utils::type<Int>(),
+                                 H5Screate_simple(2, dims, nullptr), H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
     for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
       auto& elem = elem_view[i_elem];
       hdf5_utils::write(elem_dset, i_elem, 0, elem.tree->total_index());
@@ -3191,16 +3192,20 @@ void Accessible_mesh::write(std::string name) {
         }
       }
     }
+    H5Dclose(elem_dset);
   }
-  file.createGroup("shapes");
+  H5Gcreate(file, "shapes", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
   dims[0] = n_shape;
   dims[1] = 8 + params.n_vertices()*3;
-  auto order1_dset = file.createDataSet("shapes/order1", hdf5_utils::type<double>(), H5::DataSpace(2, dims));
+  hid_t order1_dset = H5Dcreate(file, "shapes/order1", hdf5_utils::type<double>(),
+                                 H5Screate_simple(2, dims, nullptr), H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
   dims[1] = 2;
-  auto bf_dset = file.createDataSet("shapes/boundary faces", hdf5_utils::type<Int>(), H5::DataSpace(2, dims));
+  hid_t bf_dset = H5Dcreate(file, "shapes/boundary faces", hdf5_utils::type<Int>(),
+                              H5Screate_simple(2, dims, nullptr), H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
   dims[0] = params.n_dim == 3 ? _blocks.faces_3d().size() : _blocks.edges_2d().size();
   dims[1] = 3*params.n_face_qpoint();
-  auto bb_dset = file.createDataSet("warping", hdf5_utils::type<double>(), H5::DataSpace(2, dims));
+  hid_t bb_dset = H5Dcreate(file, "warping", hdf5_utils::type<double>(),
+                              H5Screate_simple(2, dims, nullptr), H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
   Int i_bb = 0;
   for (Int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
     auto& elem = _dereferenced_elems[1][i_elem];
@@ -3230,6 +3235,11 @@ void Accessible_mesh::write(std::string name) {
       }
     }
   }
+  H5Dclose(corner_dset);
+  H5Dclose(order1_dset);
+  H5Dclose(bf_dset);
+  H5Dclose(bb_dset);
+  H5Fclose(file);
   _tree->write(name);
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < all_elems.size(); ++i_elem) {
@@ -3253,12 +3263,12 @@ Accessible_mesh::Accessible_mesh(std::string file_name, std::vector<std::shared_
     bound_conds.push_back(surface_bc);
     surf_geom = geometry;
   }
-  H5::H5File file(file_name + ".mesh.h5", H5F_ACC_RDONLY);
+  hid_t file = H5Fopen((file_name + ".mesh.h5").c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
   hsize_t dims[2];
-  auto order1_dset = file.openDataSet("shapes/order1");
-  auto bf_dset = file.openDataSet("shapes/boundary faces");
-  order1_dset.getSpace().getSimpleExtentDims(dims);
-  auto bb_dset = file.openDataSet("warping");
+  hid_t order1_dset = H5Dopen(file, "shapes/order1", H5P_DEFAULT);
+  hid_t bf_dset = H5Dopen(file, "shapes/boundary faces", H5P_DEFAULT);
+  {hid_t sp = H5Dget_space(order1_dset); H5Sget_simple_extent_dims(sp, dims, nullptr); H5Sclose(sp);}
+  hid_t bb_dset = H5Dopen(file, "warping", H5P_DEFAULT);
   std::vector<std::shared_ptr<next::Element_shape>> shapes;
   for (Int i_shape = 0; i_shape < (Int)dims[0]; ++i_shape) {
     Int i_bf = hdf5_utils::read<Int>(bf_dset, i_shape, 0);
@@ -3289,10 +3299,10 @@ Accessible_mesh::Accessible_mesh(std::string file_name, std::vector<std::shared_
     }
   }
   std::string names [2] {"cartesian", "deformed"};
-  auto corner_dset = file.openDataSet("elements/glued corners");
+  hid_t corner_dset = H5Dopen(file, "elements/glued corners", H5P_DEFAULT);
   for (bool is_def : {0, 1}) {
-    auto elem_dset = file.openDataSet("elements/" + names[is_def]);
-    elem_dset.getSpace().getSimpleExtentDims(dims);
+    hid_t elem_dset = H5Dopen(file, ("elements/" + names[is_def]).c_str(), H5P_DEFAULT);
+    {hid_t sp = H5Dget_space(elem_dset); H5Sget_simple_extent_dims(sp, dims, nullptr); H5Sclose(sp);}
     for (Int i_elem = 0; i_elem < (Int)dims[0]; ++i_elem) {
       Tree* t = _tree->find_index(hdf5_utils::read<Int>(elem_dset, i_elem, 0));
       HEXED_ASSERT(t, "Tree index not found.")
@@ -3316,7 +3326,13 @@ Accessible_mesh::Accessible_mesh(std::string file_name, std::vector<std::shared_
         }
       }
     }
+    H5Dclose(elem_dset);
   }
+  H5Dclose(corner_dset);
+  H5Dclose(order1_dset);
+  H5Dclose(bf_dset);
+  H5Dclose(bb_dset);
+  H5Fclose(file);
   purge();
   _container.update_indices();
   connect_new();

@@ -1,6 +1,6 @@
 #include <fstream>
 #include <iostream>
-#include <H5Cpp.h>
+#include <hdf5.h>
 
 #include <hexed/config.hpp>
 #include <hexed/Solver.hpp>
@@ -357,43 +357,49 @@ void Solver::read_mesh(std::string file_name, std::vector<std::shared_ptr<Flow_b
 
 void Solver::read_state(std::string file_name) {
   auto& elems = acc_mesh->elements();
-  H5::H5File file(str_cat(file_name, "_rank", world_rank(), ".state.h5"), H5F_ACC_RDONLY);
+  hid_t file = H5Fopen(str_cat(file_name, "_rank", world_rank(), ".state.h5").c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
   hsize_t n_elem = elems.size();
   hsize_t n_var = params.n_var_numeric();
   hsize_t n_qpoint = params.n_qpoint();
-  auto dset = file.openDataSet("state");
+  hid_t dset = H5Dopen(file, "state", H5P_DEFAULT);
   for (hsize_t i_elem = 0; i_elem < n_elem; ++i_elem) {
     hsize_t elem_dims [3] {1, n_var, n_qpoint};
-    H5::DataSpace mspace (3, elem_dims, nullptr);
+    hid_t mspace = H5Screate_simple(3, elem_dims, nullptr);
     hsize_t offset [3] {i_elem, 0, 0};
     hsize_t stride [3] {1, 1, 1};
-    hsize_t block [3] {1, 1, 1};
-    auto dspace = dset.getSpace();
-    dspace.selectHyperslab(H5S_SELECT_SET, elem_dims, offset, stride, block);
-    dset.read(elems[i_elem].state(), dset.getDataType(), mspace, dspace);
+    hid_t fspace = H5Dget_space(dset);
+    H5Sselect_hyperslab(fspace, H5S_SELECT_SET, offset, stride, elem_dims, nullptr);
+    H5Dread(dset, H5T_NATIVE_DOUBLE, mspace, fspace, H5P_DEFAULT, elems[i_elem].state());
+    H5Sclose(fspace); H5Sclose(mspace);
   }
+  H5Dclose(dset);
+  H5Fclose(file);
   _init_face_state();
 }
 
 void Solver::write_state(std::string file_name) {
   Stopwatch_tree::Starter starter(stopwatch["write restart"]);
   auto& elems = acc_mesh->elements();
-  H5::H5File file(str_cat(file_name, "_rank", world_rank(), ".state.h5"), H5F_ACC_TRUNC);
+  hid_t file = H5Fcreate(str_cat(file_name, "_rank", world_rank(), ".state.h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
   hsize_t n_elem = elems.size();
   hsize_t n_var = params.n_var_numeric();
   hsize_t n_qpoint = params.n_qpoint();
   hsize_t dims [3] {n_elem, n_var, n_qpoint};
-  H5::DataSpace dspace(3, dims);
-  auto dset = file.createDataSet("state", H5::PredType::NATIVE_DOUBLE, dspace);
+  hid_t fspace = H5Screate_simple(3, dims, nullptr);
+  hid_t dset = H5Dcreate(file, "state", H5T_NATIVE_DOUBLE, fspace, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+  H5Sclose(fspace);
   for (hsize_t i_elem = 0; i_elem < n_elem; ++i_elem) {
     hsize_t elem_dims [3] {1, n_var, n_qpoint};
-    H5::DataSpace mspace (3, elem_dims, nullptr);
+    hid_t mspace = H5Screate_simple(3, elem_dims, nullptr);
     hsize_t offset [3] {i_elem, 0, 0};
     hsize_t stride [3] {1, 1, 1};
-    hsize_t block [3] {1, 1, 1};
-    dspace.selectHyperslab(H5S_SELECT_SET, elem_dims, offset, stride, block);
-    dset.write(elems[i_elem].state(), H5::PredType::NATIVE_DOUBLE, mspace, dspace);
+    hid_t dspace = H5Dget_space(dset);
+    H5Sselect_hyperslab(dspace, H5S_SELECT_SET, offset, stride, elem_dims, nullptr);
+    H5Dwrite(dset, H5T_NATIVE_DOUBLE, mspace, dspace, H5P_DEFAULT, elems[i_elem].state());
+    H5Sclose(dspace); H5Sclose(mspace);
   }
+  H5Dclose(dset);
+  H5Fclose(file);
   ++stopwatch["write restart"].work_units_completed;
 }
 
@@ -1516,9 +1522,9 @@ class Vis_evaluator {
   std::vector<std::string> var_names() {return _var_names;}
 
   void visualize(std::string format, std::string name, int n_sample, bool wireframe, next::Sequence<T&> seq,
-                 double time, const Basis& basis, std::function<bool(T&)> mask) {
+                 double time, const Basis& basis, std::function<bool(T&)> mask, bool parallel = false) {
     auto visualizer = Visualizer::create(format, _n_dim, wireframe ? 1 : _n_dim_topo, name, _var_names,
-                                         time, Visualizer::block);
+                                         time, Visualizer::block, parallel);
     if (world_rank() == 0) printers::info("[", visualizer->file_description());
     #if !HEXED_USE_MPI
     #pragma omp parallel for
@@ -1731,7 +1737,8 @@ void Solver::visualize_field(std::string format, std::string name, std::string e
     [&elems]()->Int {return elems.size();},
   };
   evaluator.visualize(format, name, n_sample, wireframe, elem_seq,
-                      _namespace->get<double>("flow_time"), basis, [](Element&){return true;});
+                      _namespace->get<double>("flow_time"), basis, [](Element&){return true;},
+                      acc_mesh->is_distributed());
   ++stopwatch["visualization"].work_units_completed;
   stopwatch["visualization"][sw_name].work_units_completed += elems.size();
 }
@@ -1758,7 +1765,8 @@ void Solver::visualize_surface(std::string format, std::string name, int bc_sn, 
   );
   evaluator.visualize(format, name, n_sample, wireframe, bc_cons,
                       _namespace->get<double>("flow_time"), basis,
-                      [bc_sn](Boundary_connection& con){return con.boundary_condition() == bc_sn;});
+                      [bc_sn](Boundary_connection& con){return con.boundary_condition() == bc_sn;},
+                      acc_mesh->is_distributed());
   ++stopwatch["visualization"].work_units_completed;
   stopwatch["visualization"][sw_name].work_units_completed += bc_cons.size();
 }
@@ -1778,7 +1786,8 @@ void Solver::visualize_contour(std::string format, std::string name, std::string
   auto var_names = evaluator.var_names();
   int i_contour = std::find(var_names.begin(), var_names.end(), "hexed_contour") - var_names.begin();
   auto visualizer = Visualizer::create(format, params.n_dim, params.n_dim - 1, name, var_names,
-                                       _namespace->get<double>("flow_time"), Visualizer::block);
+                                       _namespace->get<double>("flow_time"), Visualizer::block,
+                                       acc_mesh->is_distributed());
   Int n_write = 0;
   #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(+:n_write)

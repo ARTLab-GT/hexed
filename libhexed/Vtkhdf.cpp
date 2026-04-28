@@ -5,6 +5,7 @@
 #include <Eigen/Dense>
 #if HEXED_USE_MPI
 #include <mpi.h>
+#include <H5FDmpio.h>
 #endif
 
 namespace hexed {
@@ -93,10 +94,7 @@ Vtkhdf::~Vtkhdf() {
       cell_offset += all_ncells[r];
       conn_offset += all_nconn[r];
     }
-    // shift connectivity indices by vert_offset
-    for (int& c : _connectivity) c += (int)vert_offset;
-    // shift offsets (all but the leading 0) by conn_offset
-    for (int i = 1; i < (int)_offsets.size(); ++i) _offsets[i] += (int)conn_offset;
+    // connectivity indices and offsets stay local (per-partition, starting from 0)
 
     // open file with MPI-IO
     hid_t fapl = H5Pcreate(H5P_FILE_ACCESS);
@@ -129,9 +127,9 @@ Vtkhdf::~Vtkhdf() {
     H5Pset_dxpl_mpio(dxpl, H5FD_MPIO_COLLECTIVE);
 
     // helper: create 1D dataset of given total size, each rank writes its slice
-    auto write_1d_parallel = [&](const char* name, hid_t dtype, const void* data, hsize_t local_n, hsize_t global_n, hsize_t offset) {
+    auto write_1d_parallel = [&](hid_t grp, const char* name, hid_t dtype, const void* data, hsize_t local_n, hsize_t global_n, hsize_t offset) {
       hid_t fspace = H5Screate_simple(1, &global_n, nullptr);
-      hid_t dset = H5Dcreate(root, name, dtype, fspace, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+      hid_t dset = H5Dcreate(grp, name, dtype, fspace, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
       hid_t mspace = H5Screate_simple(1, &local_n, nullptr);
       if (local_n > 0) {
         H5Sselect_hyperslab(fspace, H5S_SELECT_SET, &offset, nullptr, &local_n, nullptr);
@@ -147,9 +145,9 @@ Vtkhdf::~Vtkhdf() {
     {
       hsize_t global_n = nranks, offset = rank;
       long n_pts = _n_verts, n_cells = _n_cells, n_conn = _n_conn;
-      write_1d_parallel("NumberOfPoints",          H5T_NATIVE_LONG, &n_pts,   1, global_n, offset);
-      write_1d_parallel("NumberOfCells",           H5T_NATIVE_LONG, &n_cells, 1, global_n, offset);
-      write_1d_parallel("NumberOfConnectivityIds", H5T_NATIVE_LONG, &n_conn,  1, global_n, offset);
+      write_1d_parallel(root, "NumberOfPoints",          H5T_NATIVE_LONG, &n_pts,   1, global_n, offset);
+      write_1d_parallel(root, "NumberOfCells",           H5T_NATIVE_LONG, &n_cells, 1, global_n, offset);
+      write_1d_parallel(root, "NumberOfConnectivityIds", H5T_NATIVE_LONG, &n_conn,  1, global_n, offset);
     }
     // Points: (total_verts, 3)
     {
@@ -171,27 +169,24 @@ Vtkhdf::~Vtkhdf() {
     // Connectivity
     {
       std::vector<long> conn(_connectivity.begin(), _connectivity.end());
-      write_1d_parallel("Connectivity", H5T_NATIVE_LONG, conn.data(), conn.size(), total_conn, conn_offset);
+      write_1d_parallel(root, "Connectivity", H5T_NATIVE_LONG, conn.data(), conn.size(), total_conn, conn_offset);
     }
-    // Offsets (each rank writes _n_cells+1 entries, but the leading 0 is only written by rank 0;
-    // other ranks write _offsets[1..end], i.e. _n_cells entries starting at cell_offset+1)
+    // Offsets: each partition writes its own _n_cells+1 local offsets (starting from 0)
+    // total size = total_cells + nranks
     {
       std::vector<long> off(_offsets.begin(), _offsets.end());
-      hsize_t global_n = total_cells + 1;
-      if (rank == 0) {
-        write_1d_parallel("Offsets", H5T_NATIVE_LONG, off.data(), off.size(), global_n, 0);
-      } else {
-        // skip the leading 0; write _n_cells values starting at cell_offset+1
-        write_1d_parallel("Offsets", H5T_NATIVE_LONG, off.data() + 1, _n_cells, global_n, cell_offset + 1);
-      }
+      hsize_t global_n = total_cells + nranks;
+      hsize_t local_n  = hsize_t(_n_cells + 1);
+      hsize_t offset   = hsize_t(cell_offset + rank);
+      write_1d_parallel(root, "Offsets", H5T_NATIVE_LONG, off.data(), local_n, global_n, offset);
     }
     // Types
-    write_1d_parallel("Types", H5T_NATIVE_UCHAR, _types.data(), _types.size(), total_cells, cell_offset);
+    write_1d_parallel(root, "Types", H5T_NATIVE_UCHAR, _types.data(), _types.size(), total_cells, cell_offset);
     // PointData
     if (_n_var > 0) {
       hid_t pd = H5Gcreate(root, "PointData", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
       for (int i = 0; i < _n_var; ++i) {
-        write_1d_parallel(_var_names[i].c_str(), H5T_NATIVE_DOUBLE, _point_data[i].data(),
+        write_1d_parallel(pd, _var_names[i].c_str(), H5T_NATIVE_DOUBLE, _point_data[i].data(),
                           _point_data[i].size(), total_verts, vert_offset);
       }
       H5Gclose(pd);
@@ -202,71 +197,75 @@ Vtkhdf::~Vtkhdf() {
     return;
   }
   #endif
-  H5::H5File file(_file_name + ".vtkhdf", H5F_ACC_TRUNC);
-  H5::Group root = file.createGroup("VTKHDF");
-  // Version attribute: int[2] = {2, 0}
+  // serial path
+  hid_t file = H5Fcreate((_file_name + ".vtkhdf").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
+  hid_t root = H5Gcreate(file, "VTKHDF", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+  // Version attribute
   {
     hsize_t dim = 2;
-    H5::DataSpace dsp(1, &dim);
+    hid_t dsp = H5Screate_simple(1, &dim, nullptr);
     int version[2] = {2, 0};
-    auto attr = root.createAttribute("Version", H5::PredType::NATIVE_INT, dsp);
-    attr.write(H5::PredType::NATIVE_INT, version);
+    hid_t attr = H5Acreate(root, "Version", H5T_NATIVE_INT, dsp, H5P_DEFAULT, H5P_DEFAULT);
+    H5Awrite(attr, H5T_NATIVE_INT, version);
+    H5Aclose(attr); H5Sclose(dsp);
   }
-  // Type attribute: string "UnstructuredGrid"
+  // Type attribute
   {
-    H5::StrType str_type(H5::PredType::C_S1, H5T_VARIABLE);
-    H5::DataSpace dsp(H5S_SCALAR);
-    auto attr = root.createAttribute("Type", str_type, dsp);
+    hid_t str_type = H5Tcopy(H5T_C_S1);
+    H5Tset_size(str_type, H5T_VARIABLE);
+    hid_t dsp = H5Screate(H5S_SCALAR);
+    hid_t attr = H5Acreate(root, "Type", str_type, dsp, H5P_DEFAULT, H5P_DEFAULT);
     const char* type_str = "UnstructuredGrid";
-    attr.write(str_type, &type_str);
+    H5Awrite(attr, str_type, &type_str);
+    H5Aclose(attr); H5Sclose(dsp); H5Tclose(str_type);
   }
-  auto write_1d = [&](H5::Group& grp, const char* name, const H5::PredType& dtype, const void* data, hsize_t n) {
-    H5::DataSpace dsp(1, &n);
-    auto dset = grp.createDataSet(name, dtype, dsp);
-    dset.write(data, dtype);
+  auto write_1d = [&](const char* name, hid_t dtype, const void* data, hsize_t n) {
+    hid_t dsp = H5Screate_simple(1, &n, nullptr);
+    hid_t dset = H5Dcreate(root, name, dtype, dsp, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+    H5Dwrite(dset, dtype, H5S_ALL, H5S_ALL, H5P_DEFAULT, data);
+    H5Dclose(dset); H5Sclose(dsp);
   };
   // Partition metadata (single partition)
   {
-    hsize_t one = 1;
     long n_pts = _n_verts, n_cells = _n_cells, n_conn = _n_conn;
-    write_1d(root, "NumberOfPoints",          H5::PredType::NATIVE_LONG, &n_pts,   one);
-    write_1d(root, "NumberOfCells",           H5::PredType::NATIVE_LONG, &n_cells, one);
-    write_1d(root, "NumberOfConnectivityIds", H5::PredType::NATIVE_LONG, &n_conn,  one);
+    write_1d("NumberOfPoints",          H5T_NATIVE_LONG, &n_pts,   1);
+    write_1d("NumberOfCells",           H5T_NATIVE_LONG, &n_cells, 1);
+    write_1d("NumberOfConnectivityIds", H5T_NATIVE_LONG, &n_conn,  1);
   }
   // Points: (n_verts, 3)
   {
     hsize_t dims[2] = {hsize_t(_n_verts), 3};
-    H5::DataSpace dsp(2, dims);
-    auto dset = root.createDataSet("Points", H5::PredType::NATIVE_DOUBLE, dsp);
-    dset.write(_points.data(), H5::PredType::NATIVE_DOUBLE);
+    hid_t dsp = H5Screate_simple(2, dims, nullptr);
+    hid_t dset = H5Dcreate(root, "Points", H5T_NATIVE_DOUBLE, dsp, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+    H5Dwrite(dset, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, _points.data());
+    H5Dclose(dset); H5Sclose(dsp);
   }
   // Connectivity
   {
     std::vector<long> conn(_connectivity.begin(), _connectivity.end());
-    hsize_t n = conn.size();
-    write_1d(root, "Connectivity", H5::PredType::NATIVE_LONG, conn.data(), n);
+    write_1d("Connectivity", H5T_NATIVE_LONG, conn.data(), conn.size());
   }
   // Offsets
   {
     std::vector<long> off(_offsets.begin(), _offsets.end());
-    hsize_t n = off.size();
-    write_1d(root, "Offsets", H5::PredType::NATIVE_LONG, off.data(), n);
+    write_1d("Offsets", H5T_NATIVE_LONG, off.data(), off.size());
   }
   // Types
-  {
-    hsize_t n = _types.size();
-    write_1d(root, "Types", H5::PredType::NATIVE_UCHAR, _types.data(), n);
-  }
+  write_1d("Types", H5T_NATIVE_UCHAR, _types.data(), _types.size());
   // PointData
   if (_n_var > 0) {
-    H5::Group pd = root.createGroup("PointData");
+    hid_t pd = H5Gcreate(root, "PointData", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
     for (int i = 0; i < _n_var; ++i) {
       hsize_t n = _point_data[i].size();
-      H5::DataSpace dsp(1, &n);
-      auto dset = pd.createDataSet(_var_names[i].c_str(), H5::PredType::NATIVE_DOUBLE, dsp);
-      dset.write(_point_data[i].data(), H5::PredType::NATIVE_DOUBLE);
+      hid_t dsp = H5Screate_simple(1, &n, nullptr);
+      hid_t dset = H5Dcreate(pd, _var_names[i].c_str(), H5T_NATIVE_DOUBLE, dsp, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+      H5Dwrite(dset, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, _point_data[i].data());
+      H5Dclose(dset); H5Sclose(dsp);
     }
+    H5Gclose(pd);
   }
+  H5Gclose(root);
+  H5Fclose(file);
 }
 
 void Vtkhdf::write_block(Array<double> pos, Array<double> vars) {

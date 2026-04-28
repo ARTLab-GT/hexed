@@ -118,7 +118,7 @@ class Hexed(bu.C_project):
         sources.sort()
         sources.sort(key=lambda s: "kernels" not in s)
         self[bu.Union]([self[bu.Compile](s) for s in sources], name="compile", parallel=True).do
-        libs = ["hdf5_cpp", "hdf5"]
+        libs = ["hdf5"]
         if self.builder.options["use_xdmf"]:
             libs += ["Xdmf", "XdmfCore", "xml2"]
 
@@ -127,7 +127,7 @@ class Hexed(bu.C_project):
         self[bu.Link]("hexecute", ["execs/hexecute.o"], libs=["hexed"]).do
         if self.builder.options["build_tests"]:
             self[bu.Link]("hexed_test", ["execs/test.o"] + bu.contents(self.bdir + "object/test"),
-                          libs=["hexed", "Catch2", "hdf5_cpp", "hdf5"]).do
+                          libs=["hexed", "Catch2", "hdf5"]).do
 
         ### build python package
         package_dir = self.bdir + "python_package/"
