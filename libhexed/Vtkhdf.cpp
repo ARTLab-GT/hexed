@@ -32,9 +32,9 @@ Vtkhdf::Vtkhdf(int n_dim_geom, int n_dim_topo, std::string file_name,
 , _parallel{parallel}
 , _node_inds(math::pow(2, n_dim_topo), n_dim_topo)
 {
-  HEXED_ASSERT(!parallel || HEXED_USE_MPI, "`parallel = true` requires MPI support.");
-  HEXED_ASSERT(_n_dim_topo > 0 && _n_dim_topo <= 3, "invalid topological dimensionality");
-  HEXED_ASSERT(_n_dim_geom >= 1 && _n_dim_geom <= 3, "invalid geometric dimensionality");
+  HEXED_ASSERT(!parallel || HEXED_USE_MPI, "`parallel = true` requires MPI support.")
+  HEXED_ASSERT(_n_dim_topo > 0 && _n_dim_topo <= 3, "invalid topological dimensionality")
+  HEXED_ASSERT(_n_dim_geom >= 1 && _n_dim_geom <= 3, "invalid geometric dimensionality")
 
   // set up topology helpers
   if (element_type == block) {
@@ -72,7 +72,7 @@ Vtkhdf::Vtkhdf(int n_dim_geom, int n_dim_topo, std::string file_name,
     _exp_conn  = n_block * block_cells * n_elem_vert + n_unstruct_elem * unstruct_n_vert_per_elem;
   } else {
     // row_size==0: n_unstruct_vert/n_unstruct_elem are the direct block totals; n_block must be 0
-    HEXED_ASSERT(n_block == 0, "n_block must be 0 when row_size==0");
+    HEXED_ASSERT(n_block == 0, "n_block must be 0 when row_size==0")
     _exp_verts = n_unstruct_vert;
     _exp_cells = n_unstruct_elem;
     // connectivity: each cell has n_elem_vert entries (block type)
@@ -215,15 +215,6 @@ void Vtkhdf::_write_slice_2d(hid_t dset, hid_t dtype, const void* data, hsize_t 
 }
 
 Vtkhdf::~Vtkhdf() {
-  if (_row_size > 0) {
-    HEXED_ASSERT(_n_blocks_written == _n_block,
-                 "number of write_block calls does not match n_block specified in constructor");
-  }
-  HEXED_ASSERT(_n_verts == _exp_verts,
-               "total vertices written does not match specification");
-  HEXED_ASSERT(_n_cells == _exp_cells,
-               "total cells written does not match specification");
-
   // write partition metadata
   int rank = 0, nranks = 1;
   #if HEXED_USE_MPI
@@ -239,7 +230,6 @@ Vtkhdf::~Vtkhdf() {
     dset = H5Dopen(_root, "NumberOfConnectivityIds", H5P_DEFAULT);
     _write_slice_1d(dset, H5T_NATIVE_LONG, &n_conn,  1, rank); H5Dclose(dset);
   }
-
   H5Dclose(_dset_points);
   H5Dclose(_dset_conn);
   H5Dclose(_dset_off);
@@ -248,17 +238,26 @@ Vtkhdf::~Vtkhdf() {
   H5Pclose(_dxpl);
   H5Gclose(_root);
   H5Fclose(_file);
+  // assert after closing so handles are always released even if assertions fire
+  if (_row_size > 0) {
+    HEXED_ASSERT(_n_blocks_written == _n_block,
+                 "number of write_block calls does not match n_block specified in constructor");
+  }
+  HEXED_ASSERT(_n_verts == _exp_verts,
+               "total vertices written does not match specification");
+  HEXED_ASSERT(_n_cells == _exp_cells,
+               "total cells written does not match specification");
 }
 
 void Vtkhdf::write_block(Array<double> pos, Array<double> vars) {
-  HEXED_ASSERT(pos.order() == _n_dim_topo + 1, "input arrays have wrong order");
+  HEXED_ASSERT(pos.order() == _n_dim_topo + 1, "input arrays have wrong order")
   int row_size = pos.shape()[1];
   if (_row_size > 0) {
-    HEXED_ASSERT(row_size == _row_size, "block row_size does not match specification");
+    HEXED_ASSERT(row_size == _row_size, "block row_size does not match specification")
   }
   if (_n_var) {
-    HEXED_ASSERT(vars.shape()[0] == _n_var, "`vars` has wrong number of rows");
-    HEXED_ASSERT(pos(0).same_shape(vars(0)), "`pos` and `vars` must have compatible shape");
+    HEXED_ASSERT(vars.shape()[0] == _n_var, "`vars` has wrong number of rows")
+    HEXED_ASSERT(pos(0).same_shape(vars(0)), "`pos` and `vars` must have compatible shape")
   }
   int n_point    = math::pow(row_size, _n_dim_topo);
   int n_elem_vert = math::pow(2, _n_dim_topo);
@@ -313,16 +312,16 @@ void Vtkhdf::write_block(Array<double> pos, Array<double> vars) {
 
 void Vtkhdf::write_unstruct(Array<Int> elements, Array<double> pos, Array<double> vars) {
   int n_elem_vert = _permutation.size();
-  HEXED_ASSERT(elements.order() == 2, "`elements` must be 2D");
-  HEXED_ASSERT(elements.shape()[1] == n_elem_vert, "`elements` has wrong number of columns");
-  HEXED_ASSERT(pos.order() == 2, "`pos` must be 2D");
-  HEXED_ASSERT(pos.shape()[0] == _n_dim_geom, "`pos` must have `n_dim_geom` rows");
+  HEXED_ASSERT(elements.order() == 2, "`elements` must be 2D")
+  HEXED_ASSERT(elements.shape()[1] == n_elem_vert, "`elements` has wrong number of columns")
+  HEXED_ASSERT(pos.order() == 2, "`pos` must be 2D")
+  HEXED_ASSERT(pos.shape()[0] == _n_dim_geom, "`pos` must have `n_dim_geom` rows")
   int n_vert = pos.shape()[1];
   int n_elem = elements.shape()[0];
   if (_n_var) {
-    HEXED_ASSERT(vars.order() == 2, "`vars` must be 2D");
-    HEXED_ASSERT(vars.shape()[0] == _n_var, "`vars` must have `n_var` rows");
-    HEXED_ASSERT(vars.shape()[1] == n_vert, "`vars` and `pos` must have the same number of columns");
+    HEXED_ASSERT(vars.order() == 2, "`vars` must be 2D")
+    HEXED_ASSERT(vars.shape()[0] == _n_var, "`vars` must have `n_var` rows")
+    HEXED_ASSERT(vars.shape()[1] == n_vert, "`vars` and `pos` must have the same number of columns")
   }
 
   // connectivity (local indices within this call, offset by _n_verts within partition)

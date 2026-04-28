@@ -1529,10 +1529,8 @@ class Vis_evaluator {
     for (Int i = 0; i < seq.size(); ++i) if (mask(seq[i])) ++n_masked;
     Int blocks_per_elem = wireframe ? _n_dim_topo*math::pow(2, _n_dim_topo - 1) : 1;
     Int n_block = n_masked*blocks_per_elem;
-    printers::log("n blocks: ", n_block, "\n");
     auto visualizer = Visualizer::create(format, _n_dim, wireframe ? 1 : _n_dim_topo, name, _var_names,
                                          time, Visualizer::block, parallel, n_block, n_sample, 0, 0);
-    printers::log("visualizer created\n");
     if (world_rank() == 0) printers::info("[", visualizer->file_description());
     #if !HEXED_USE_MPI
     #pragma omp parallel for

@@ -14,6 +14,16 @@ namespace hexed {
 //! \brief Writes visualization data in the
 //! [VTKHDF](https://docs.vtk.org/en/latest/vtk_file_formats/vtkhdf_file_format/index.html) file format.
 class Vtkhdf : public Visualizer {
+  public:
+  Vtkhdf(int n_dim_geom, int n_dim_topo, std::string file_name, std::vector<std::string> var_names,
+         double time, elem_type element_type, bool parallel,
+         Int n_block, int row_size, Int n_unstruct_vert, Int n_unstruct_elem);
+  ~Vtkhdf();
+  void write_block(Array<double> pos, Array<double> vars) override;
+  void write_unstruct(Array<Int> elements, Array<double> pos, Array<double> vars) override;
+  std::string file_description() override;
+
+  private:
   const int _n_dim_geom;
   const int _n_dim_topo;
   const std::string _file_name;
@@ -54,14 +64,6 @@ class Vtkhdf : public Visualizer {
   // helpers
   void _write_slice_1d(hid_t dset, hid_t dtype, const void* data, hsize_t local_n, hsize_t file_offset);
   void _write_slice_2d(hid_t dset, hid_t dtype, const void* data, hsize_t rows, hsize_t file_row_offset);
-  public:
-  Vtkhdf(int n_dim_geom, int n_dim_topo, std::string file_name, std::vector<std::string> var_names,
-         double time, elem_type element_type, bool parallel,
-         Int n_block, int row_size, Int n_unstruct_vert, Int n_unstruct_elem);
-  ~Vtkhdf();
-  void write_block(Array<double> pos, Array<double> vars) override;
-  void write_unstruct(Array<Int> elements, Array<double> pos, Array<double> vars) override;
-  std::string file_description() override;
 };
 
 }
