@@ -1526,7 +1526,7 @@ void Accessible_mesh::_connect(Element* coarse, std::vector<Element*> fine,
 void Accessible_mesh::_connect_boundary(Element& elem, int i_dim, int face_sign, int bc_serial_n) {
   HEXED_ASSERT(bc_serial_n < int(bound_conds.size()), "demand for non-existent `Boundary_condition`");
   Face& face = elem.face(2*i_dim + face_sign);
-  if (face.connected()) return;
+  HEXED_ASSERT(!face.connected(), "Face is already connected.")
   _bound_cons.emplace_back(face, bc_serial_n, bound_conds[bc_serial_n]->n_prescribed(params.n_dim));
 }
 
@@ -2390,6 +2390,7 @@ void Accessible_mesh::deform() {
       }
     }
   }
+  purge();
 }
 
 void Accessible_mesh::purge() {
@@ -2677,6 +2678,7 @@ void Accessible_mesh::execute_adaptation() {
         }
       }
     }
+    for (Tree* leaf : new_leaves) leaf->elem->record = 0;
   };
   for (int i = 0; i < 3; ++i) _extrude_cons[i].clear();
   #if !HEXED_USE_MPI
@@ -2736,8 +2738,6 @@ void Accessible_mesh::execute_adaptation() {
     }
   }
   purge();
-  if (is_distributed()) world_barrier();
-  _container.update_indices();
   if (is_distributed()) {
     world_barrier();
     balance_load();
