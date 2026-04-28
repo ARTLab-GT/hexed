@@ -49,4 +49,10 @@ std::string to_string(Mat<dyn, dyn> mat) {
   return s;
 }
 
+void force_symlink(const std::filesystem::path& target, const std::filesystem::path& link) {
+  auto c_target = std::filesystem::canonical(target);
+  if (std::filesystem::exists(link)) std::filesystem::remove(link);
+  std::filesystem::create_symlink(c_target, link);
+}
+
 }

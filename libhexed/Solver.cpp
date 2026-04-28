@@ -1438,9 +1438,9 @@ bool Solver::fix_nonphysical() {
     std::string wd = _namespace->get<std::string>("working_dir");
     std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
     stopwatch["fix nonphysical"].pause();
-    visualize_field("default", str_cat(wd, "nonphysical_rank", world_rank()), vis_expr);
+    visualize_field("vtkhdf", str_cat(wd, "nonphysical"), vis_expr);
     if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
-      visualize_field("default", str_cat(wd, "nonphysical_iter", total_iter, "_rank", world_rank()), vis_expr);
+      visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter), vis_expr);
       _last_fix_vis_iter = total_iter;
     }
     stopwatch["fix nonphysical"].start();

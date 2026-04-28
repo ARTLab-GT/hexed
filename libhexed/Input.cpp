@@ -7,6 +7,7 @@
 
 #include <hexed/Input.hpp>
 #include <hexed/utils.hpp>
+#include <hexed/utils.hpp>
 #include <hexed/Visualizer.hpp>
 #include <hexed/Printer.hpp>
 
@@ -220,15 +221,13 @@ void Input::visualize(std::string suffix) {
               std::filesystem::copy_file(file_name + ".xmf", latest, std::filesystem::copy_options::overwrite_existing);
             }
           }
-          if (format == "vtkhdf") {
+          if (format == "vtkhdf" && world_rank() == 0) {
             std::string latest = wd + name + "_latest1" + fmt_rank_str + ".vtkhdf";
             if (std::filesystem::exists(latest)) {
-              std::filesystem::copy_file(latest, wd + name + "_latest0" + fmt_rank_str + ".vtkhdf",
-                                         std::filesystem::copy_options::overwrite_existing);
+              std::filesystem::rename(latest, wd + name + "_latest0" + fmt_rank_str + ".vtkhdf");
             }
             if (std::filesystem::exists(file_name + ".vtkhdf")) {
-              std::filesystem::copy_file(file_name + ".vtkhdf", latest,
-                                         std::filesystem::copy_options::overwrite_existing);
+              force_symlink(file_name + ".vtkhdf", latest);
             }
           }
         }

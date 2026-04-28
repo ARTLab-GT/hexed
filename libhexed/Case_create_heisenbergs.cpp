@@ -9,11 +9,6 @@
 
 const double heat_rat = 1.4;
 
-void force_symlink(const std::filesystem::path& target, const std::filesystem::path& link) {
-  if (std::filesystem::exists(link)) std::filesystem::remove(link);
-  std::filesystem::create_symlink(target, link);
-}
-
 void hexed::Case::_create_heisenbergs() {
   _create_heisenberg<std::string>("setup_output", true, [this]() {
     _input.synch_variables();
@@ -540,7 +535,7 @@ void hexed::Case::_create_heisenbergs() {
     Task_message(printers::info, "writing state");
     std::string file_name = _vars("working_dir") + _input.iteration_suffix();
     _solver().write_state(file_name);
-    force_symlink(str_cat(_input.iteration_suffix(), "_rank", world_rank(), ".state.h5"),
+    force_symlink(str_cat(_vars("working_dir"), _input.iteration_suffix(), "_rank", world_rank(), ".state.h5"),
                   str_cat(_vars("working_dir"), "latest_rank", world_rank(), ".state.h5"));
     return "";
   });
@@ -561,7 +556,8 @@ void hexed::Case::_create_heisenbergs() {
       }
     }
     status_file.close();
-    force_symlink(_input.iteration_suffix() + ".status.hil", _vars("working_dir") + "latest.status.hil");
+    force_symlink(_vars("working_dir") + _input.iteration_suffix() + ".status.hil",
+                  _vars("working_dir") + "latest.status.hil");
     return "";
   });
 
