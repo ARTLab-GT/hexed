@@ -428,15 +428,22 @@ class Visualization_data:
             connectivity = root["Connectivity"][:]
             offsets = root["Offsets"][:]
             n_cells_per_part = root["NumberOfCells"][:]
-            # build elements list: offsets reset to 0 at each partition boundary
+            n_verts_per_part = root["NumberOfPoints"][:]
+            # build elements list: offsets and connectivity indices are local per partition,
+            # so offset connectivity by the cumulative vertex count of previous partitions
             self.elements = []
             off_idx = 0
-            for n_cells in n_cells_per_part:
+            vert_offset = 0
+            conn_offset = 0
+            for n_cells, n_verts in zip(n_cells_per_part, n_verts_per_part):
+                n_conn = int(offsets[off_idx + int(n_cells)])  # total conn entries for this partition
                 for i in range(int(n_cells)):
-                    start = int(offsets[off_idx + i])
-                    end   = int(offsets[off_idx + i + 1])
-                    self.elements.append(connectivity[start:end].tolist())
-                off_idx += int(n_cells) + 1  # +1 for the leading 0 of each partition
+                    start = conn_offset + int(offsets[off_idx + i])
+                    end   = conn_offset + int(offsets[off_idx + i + 1])
+                    self.elements.append([v + vert_offset for v in connectivity[start:end].tolist()])
+                off_idx += int(n_cells) + 1
+                vert_offset += int(n_verts)
+                conn_offset += n_conn
             # determine geometric dimensionality from points
             # (trailing columns that are all zero are padding)
             n_dim_geom = points.shape[1]
@@ -449,3 +456,10 @@ class Visualization_data:
                 for name, dset in root["PointData"].items():
                     data[name] = dset[:]
             self.point_data = pd.DataFrame(data)
+
+    def plot(self, x, y, ax=None, **kwargs):
+        if ax is None:
+            ax = plt.gca()
+        for element in self.elements:
+            segment = self.point_data.iloc[element]
+            ax.plot(segment[x], segment[y], **kwargs)
