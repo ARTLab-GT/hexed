@@ -411,3 +411,41 @@ def visualize_performance():
     plt.figure()
     Performance_tree(output_file=output, cpu_time=False).visualize()
     plt.show()
+
+class Visualization_data:
+    r"""! \brief Reads visualization data from a `.vtkhdf` file written by `Vtkhdf`.
+    \details Provides two public attributes:
+    - `point_data`: a Pandas DataFrame with columns `position0`, `position1`, `position2`
+      (or a subset, depending on dimensionality) and one column per point data variable.
+    - `elements`: a list of lists, each containing the vertex indices of one element.
+    """
+    def __init__(self, file_name):
+        r"""! \param file_name Path to the `.vtkhdf` file (including the `.vtkhdf` extension)."""
+        import h5py
+        with h5py.File(file_name, "r") as f:
+            root = f["VTKHDF"]
+            points = root["Points"][:]          # shape (n_verts, 3)
+            connectivity = root["Connectivity"][:]
+            offsets = root["Offsets"][:]
+            n_cells_per_part = root["NumberOfCells"][:]
+            # build elements list: offsets reset to 0 at each partition boundary
+            self.elements = []
+            off_idx = 0
+            for n_cells in n_cells_per_part:
+                for i in range(int(n_cells)):
+                    start = int(offsets[off_idx + i])
+                    end   = int(offsets[off_idx + i + 1])
+                    self.elements.append(connectivity[start:end].tolist())
+                off_idx += int(n_cells) + 1  # +1 for the leading 0 of each partition
+            # determine geometric dimensionality from points
+            # (trailing columns that are all zero are padding)
+            n_dim_geom = points.shape[1]
+            for d in range(points.shape[1] - 1, -1, -1):
+                if np.any(points[:, d] != 0):
+                    n_dim_geom = d + 1
+                    break
+            data = {f"position{d}": points[:, d] for d in range(n_dim_geom)}
+            if "PointData" in root:
+                for name, dset in root["PointData"].items():
+                    data[name] = dset[:]
+            self.point_data = pd.DataFrame(data)

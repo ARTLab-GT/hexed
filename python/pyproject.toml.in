@@ -23,6 +23,7 @@ dependencies = [
     "sympy",
     "scipy",
     "gitpython",
+    "h5py",
 ]
 
 [project.urls]
