@@ -413,14 +413,18 @@ def visualize_performance():
     plt.show()
 
 class Visualization_data:
-    r"""! \brief Reads visualization data from a `.vtkhdf` file written by `Vtkhdf`.
+    r"""! \brief Reads visualization data from a `.vtkhdf` file written by `hexed::Vtkhdf`.
     \details Provides two public attributes:
     - `point_data`: a Pandas DataFrame with columns `position0`, `position1`, `position2`
       (or a subset, depending on dimensionality) and one column per point data variable.
     - `elements`: a list of lists, each containing the vertex indices of one element.
     """
     def __init__(self, file_name, consolidate=True):
-        r"""! \param file_name Path to the `.vtkhdf` file (including the `.vtkhdf` extension)."""
+        r"""!
+        \param file_name Path to the `.vtkhdf` file (including the `.vtkhdf` extension).
+        \param consolidate If `True`, consolidate line segment elements with coincident endpoints
+                           into one continuous polyline.
+        """
         import h5py
         with h5py.File(file_name, "r") as f:
             root = f["VTKHDF"]
@@ -469,6 +473,16 @@ class Visualization_data:
             self.point_data = pd.DataFrame(data)
 
     def plot(self, x, y, ax=None, **kwargs):
+        r"""! \brief Creates a line plot of the specified variables.
+        \details The plot will have one distinct line for each element.
+        As a result, it is highly recommended that you include a `color` argument in `kwargs`
+        to prevent the plot from being a motley patchwork.
+        If you want to compute new variables to plot, you can add columns to `point_data`.
+            \param x Name of column (of PointData) to plot on the x axis
+            \param y Name of column to plot on the y axis
+            \param ax `matplotlib.axes.Axes` object to plot on. If `None`, defaults to `matplotlib.pyplot.gca()`.
+            \param kwargs Additional keyword arguments to pass to `ax.plot()`.
+        """
         if ax is None:
             ax = plt.gca()
         for element in self.elements:
@@ -476,6 +490,7 @@ class Visualization_data:
             ax.plot(segment[x], segment[y], **kwargs)
 
 def plot_surface():
+    r"! \brief Plots the `surface_latest1` based on `sys.argv`. Mostly used as an entry point. "
     assert len(sys.argv) >= 3, "Too few arguments."
     if len(sys.argv) == 4:
         working_dir = sys.argv[3]
