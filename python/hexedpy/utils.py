@@ -419,7 +419,7 @@ class Visualization_data:
       (or a subset, depending on dimensionality) and one column per point data variable.
     - `elements`: a list of lists, each containing the vertex indices of one element.
     """
-    def __init__(self, file_name):
+    def __init__(self, file_name, consolidate=True):
         r"""! \param file_name Path to the `.vtkhdf` file (including the `.vtkhdf` extension)."""
         import h5py
         with h5py.File(file_name, "r") as f:
@@ -444,6 +444,17 @@ class Visualization_data:
                 off_idx += int(n_cells) + 1
                 vert_offset += int(n_verts)
                 conn_offset += n_conn
+            if consolidate:
+                consolidated = []
+                i = 0
+                while i < len(self.elements):
+                    chain = list(self.elements[i])
+                    while i + 1 < len(self.elements) and self.elements[i + 1][0] == chain[-1]:
+                        i += 1
+                        chain.extend(self.elements[i][1:])
+                    consolidated.append(chain)
+                    i += 1
+                self.elements = consolidated
             # determine geometric dimensionality from points
             # (trailing columns that are all zero are padding)
             n_dim_geom = points.shape[1]
@@ -463,3 +474,16 @@ class Visualization_data:
         for element in self.elements:
             segment = self.point_data.iloc[element]
             ax.plot(segment[x], segment[y], **kwargs)
+
+def plot_surface():
+    assert len(sys.argv) >= 3, "Too few arguments."
+    if len(sys.argv) == 4:
+        working_dir = sys.argv[3]
+    else:
+        working_dir = "hexed_out/"
+    vd = Visualization_data(f"{working_dir}/surface_latest1.vtkhdf")
+    vd.plot(sys.argv[1], sys.argv[2], color="black")
+    plt.grid(True)
+    plt.xlabel(sys.argv[1])
+    plt.ylabel(sys.argv[2])
+    plt.show()
