@@ -40,8 +40,10 @@ void Simplex_geom<3>::visualize(std::string format, std::string fname) {
       for (int i_dim = 0; i_dim < 3; ++i_dim) pos(i_dim)[i_vert] = sim(i_dim, elem_vert);
     }
   }
-  Visualizer::create(format, 3, 2, fname, {}, 0., Visualizer::simplex)->write_unstruct(triangles, pos, vars);
-  auto edge_vis = Visualizer::create(format, 3, 1, fname + "_edges", {}, 0., Visualizer::block);
+  Visualizer::create(format, 3, 2, fname, {}, 0., Visualizer::simplex, false, 0, 0,
+                     3*Int(_simplices.size()), Int(_simplices.size()))->write_unstruct(triangles, pos, vars);
+  auto edge_vis = Visualizer::create(format, 3, 1, fname + "_edges", {}, 0., Visualizer::block,
+                                     false, 0, 0, 0, 0);
 }
 //! \endcond
 

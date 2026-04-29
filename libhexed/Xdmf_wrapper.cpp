@@ -8,7 +8,8 @@
 
 namespace hexed {
 
-Xdmf_wrapper::Xdmf_wrapper(int n_dim_geom, int n_dim_topo, std::string file_name, std::vector<std::string> var_names, double time, elem_type elem_t)
+Xdmf_wrapper::Xdmf_wrapper(int n_dim_geom, int n_dim_topo, std::string file_name, std::vector<std::string> var_names,
+                           double time, elem_type elem_t)
 : _topo{XdmfTopology::New()}
 , _geom{XdmfGeometry::New()}
 , _n_dim_geom{n_dim_geom}

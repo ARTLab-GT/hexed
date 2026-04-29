@@ -434,11 +434,11 @@ class Eigen(C_project):
 
 class HDF5(C_project):
     version = "1.14.4.3"
-    installed_files = {"include":["H5Cpp.h"], "lib":["hdf5_cpp", "hdf5"], "cmake":["hdf5-config.cmake"]}
+    installed_files = {"include":["hdf5.h"], "lib":["hdf5"], "cmake":["hdf5-config.cmake"]}
     def build(self):
         directory = self.builder.fetch_archive(f"https://github.com/HDFGroup/hdf5/archive/refs/tags/hdf5_{self.version}.tar.gz",
                                                outputs=f"hdf5-hdf5_{self.version}")[0]
-        self.builder.cmake(directory, ["-DHDF5_BUILD_CPP_LIB=ON"])
+        self.builder.cmake(directory, ["-DHDF5_ENABLE_PARALLEL=ON -DHDF_ENABLE_PARALLEL=ON -DH5_HAVE_PARALLEL=ON"])
 
 class Libxml2_base(C_project):
     version = "2.12.7"

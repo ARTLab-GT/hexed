@@ -2,6 +2,7 @@
 #define HEXED_UTILS_HPP_
 
 #include <iostream>
+#include <filesystem>
 #include <Eigen/Dense>
 #include "assert.hpp"
 
@@ -100,6 +101,8 @@ template <typename T, typename... U>
 std::string str_cat(T arg, U... args) {
   return to_string(arg) + str_cat(args...);
 }
+
+void force_symlink(const std::filesystem::path& target, const std::filesystem::path& link);
 
 }
 #endif

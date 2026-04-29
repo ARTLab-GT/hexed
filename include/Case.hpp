@@ -11,6 +11,13 @@ namespace hexed {
 
 //! \todo This is clearly an iceberg class.
 class Case {
+  public:
+  Case(std::string input_script); //! \brief Constructor for the root process.
+  Case(); //! \brief Constructor for non-root processes.
+  Case(const Case&) = delete;
+  ~Case();
+
+  private:
   Solver& _solver();
   int _vari(std::string name);
   double _vard(std::string name);
@@ -49,12 +56,6 @@ class Case {
   std::vector<std::string> _print_vars;
   std::vector<Convergence_monitor> _monitors;
   Convergence_monitor _log_residual_hist;
-
-  public:
-  Case(std::string input_script); //! \brief Constructor for the root process.
-  Case(); //! \brief Constructor for non-root processes.
-  Case(const Case&) = delete;
-  ~Case();
 };
 
 }

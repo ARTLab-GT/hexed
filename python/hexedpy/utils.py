@@ -411,3 +411,94 @@ def visualize_performance():
     plt.figure()
     Performance_tree(output_file=output, cpu_time=False).visualize()
     plt.show()
+
+class Visualization_data:
+    r"""! \brief Reads visualization data from a `.vtkhdf` file written by `hexed::Vtkhdf`.
+    \details Provides two public attributes:
+    - `point_data`: a Pandas DataFrame with columns `position0`, `position1`, `position2`
+      (or a subset, depending on dimensionality) and one column per point data variable.
+    - `elements`: a list of lists, each containing the vertex indices of one element.
+    """
+    def __init__(self, file_name, consolidate=True):
+        r"""!
+        \param file_name Path to the `.vtkhdf` file (including the `.vtkhdf` extension).
+        \param consolidate If `True`, consolidate line segment elements with coincident endpoints
+                           into one continuous polyline.
+        """
+        import h5py
+        with h5py.File(file_name, "r") as f:
+            root = f["VTKHDF"]
+            points = root["Points"][:]          # shape (n_verts, 3)
+            connectivity = root["Connectivity"][:]
+            offsets = root["Offsets"][:]
+            n_cells_per_part = root["NumberOfCells"][:]
+            n_verts_per_part = root["NumberOfPoints"][:]
+            # build elements list: offsets and connectivity indices are local per partition,
+            # so offset connectivity by the cumulative vertex count of previous partitions
+            self.elements = []
+            off_idx = 0
+            vert_offset = 0
+            conn_offset = 0
+            for n_cells, n_verts in zip(n_cells_per_part, n_verts_per_part):
+                n_conn = int(offsets[off_idx + int(n_cells)])  # total conn entries for this partition
+                for i in range(int(n_cells)):
+                    start = conn_offset + int(offsets[off_idx + i])
+                    end   = conn_offset + int(offsets[off_idx + i + 1])
+                    self.elements.append([v + vert_offset for v in connectivity[start:end].tolist()])
+                off_idx += int(n_cells) + 1
+                vert_offset += int(n_verts)
+                conn_offset += n_conn
+            if consolidate:
+                consolidated = []
+                i = 0
+                while i < len(self.elements):
+                    chain = list(self.elements[i])
+                    while i + 1 < len(self.elements) and self.elements[i + 1][0] == chain[-1]:
+                        i += 1
+                        chain.extend(self.elements[i][1:])
+                    consolidated.append(chain)
+                    i += 1
+                self.elements = consolidated
+            # determine geometric dimensionality from points
+            # (trailing columns that are all zero are padding)
+            n_dim_geom = points.shape[1]
+            for d in range(points.shape[1] - 1, -1, -1):
+                if np.any(points[:, d] != 0):
+                    n_dim_geom = d + 1
+                    break
+            data = {f"position{d}": points[:, d] for d in range(n_dim_geom)}
+            if "PointData" in root:
+                for name, dset in root["PointData"].items():
+                    data[name] = dset[:]
+            self.point_data = pd.DataFrame(data)
+
+    def plot(self, x, y, ax=None, **kwargs):
+        r"""! \brief Creates a line plot of the specified variables.
+        \details The plot will have one distinct line for each element.
+        As a result, it is highly recommended that you include a `color` argument in `kwargs`
+        to prevent the plot from being a motley patchwork.
+        If you want to compute new variables to plot, you can add columns to `point_data`.
+            \param x Name of column (of PointData) to plot on the x axis
+            \param y Name of column to plot on the y axis
+            \param ax `matplotlib.axes.Axes` object to plot on. If `None`, defaults to `matplotlib.pyplot.gca()`.
+            \param kwargs Additional keyword arguments to pass to `ax.plot()`.
+        """
+        if ax is None:
+            ax = plt.gca()
+        for element in self.elements:
+            segment = self.point_data.iloc[element]
+            ax.plot(segment[x], segment[y], **kwargs)
+
+def plot_surface():
+    r"! \brief Plots the `surface_latest1` based on `sys.argv`. Mostly used as an entry point. "
+    assert len(sys.argv) >= 3, "Too few arguments."
+    if len(sys.argv) == 4:
+        working_dir = sys.argv[3]
+    else:
+        working_dir = "hexed_out/"
+    vd = Visualization_data(f"{working_dir}/surface_latest1.vtkhdf")
+    vd.plot(sys.argv[1], sys.argv[2], color="black")
+    plt.grid(True)
+    plt.xlabel(sys.argv[1])
+    plt.ylabel(sys.argv[2])
+    plt.show()

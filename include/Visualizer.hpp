@@ -62,6 +62,8 @@ class Visualizer {
    *   - `"tecplot"`: Writes all data in [Tecplot](https://tecplot.com/)'s
    *     [native format](https://tecplot.azureedge.net/products/360/current/360_data_format_guide.pdf).
    *     Uses `Tecplot_file`.
+   *   - `"vtkhdf"`: Writes all data in [VTKHDF](https://docs.vtk.org/en/latest/vtk_file_formats/vtkhdf_file_format/index.html) format.
+   *     Uses `Vtkhdf`.
    *   - `"default"`: Defaults to `Visualizer::default_format`.
    * \param n_dim_geom Number of geometric dimensions. I.e., does your data exist in 1D, 2D, or 3D space?
    * \param n_dim_topo Number of topological dimensions. I.e. 1 => curve, 2 => surface, 3 => solid
@@ -71,10 +73,21 @@ class Visualizer {
    *   It also determines number of output variables.
    * \param time Flow time to include in the output file, if applicable.
    * \param element_type Along with `n_dim_topo`, specifies the type of elements to visualize.
+   * \param parallel If true, all MPI ranks write to a single file collectively (vtkhdf only).
+   * \param n_block Number of `write_block` calls that will be made. Required for vtkhdf.
+   * \param row_size Number of nodes per dimension in each block. Required for vtkhdf when `n_block > 0`.
+   *   Pass 0 if blocks have varying row sizes, in which case `n_unstruct_vert` and `n_unstruct_elem`
+   *   must give the total vertex and element counts across all `write_block` calls.
+   * \param n_unstruct_vert Total number of vertices across all `write_unstruct` calls (and across all
+   *   `write_block` calls when `row_size == 0`). Required for vtkhdf.
+   * \param n_unstruct_elem Total number of elements across all `write_unstruct` calls (and across all
+   *   `write_block` calls when `row_size == 0`). Required for vtkhdf.
    */
   static std::unique_ptr<Visualizer> create(std::string format, int n_dim_geom, int n_dim_topo,
                                             std::string file_name, std::vector<std::string> variable_names,
-                                            double time, elem_type element_type);
+                                            double time, elem_type element_type, bool parallel = false,
+                                            Int n_block = 0, int row_size = 0,
+                                            Int n_unstruct_vert = 0, Int n_unstruct_elem = 0);
 };
 
 }

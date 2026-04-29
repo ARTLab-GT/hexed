@@ -1181,10 +1181,14 @@ Tree::Tree(Dynamic_window& win, int nd, std::string file_name)
   )
 {
   HEXED_ASSERT(n_dim == nd, "Dimension mismatch in constructor arguments.")
-  H5::H5File file(file_name + ".tree.h5", H5F_ACC_RDONLY);
-  auto child_dset = file.openDataSet("/children");
+  hid_t file = H5Fopen((file_name + ".tree.h5").c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+  hid_t child_dset = H5Dopen(file, "/children", H5P_DEFAULT);
   hsize_t dims[2];
-  child_dset.getSpace().getSimpleExtentDims(dims);
+  {
+    hid_t sp = H5Dget_space(child_dset);
+    H5Sget_simple_extent_dims(sp, dims, nullptr);
+    H5Sclose(sp);
+  }
   std::vector<Tree*> addr_lookup(dims[0], nullptr);
   _storage.set_total_index(0);
   auto task = [&child_dset, &addr_lookup](Tree& t) {
@@ -1206,8 +1210,12 @@ Tree::Tree(Dynamic_window& win, int nd, std::string file_name)
     t.set_status(hdf5_utils::read<Int>(child_dset, t._storage.reader().total_index(), t._n_vert()));
   };
   traverse(task);
-  auto graft_dset = file.openDataSet("/grafts");
-  graft_dset.getSpace().getSimpleExtentDims(dims);
+  hid_t graft_dset = H5Dopen(file, "/grafts", H5P_DEFAULT);
+  {
+    hid_t sp = H5Dget_space(graft_dset);
+    H5Sget_simple_extent_dims(sp, dims, nullptr);
+    H5Sclose(sp);
+  }
   for (int i_graft = 0; i_graft < (Int)dims[0]; ++i_graft) {
     Int child_index = hdf5_utils::read<Int>(graft_dset, i_graft, 0);
     Int parent_index = hdf5_utils::read<Int>(graft_dset, i_graft, 1);
@@ -1221,8 +1229,14 @@ Tree::Tree(Dynamic_window& win, int nd, std::string file_name)
     g->_storage.set_total_index(child_index);
     g->traverse(task);
   }
-  auto con_dset = file.openDataSet("/connections");
-  con_dset.getSpace().getSimpleExtentDims(dims);
+  H5Dclose(child_dset);
+  H5Dclose(graft_dset);
+  hid_t con_dset = H5Dopen(file, "/connections", H5P_DEFAULT);
+  {
+    hid_t sp = H5Dget_space(con_dset);
+    H5Sget_simple_extent_dims(sp, dims, nullptr);
+    H5Sclose(sp);
+  }
   for (int i_con = 0; i_con < (Int)dims[0]; ++i_con) {
     std::array<std::vector<Tree*>, 2> trees;
     Connection_direction dir;
@@ -1237,6 +1251,8 @@ Tree::Tree(Dynamic_window& win, int nd, std::string file_name)
     dir.rotate = hdf5_utils::read<Int>(con_dset, i_con, _n_vert() + 4);
     connect(trees, dir);
   }
+  H5Dclose(con_dset);
+  H5Fclose(file);
   update_indices();
 }
 
@@ -1628,7 +1644,7 @@ Array<int> Tree::get_direction(int i_face, int n_dim) {
 
 void Tree::write(std::string file_name) {
   HEXED_ASSERT(is_root(false), "Can only write from the tree root.")
-  H5::H5File file(file_name + ".tree.h5", H5F_ACC_TRUNC);
+  hid_t file = H5Fcreate((file_name + ".tree.h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
   hdf5_utils::add_attr(file, "n_dim", n_dim);
   hdf5_utils::add_attr(file, "root_size", _root_sz);
   for (int i_dim = 0; i_dim < 3; ++i_dim) {
@@ -1638,13 +1654,17 @@ void Tree::write(std::string file_name) {
   hsize_t dims[2];
   dims[0] = n_total();
   dims[1] = _n_vert() + 1;
-  auto child_dset = file.createDataSet("/children", hdf5_utils::type<Int>(), H5::DataSpace(2, dims));
+  auto make_2d = [&](const char* name, hid_t dtype) -> hid_t {
+    hid_t dsp = H5Screate_simple(2, dims, nullptr);
+    hid_t dset = H5Dcreate(file, name, dtype, dsp, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+    H5Sclose(dsp);
+    return dset;
+  };
+  hid_t child_dset = make_2d("/children", hdf5_utils::type<Int>());
   dims[0] = 0;
   traverse([&dims](Tree& t){dims[0] += t._storage.reader().is_graft_root();});
   dims[1] = 2 + 2*n_dim;
-  // The following `DataSet` contains the ref levels and coordinates of grafted `Tree`s
-  // in order of increasing `total_index`.
-  auto graft_dset = file.createDataSet("/grafts", hdf5_utils::type<Int>(), H5::DataSpace(2, dims));
+  hid_t graft_dset = make_2d("/grafts", hdf5_utils::type<Int>());
   Int graft_row = 0;
   auto task = [&child_dset, &graft_dset, &graft_row](Tree& t) {
     for (int i_child = 0; i_child < t._n_vert(); ++i_child) {
@@ -1677,7 +1697,7 @@ void Tree::write(std::string file_name) {
   };
   traverse(count_cons, [](Tree&){}, true);
   dims[1] = _n_vert() + 7;
-  auto connection_dset = file.createDataSet("/connections", hdf5_utils::type<Int>(), H5::DataSpace(2, dims));
+  hid_t connection_dset = make_2d("/connections", hdf5_utils::type<Int>());
   Int i_con = 0;
   auto write_cons = [&](Tree& t) {
     for (int i_face = 0; i_face < 2*t.n_dim; ++i_face) if (t._get_connection(i_face)) {
@@ -1700,6 +1720,10 @@ void Tree::write(std::string file_name) {
     }
   };
   traverse(write_cons, [](Tree&){}, true);
+  H5Dclose(child_dset);
+  H5Dclose(graft_dset);
+  H5Dclose(connection_dset);
+  H5Fclose(file);
 }
 
 Tree* Tree::find_leaf(Mat<> nom_pos) {
@@ -1731,7 +1755,8 @@ Tree* Tree::find_index(Int index) {
 }
 
 void Tree::visualize(std::string format, std::string name) {
-  auto vis = Visualizer::create(format, n_dim, n_dim, name, {}, 0., Visualizer::block);
+  auto vis = Visualizer::create(format, n_dim, n_dim, name, {}, 0., Visualizer::block,
+                                false, (Int)n_total(), 2, 0, 0);
   auto task = [&vis](Tree& t) {
     std::vector<Int> shape(t.n_dim, 2);
     shape.insert(shape.begin(), t.n_dim);

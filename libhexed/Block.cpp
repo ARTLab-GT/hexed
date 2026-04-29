@@ -38,8 +38,10 @@ void Block::visualize(std::string format, std::string file_name, next::Sequence<
   {
     // construct the Visualizer
     int block_dim = blocks.empty() ? 1 : blocks[0]._n_dim;
+    int rs = blocks.empty() ? 0 : blocks[0]._row_size;
     std::vector<std::string> vars;
-    auto visualizer = Visualizer::create(format, 3, block_dim, file_name, vars, time, Visualizer::block);
+    auto visualizer = Visualizer::create(format, 3, block_dim, file_name, vars, time, Visualizer::block,
+                                         false, (Int)blocks.size(), rs, 0, 0);
     // write each block via the Visualizer
     for (const Block& block : blocks) {
       visualizer->write_block(block.points(), Array<double>({}));
