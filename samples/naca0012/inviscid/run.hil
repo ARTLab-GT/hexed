@@ -6,7 +6,6 @@ geom0 = {auto.csv}
 altitude = 0.
 freestream_mach = 0.3
 attack = 4*degree
-vis_xdmf = true
 
 $simulate
 $print_force
