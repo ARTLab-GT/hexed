@@ -10,6 +10,8 @@ typedef Tree* Treestar;
 typedef signed char Schar;
 typedef unsigned char Uchar;
 
+auto lock_maybe_shared = MPI_LOCK_EXCLUSIVE;
+
 int rma_size(int n_dim) {
   return sizeof(Treestar) // local address
          + (2 + math::pow(2, n_dim) + 6*n_dim)*(sizeof(int) + sizeof(Mpi_ptr)) // parent, child, connection addresses
@@ -96,7 +98,7 @@ Tree::Address::Address(int n_dim, int rank, Mpi_ptr ptr) : _n_dim{n_dim}, _rank{
     #if HEXED_USE_MPI
     #pragma omp critical(hexed_tree)
     {
-      MPI_Win_lock(MPI_LOCK_SHARED, _rank, 0, Mpi::dynamic_window());
+      MPI_Win_lock(lock_maybe_shared, _rank, 0, Mpi::dynamic_window());
       MPI_Get(data.data(), sz, MPI_BYTE, _rank, _remote, sz, MPI_BYTE, Mpi::dynamic_window());
       MPI_Win_unlock(_rank, Mpi::dynamic_window());
     }
@@ -121,7 +123,7 @@ Tree::Info Tree::Address::info() {
     i._owns = true;
     #pragma omp critical(hexed_tree)
     {
-      MPI_Win_lock(MPI_LOCK_SHARED, _rank, 0, Mpi::dynamic_window());
+      MPI_Win_lock(lock_maybe_shared, _rank, 0, Mpi::dynamic_window());
       MPI_Get(i._reader.data(), sz, MPI_BYTE, _rank, _remote, sz, MPI_BYTE, Mpi::dynamic_window());
       MPI_Win_unlock(_rank, Mpi::dynamic_window());
     }
@@ -413,6 +415,24 @@ Array<int> Tree::Info::needs_refine(bool only_elems) {
   return needs;
 }
 
+void Tree::Info::visualize(std::string format, std::string name) {
+  int nd = n_dim();
+  auto vis = Visualizer::create(format, nd, nd, name, {}, 0., Visualizer::block,
+                                false, 1, 2, 0, 0);
+  std::vector<Int> shape(nd, 2);
+  shape.insert(shape.begin(), nd);
+  Array<double> pos(shape);
+  for (int i_point = 0; i_point < math::pow(2, nd); ++i_point) {
+    Array<Int> c = _reader.coords();
+    Array<int> rl = _reader.ref_level();
+    for (int i_dim = 0; i_dim < nd; ++i_dim) {
+      int rc = math::row_coordinate(nd, 2, i_dim, i_point);
+      pos(i_dim)[i_point] = (c[i_dim] + rc)*math::pow(.5, rl[i_dim]);
+    }
+  }
+  vis->write_block(pos, Array<double>({}));
+}
+
 void Tree::Info::_add_extremal_levels(std::vector<Tree::Info>& add_to, Array<int> rl, Array<Int> c, Array<int> bias) {
   if (is_leaf()) {
     add_to.emplace_back(*this);
@@ -439,18 +459,6 @@ void Tree::Info::_add_extremal_levels(std::vector<Tree::Info>& add_to, Array<int
 }
 
 void Tree::Info::_assign_leaves(std::vector<Tree::Info>& assign_to, Array<int> rl, Array<Int> c, int i_dim, int sign) {
-  if (!is_leaf()) {
-    for (int j_dim = 0; j_dim < n_dim(); ++j_dim) {
-      bool any_ref = false;
-      bool all_ref = true;
-      for (Row_index index(n_dim(), 2, j_dim); index; ++index) {
-        bool ref = _reader.child_addr(index.i_qpoint(0)) != _reader.child_addr(index.i_qpoint(1));
-        any_ref = any_ref || ref;
-        all_ref = all_ref && ref;
-      }
-      HEXED_ASSERT(any_ref == all_ref, "refinement mismatch")
-    }
-  }
   for (Row_index index(n_dim(), 2, i_dim); index; ++index) {
     int i_child = index.i_qpoint(sign);
     if (is_leaf()) {
@@ -746,7 +754,7 @@ Tree& Tree::Container::recv(int rank) {
         {
           if (tree._storage.reader().is_fake()) {
             for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
-              MPI_Win_lock(MPI_LOCK_SHARED, child.rank(), 0, win);
+              MPI_Win_lock(lock_maybe_shared, child.rank(), 0, win);
               Mpi_ptr fake_rank_addr = child.remote() + start_int(n_dim)
                                        + (n_dim + 2 + math::pow(2, n_dim) + 4*n_dim + i_face)*sizeof(int);
               Mpi_ptr fake_remote_addr = child.remote() + start_Mpi_ptr(n_dim)
@@ -1030,14 +1038,17 @@ void Tree::Storage::set_is_fake(bool is_fake) {
 
 void Tree::Storage::set_desired_refinement(int i_dim, int value) {
   HEXED_ASSERT(value >= -1 && value <= 1, "invalid desired refinement value")
+  MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
   Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
   int orig = packed/(4*math::pow(3, i_dim))%3;
   packed += ((value == -1 ? 2 : value) - orig)*4*math::pow(3, i_dim);
   put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
+  MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
 }
 
 void Tree::Storage::set_desired_refinement(Array<int> des_ref) {
   HEXED_ASSERT(des_ref.size() == _n_dim, "Desired refinement has wrong dimensionality.")
+  MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
   Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
   for (int i_dim = 0; i_dim < _n_dim; ++i_dim) {
     HEXED_ASSERT(des_ref[i_dim] >= -1 && des_ref[i_dim] <= 1, "invalid desired refinement value")
@@ -1045,6 +1056,7 @@ void Tree::Storage::set_desired_refinement(Array<int> des_ref) {
     packed += ((des_ref[i_dim] == -1 ? 2 : des_ref[i_dim]) - orig)*4*math::pow(3, i_dim);
   }
   put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
+  MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
 }
 
 bool Tree::Storage::has_children() const {return _children.size();}
@@ -1333,9 +1345,7 @@ bool Tree::has_graft_connection() {
 }
 
 std::vector<Tree*> Tree::refine(std::vector<bool> dims) {
-  auto ptrs = _refine(dims);
-  if (_storage.reader().any_parent().is_local()) _storage.reader().any_parent().local()._simplify_aniso_ref();
-  return ptrs;
+  return _refine(dims);;
 }
 
 std::vector<Tree*> Tree::refine() {
@@ -1369,6 +1379,11 @@ std::vector<Tree*> Tree::unrefine(int i_dim) {
 }
 
 void Tree::force_unrefine() {_storage.clear_children();}
+
+void Tree::simplify_aniso_refinement() {
+  _collapse_aniso_ref();
+  _interchange_aniso_ref();
+}
 
 Tree* Tree::graft(Array<int> ref_level, Array<Int> coords) {
   HEXED_ASSERT(coords.size() == n_dim, "`coords` has wrong number of entries.")
@@ -1757,9 +1772,11 @@ Tree* Tree::find_index(Int index) {
 void Tree::visualize(std::string format, std::string name) {
   auto vis = Visualizer::create(format, n_dim, n_dim, name, {}, 0., Visualizer::block,
                                 false, (Int)n_total(), 2, 0, 0);
-  auto task = [&vis](Tree& t) {
-    std::vector<Int> shape(t.n_dim, 2);
-    shape.insert(shape.begin(), t.n_dim);
+  Int n_written = 0;
+  std::vector<Int> shape(n_dim, 2);
+  shape.insert(shape.begin(), n_dim);
+  auto task = [&vis, &n_written, shape](Tree& t) {
+    ++n_written;
     Array<double> pos(shape);
     for (int i_point = 0; i_point < t._n_vert(); ++i_point) {
       for (int i_dim = 0; i_dim < t.n_dim; ++i_dim) {
@@ -1770,6 +1787,9 @@ void Tree::visualize(std::string format, std::string name) {
     vis->write_block(pos, Array<double>({}));
   };
   traverse(task);
+  for (; n_written < n_total(); ++n_written) {
+    vis->write_block(Array<double>::make_uniform(shape, 0.), Array<double>({}));
+  }
 }
 
 int Tree::get_status() {
@@ -1934,11 +1954,6 @@ void Tree::_collapse_aniso_ref() {
       child->_storage.set_parent(*this);
     }
   }
-}
-
-void Tree::_simplify_aniso_ref() {
-  _collapse_aniso_ref();
-  _interchange_aniso_ref();
 }
 
 Array<int> Tree::_Transformation::transform(Array<int> ref_level, bool rot) {

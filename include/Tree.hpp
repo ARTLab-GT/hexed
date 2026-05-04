@@ -180,6 +180,7 @@ class Tree : public Mortal {
     Array<int> needs_refine(bool only_elements);
     Reader* operator->() {return &_reader;}
     const Reader* operator->() const {return &_reader;}
+    void visualize(std::string format, std::string name); //!< \note not recursive
 
     private:
     Info() = default;
@@ -418,6 +419,8 @@ class Tree : public Mortal {
   //! \brief Equivalent to `unrefine(std::vector<bool>)` on a vector with exactly one `true` element.
   std::vector<Tree*> unrefine(int i_dim);
   void force_unrefine(); //!< \brief Deletes all child elements and descendents thereof. This element is now a leaf.
+  //! \brief Modifies non-leaf, non-root branches to provide maximum opportunities for coarsening leaves.
+  void simplify_aniso_refinement();
   //! \brief Adds a new tree outside the existing refinement heirarchy.
   //! \details A tree created this way and all its descendents are said to be "grafted".
   //! By default, this tree will not have any neighbors, regardless of its ref level and coordinates.
@@ -522,7 +525,6 @@ class Tree : public Mortal {
   std::vector<Tree*> _refine(std::vector<bool>); // performs refinement but not collapsing/interchange
   void _collapse_aniso_ref();
   void _interchange_aniso_ref();
-  void _simplify_aniso_ref();
   inline int _n_vert() const {return math::pow(2, n_dim);}
   void _update_inds(Int& n_recv, Int& i_elem);
   Connection _get_connection(int i_face);
