@@ -33,30 +33,135 @@ void Flow_bc::init_cache(Boundary_connection& con) {
 }
 
 Freestream::Freestream(Mat<> freestream_state)
-: fs{freestream_state}
-{}
+: _state{freestream_state}, _noise(10'000)
+{
+  for (double& n : _noise) n = math::random_normal(1., 1e-10);
+}
 
 void Freestream::apply_state(Boundary_connection& con) {
   Array<double> ghost_state = con.ghost().flow_state()(0);
   auto params = con.ghost().storage_params();
-  for (int i_var = 0; i_var < params.n_var; ++i_var) ghost_state(i_var) = fs(i_var);
+  for (int i_var = 0; i_var < params.n_var; ++i_var) ghost_state(i_var) = _state(i_var);
+  for (Int i = 0; i < ghost_state.size(); ++i) ghost_state[i] *= _noise[i];
+}
+
+Farfield::Farfield(Mat<> state, int n_dim, Turbulence_model turb)
+: _n_dim{n_dim}
+, _mmtm(n_dim)
+, _turb_vars(2)
+, _turb{turb}
+{
+  _mass = state(n_dim);
+  _mmtm = state(Eigen::seqN(0, _n_dim));
+  double int_ener = state(_n_dim + 1) - .5*_mmtm.squaredNorm()/_mass;
+  if (_turb == k_omega) {
+    _turb_vars = state(Eigen::seqN(n_dim + 2, 2));
+    int_ener -= state(n_dim + 2);
+  }
+  _pres = (_heat_ratio - 1)*int_ener;
+}
+
+void Farfield::apply_state(Boundary_connection& con) {
+  auto params = con.inside().storage_params();
+  Array<double> ghost = con.ghost().flow_state()(0);
+  Array<double> inside = con.inside().flow_state()(0);
+  Array<double> normal = con.normal();
+  Array<double> cache = con.state_cache();
+  int sign = math::sign(con.inside().sign());
+  for (int i_qpoint = 0; i_qpoint < params.n_face_qpoint(); ++i_qpoint) {
+    double mass = inside(_n_dim)[i_qpoint];
+    Mat<> mmtm = inside(0, _n_dim).column(i_qpoint).vector();
+    double kin_ener = .5*mmtm.squaredNorm()/mass;
+    if (_turb == k_omega) kin_ener += inside(_n_dim + 2)[i_qpoint];
+    Mat<> nrml = normal.column(i_qpoint).vector().normalized();
+    Mat<> veloc = mmtm/mass;
+    double nrml_veloc = veloc.dot(nrml);
+    double pres = (_heat_ratio - 1)*(inside(_n_dim + 1)[i_qpoint] - kin_ener);
+    // include a minimum value which ensures that `sound_speed` is positive
+    // but will never affect whether flow is supersonic
+    double sound_speed = std::sqrt(std::max(_heat_ratio*pres/mass, 1e-12*kin_ener));
+    double outward_mach = sign*nrml_veloc/sound_speed;
+    Mat<> turb_vars = inside(_n_dim + 2, end).column(i_qpoint).vector();
+    // the velocity and outward mach number will be necessary for the flux boundary condition
+    cache(0, _n_dim).column(i_qpoint).vector() = veloc;
+    cache(_n_dim)[i_qpoint] = outward_mach;
+    if (outward_mach > 1) { // for supersonic outflow, do nothing
+    } else if (outward_mach > 0) { // for subsonic outflow, set pressure
+      pres = 2*_pres - pres;
+    } else { // inflow, set velocity, density, and turbulence
+      mmtm = 2*_mmtm - mmtm;
+      mass = 2*_mass - mass;
+      if (_turb == k_omega) turb_vars = 2*_turb_vars - turb_vars;
+      if (outward_mach <= -1) { // if inflow is supersonic, also set pressure
+        pres = 2*_pres - pres;
+      }
+    }
+    ghost(0, _n_dim).column(i_qpoint).vector() = mmtm;
+    ghost(_n_dim)[i_qpoint] = mass;
+    ghost(_n_dim + 1)[i_qpoint] = pres/(_heat_ratio - 1) + .5*mmtm.squaredNorm()/mass;
+    if (_turb == k_omega) {
+      ghost(_n_dim + 1)[i_qpoint] += turb_vars(0);
+      ghost(_n_dim + 2, end).column(i_qpoint).vector() = turb_vars;
+    }
+  }
+}
+
+void Farfield::apply_flux(Boundary_connection& con) {
+  auto params = con.inside().storage_params();
+  Array<double> ghost = con.ghost().flow_state()(1);
+  Array<double> inside = con.inside().flow_state()(1);
+  Array<double> cache = con.state_cache();
+  ghost = inside; // start by setting ghost flux equal to inside and then modify as needed
+  for (int i_qpoint = 0; i_qpoint < params.n_face_qpoint(); ++i_qpoint) {
+    double outward_mach = cache(_n_dim)[i_qpoint];
+    Array<double> g = ghost.column(i_qpoint);
+    Mat<> stress = -inside(0, _n_dim).column(i_qpoint).vector();
+    Mat<> veloc = cache(0, _n_dim).column(i_qpoint).vector();
+    if (outward_mach > 1) { // for supersonic outflow, set all fluxes to 0
+      g *= -1;
+    } else if (outward_mach > 0) { // for subsonic outflow, set stress to 0 but not heat flux
+      g(0, _n_dim + 1) *= -1;
+      //g(_n_dim + 1) -= -2*veloc.dot(stress);
+      //g(_n_dim + 1) *= -1;
+      if (_turb == k_omega) {
+        g(_n_dim + 2, end) *= -1;
+      }
+    } else if (outward_mach > -1) { // for subsonic inflow, set heat flux to 0
+      #if 0
+      g *= -1;
+      #else
+      g[_n_dim + 1] = -(_mmtm/_mass + veloc).dot(stress) - inside(_n_dim + 1)[i_qpoint];
+      #endif
+    } // for supersonic inflow, do nothing
+  }
 }
 
 Riemann_invariants::Riemann_invariants(Mat<> freestream_state)
-: fs{freestream_state}
-{}
+: fs{freestream_state}, _noise(10'000)
+{
+  for (double& n : _noise) n = math::random_normal(1., 1e-10);
+}
 
 template <int n_dim>
-Mat<> apply_char(Mat<> state, Mat<> normal, int sign, Mat<> inside, Mat<> outside) {
+Mat<> apply_char(Mat<> state, Mat<> normal, int sign, bool flip, Mat<> inside, Mat<> outside) {
   // compute characteristics
   typename Navier_stokes<>::Pde<n_dim, 2>::Characteristics ch(state, normal);
   auto eigvals = ch.eigvals();
   auto decomp = ch.decomp(inside);
   auto fs_decomp = ch.decomp(outside);
   // set eigenvectors to inside or outside values depending on sign of eigenvalues
+  #if 1
   for (int i_eig = 0; i_eig < 3; ++i_eig) {
-    if (sign*eigvals(i_eig) > 0) decomp(Eigen::all, i_eig) = fs_decomp(Eigen::all, i_eig);
+    if ((sign*eigvals(i_eig) < -0.1) == flip) decomp(all, i_eig) = 2*fs_decomp(all, i_eig) - decomp(all, i_eig);
   }
+  #else
+  if (flip) {
+    decomp(all, 0) = 2*fs_decomp(all, 0) - decomp(all, 0);
+  } else {
+    decomp(all, 1) = 2*fs_decomp(all, 1) - decomp(all, 1);
+    decomp(all, 2) = 2*fs_decomp(all, 2) - decomp(all, 2);
+  }
+  #endif
   return decomp.rowwise().sum();
 }
 
@@ -65,7 +170,9 @@ void Riemann_invariants::apply_state(Boundary_connection& con) {
   const int nfq = params.n_qpoint()/params.row_size;
   Array<double> ghost_state = con.ghost().flow_state()(0);
   Array<double> inside_state = con.inside().flow_state()(0);
+  Array<double> cache = con.state_cache();
   Array<double> normal = con.normal();
+  #if 0
   int sign = 1 - 2*con.inside().sign(); // sign of velocity of incoming characteristics
   for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
     Mat<> state(params.n_var);
@@ -78,13 +185,13 @@ void Riemann_invariants::apply_state(Boundary_connection& con) {
     switch (params.n_dim) {
       case 1:
         // set incoming characteristics to zero and leave outgoing alone
-        state = apply_char<1>(inside, n, sign, inside, fs);
+        state = apply_char<1>(fs, n, sign, false, inside, fs);
         break;
       case 2:
-        state = apply_char<2>(inside, n, sign, inside, fs);
+        state = apply_char<2>(fs, n, sign, false, inside, fs);
         break;
       case 3:
-        state = apply_char<3>(inside, n, sign, inside, fs);
+        state = apply_char<3>(fs, n, sign, false, inside, fs);
         break;
       default:
         throw std::runtime_error("invalid dimensionality");
@@ -102,6 +209,54 @@ void Riemann_invariants::apply_state(Boundary_connection& con) {
   }
   // prime state cache with inside state
   con.state_cache() = inside_state();
+  #elif 1
+  int sign = math::sign(con.inside().sign());
+  int nd = params.n_dim;
+  int i = 0;
+  for (int i_qpoint = 0; i_qpoint < params.n_face_qpoint(); ++i_qpoint) {
+    Array<double> state({2, params.n_var});
+    state(0) = inside_state.column(i_qpoint);
+    state(1).vector() = fs;
+    for (int i_var = 0; i_var < params.n_var; ++i_var) ghost_state[i] *= _noise[i++];
+    Array<double> n({nd});
+    n = normal.column(i_qpoint);
+    n *= sign/n.norm();
+    double accoustic [2];
+    double entropy = 0;
+    Array<double> veloc_tang({nd});
+    double nrml_mach;
+    for (int i_side = 0; i_side < 2; ++i_side) {
+      double mass = state(i_side)[nd];
+      Array<double> veloc({nd});
+      veloc = state(i_side)(0, nd)/mass;
+      double kin_ener = .5*mass*veloc.norm_squared();
+      double int_ener = state(i_side)[nd + 1] - kin_ener;
+      double sound_speed = std::sqrt(std::max(1e-10*kin_ener, 1.4*0.4*int_ener)/mass);
+      double nrml_veloc = (veloc*n).sum();
+      if (i_side == 0) nrml_mach = nrml_veloc/sound_speed;
+      if ((nrml_mach >  1) != i_side) accoustic[0] = nrml_veloc - 2*sound_speed/0.4;
+      if ((nrml_mach < -1) == i_side) accoustic[1] = nrml_veloc + 2*sound_speed/0.4;
+      if ((nrml_mach >  0) != i_side) {
+        entropy = sound_speed*sound_speed/(1.4*std::pow(mass, 0.4));
+        veloc_tang = veloc - nrml_veloc*n;
+      }
+    }
+    cache(0)[i_qpoint] = nrml_mach;
+    Array<double> veloc({nd});
+    veloc = .5*(accoustic[0] + accoustic[1])*n + veloc_tang;
+    double sound_speed = std::max(0., 0.4*(accoustic[1] - accoustic[0])/4);
+    double mass = std::pow(sound_speed*sound_speed/(1.4*entropy), 1./0.4);
+    double pressure = sound_speed*sound_speed*mass/1.4;
+    ghost_state(0, nd).column(i_qpoint) = mass*veloc;
+    ghost_state(nd)[i_qpoint] = mass;
+    ghost_state(nd + 1)[i_qpoint] = pressure/0.4 + .5*mass*veloc.norm_squared();
+  }
+  ghost_state = 2.*ghost_state - inside_state;
+  #else
+  for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
+    ghost_state.column(i_qpoint).vector() = inside_state.column(i_qpoint).vector();
+  }
+  #endif
 }
 
 void Riemann_invariants::apply_flux(Boundary_connection& con) {
@@ -109,6 +264,8 @@ void Riemann_invariants::apply_flux(Boundary_connection& con) {
   const int nfq = params.n_qpoint()/params.row_size;
   Array<double> ghost_flux = con.ghost().flow_state()(1);
   Array<double> inside_flux = con.inside().flow_state()(1);
+  Array<double> cache = con.state_cache();
+  #if 0
   Array<double> state_cache = con.state_cache();
   Array<double> normal = con.normal();
   int sign = 1 - 2*con.inside().sign();
@@ -126,13 +283,14 @@ void Riemann_invariants::apply_flux(Boundary_connection& con) {
     Mat<> state;
     switch (params.n_dim) {
       case 1:
-        state = apply_char<1>(cache, n, sign, Mat<>::Zero(params.n_var), inside); // set outgoing characteristic flux to zero and leave incoming alone
+        // set outgoing characteristic flux to zero and leave incoming alone
+        state = apply_char<1>(fs, n, sign, true, inside, Mat<>::Zero(params.n_var));
         break;
       case 2:
-        state = apply_char<2>(cache, n, sign, Mat<>::Zero(params.n_var), inside);
+        state = apply_char<2>(fs, n, sign, true, inside, Mat<>::Zero(params.n_var));
         break;
       case 3:
-        state = apply_char<3>(cache, n, sign, Mat<>::Zero(params.n_var), inside);
+        state = apply_char<3>(fs, n, sign, true, inside, Mat<>::Zero(params.n_var));
         break;
       default:
         throw std::runtime_error("invalid dimensionality");
@@ -142,6 +300,24 @@ void Riemann_invariants::apply_flux(Boundary_connection& con) {
       ghost_flux(i_var)[i_qpoint] = state(i_var);
     }
   }
+  #elif 1
+  int sign = math::sign(con.inside().sign());
+  int nd = params.n_dim;
+  ghost_flux = inside_flux;
+  for (int i_qpoint = 0; i_qpoint < params.n_face_qpoint(); ++i_qpoint) {
+    double nrml_mach = cache(0)[i_qpoint];
+    if (nrml_mach < -1) {
+    } else if (nrml_mach < 0) {
+      ghost_flux(nd + 1)[i_qpoint] *= -1;
+    } else if (nrml_mach < 1) {
+      ghost_flux(0, nd + 1).column(i_qpoint) *= -1;
+    } else {
+      ghost_flux.column(i_qpoint) *= -1;
+    }
+  }
+  #else
+  ghost_flux = -inside_flux;
+  #endif
 }
 
 void Pressure_outflow::apply_state(Boundary_connection& con) {
@@ -149,6 +325,7 @@ void Pressure_outflow::apply_state(Boundary_connection& con) {
   const int nfq = params.n_qpoint()/params.row_size;
   Array<double> ghost_state = con.ghost().flow_state()(0);
   Array<double> inside_state = con.inside().flow_state()(0);
+  Array<double> state_cache = con.state_cache();
   Array<double> normal = con.normal();
   int sign = 2*con.inside().sign() - 1;
   for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
@@ -162,17 +339,15 @@ void Pressure_outflow::apply_state(Boundary_connection& con) {
     Mat<> mmtm = inside(Eigen::seqN(0, params.n_dim));
     double nrml_veloc = mmtm.dot(n)/inside(params.n_dim)/n.norm();
     double kin_ener = .5*mmtm.squaredNorm()/inside(params.n_dim);
+    if (_turb == k_omega) kin_ener += inside(params.n_dim + 2)/inside(params.n_dim);
     double pres = std::max(.4*(inside(params.n_dim + 1) - kin_ener), 0.);
-    #if 1
     double sound_speed = std::sqrt(1.4*pres/inside(params.n_dim));
-    if (nrml_veloc*sign < sound_speed) ghost(params.n_dim + 1) = pres_spec/.4 + kin_ener;
-    #else
-    double sound_speed = std::sqrt(std::abs(1.4*pres/inside(params.n_dim)));
-    double nrml_mach = nrml_veloc*sign/sound_speed;
-    double ramp_size = 0.1;
-    double interp = std::min(0., std::max(1., (1. + ramp_size - nrml_mach)/ramp_size));
-    ghost(params.n_dim + 1) += interp*(pres_spec/.4 + kin_ener - ghost(params.n_dim + 1));
-    #endif
+    double outflow_mach = nrml_veloc*sign/sound_speed;
+    if (!(outflow_mach > 1.)) { // includes case where `outflow_mach` is NaN
+      ghost(params.n_dim + 1) = (2*_pres - pres)/.4 + kin_ener;
+    }
+    if (outflow_mach < 0) ghost(Eigen::seqN(0, params.n_dim)) = -mmtm; // prevent inflow
+    state_cache(0)[i_qpoint] = outflow_mach;
     // write to ghost flux
     for (int i_var = 0; i_var < params.n_var; ++i_var) {
       ghost_state(i_var)[i_qpoint] = ghost(i_var);
@@ -180,9 +355,17 @@ void Pressure_outflow::apply_state(Boundary_connection& con) {
   }
 }
 
-//! \todo make this formally well-posed
 void Pressure_outflow::apply_flux(Boundary_connection& con) {
-  con.ghost().flow_state()(1) = -con.inside().flow_state()(1);
+  auto params = con.ghost().storage_params();
+  const int nfq = params.n_qpoint()/params.row_size;
+  Array<double> state_cache = con.state_cache();
+  Array<double> ghost = con.ghost().flow_state()(1);
+  Array<double> inside = con.inside().flow_state()(1);
+  ghost(0, params.n_dim + 1) = -inside(0, params.n_dim + 1);
+  for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
+    int s = math::sign(state_cache(0)[i_qpoint] > 1.);
+    ghost(params.n_dim + 1)[i_qpoint] = s*inside(params.n_dim + 1)[i_qpoint];
+  }
 }
 
 void Freestream::apply_flux(Boundary_connection& con) {copy_state(con);}
