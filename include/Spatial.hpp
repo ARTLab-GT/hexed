@@ -11,8 +11,23 @@
 #include "Face_permutation.hpp"
 #include "Refined_face.hpp"
 #include "Time_scheme.hpp"
+#include "Navier_stokes.hpp"
+#include "Smooth_art_visc.hpp"
+#include "Fix_nonphysical.hpp"
 
 namespace hexed {
+
+constexpr double c12 = 0.;
+constexpr double c21 = 0.;
+
+template<typename T> constexpr bool needs_penalty() {return false;}
+template<> constexpr bool needs_penalty<Navier_stokes<true, laminar>>() {return true;}
+template<> constexpr bool needs_penalty<Navier_stokes<true, k_omega>>() {return true;}
+template<> constexpr bool needs_penalty<Smooth_art_visc<2, 6>>() {return true;}
+template<> constexpr bool needs_penalty<Fix_nonphysical<4>>() {return true;}
+template<> constexpr bool needs_penalty<Fix_nonphysical<2>>() {return true;}
+
+#define HEXED_STRICT_BR1 0
 
 //! class to contain all the kernels in a scope
 //! parameterized by the type of element (deformed/cartesian) and the PDE
@@ -331,9 +346,9 @@ class Spatial {
     static constexpr int n_qpoint = math::pow(row_size, n_dim);
     Derivative<row_size> derivative;
     Mat<2, row_size> boundary;
+    Mat<row_size, row_size> diff_mat;
     Mat<row_size> _nodes;
     Write_face<n_dim, row_size> write_face;
-    Mat<row_size, row_size> filter;
     const double _update;
     const int _stage;
     const bool _compute_residual;
@@ -349,9 +364,9 @@ class Spatial {
     : _eq(args...)
     , derivative{basis}
     , boundary{basis.boundary()}
+    , diff_mat{basis.diff_mat()}
     , _nodes{basis.nodes()}
     , write_face(basis, args...)
-    , filter{basis.filter()}
     , _update{stage ? dt*basis.step_ratio() : dt}
     , _stage{stage}
     , _compute_residual{compute_residual}
@@ -400,6 +415,7 @@ class Spatial {
             nominal_area[i_dim] *= nominal_shape[j_dim];
           }
         }
+        double max_diff = elem.max_diffusivity();
         double time_rate [2][std::max(Pde::n_update, Pde::n_extrap - Pde::n_extrap/2)][n_qpoint] {}; // first part contains convective time derivative, second part diffusive
         // only need the next 2 for deformed elements
         double* nrml = nullptr; // reference level normals
@@ -432,10 +448,10 @@ class Spatial {
               // fetch state data
               auto row_r = Row_rw<Pde::n_extrap, row_size>::read_row(time_rate[0][0], ind);
               auto face_state = Row_rw<Pde::n_extrap, row_size>::read_bound(visc_faces, ind);
+              auto face_n = Row_rw<n_dim, row_size>::read_bound(face_nrml, ind);
               if constexpr (is_deformed) {
                 // fetch normal data
                 auto row_n = Row_rw<n_dim, row_size>::read_row(nrml + i_dim*n_dim*n_qpoint, ind);
-                auto face_n = Row_rw<n_dim, row_size>::read_bound(face_nrml, ind);
                 // differentiate and write to temporary storage
                 for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
                   for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) {
@@ -450,6 +466,21 @@ class Spatial {
                 Row_rw<Pde::n_extrap, row_size>::write_row(derivative(row_r, face_state)/nominal_shape[i_dim],
                                                            visc_storage[i_dim][0], ind, 0);
               }
+              if constexpr (needs_penalty<Pde>()) {
+                Mat<2, Pde::n_extrap> diff = 2*(face_state - boundary*row_r);
+                for (int i_side = 0; i_side < 2; ++i_side) {
+                  for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) {
+                    visc_faces[2*i_dim + i_side][i_var*n_qpoint/row_size + ind.i_face_qpoint()]
+                      = -1e-2*math::sign(i_side)*diff(i_side, i_var)*max_diff/nominal_shape[i_dim];
+                  }
+                }
+              } else {
+                for (int i_side = 0; i_side < 2; ++i_side) {
+                  for (int i_var = 0; i_var < std::max(Pde::n_extrap, Pde::n_update); ++i_var) {
+                    visc_faces[2*i_dim + i_side][i_var*n_qpoint/row_size + ind.i_face_qpoint()] = 0;
+                  }
+                }
+              }
             }
           }
           for (int i = 0; i < 2; ++i) {
@@ -460,6 +491,57 @@ class Spatial {
             }
           }
         }
+
+        #if HEXED_STRICT_BR1
+        constexpr int n_fqpoint = n_qpoint/row_size;
+        // compute face viscous flux
+        if constexpr (Pde::has_diffusion) {
+          for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+            for (Row_index ind(n_dim, row_size, i_dim); ind; ++ind) {
+              Mat<row_size, Pde::n_state + Pde::n_extrap*n_dim> row_data;
+              for (int i_row = 0; i_row < row_size; ++i_row) {
+                typename Pde::template Computation<n_dim> comp(_eq);
+                int i_qpoint = ind.i_qpoint(i_row);
+                comp.fetch_state(n_qpoint, state + i_qpoint);
+                for (int i_var = 0; i_var < Pde::n_state; ++i_var) row_data(i_row, i_var) = comp.state(i_var);
+                for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
+                  for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) {
+                    double g = visc_storage[j_dim][i_var][i_qpoint];
+                    // divide by the determinant to get the actual gradient (see above)
+                    if constexpr (is_deformed) g /= elem_det[i_qpoint];
+                    row_data(i_row, Pde::n_state + j_dim*Pde::n_extrap + i_var) = g;
+                  }
+                }
+              }
+              Mat<2, Pde::n_state + Pde::n_extrap*n_dim> face_data;
+              face_data = boundary*row_data;
+              Mat<2, n_dim> face_n;
+              if constexpr (is_deformed) {
+                face_n = Row_rw<n_dim, row_size>::read_bound(face_nrml, ind);
+              } else {
+                for (int i_side = 0; i_side < 2; ++i_side) face_n(i_side, all).setUnit(i_dim);
+              }
+              for (int i_side = 0; i_side < 2; ++i_side) {
+                typename Pde::template Computation<1> comp(_eq);
+                comp.state = face_data(i_side, Eigen::seqN(0, Pde::n_state));
+                for (int i_grad = 0; i_grad < Pde::n_extrap*n_dim; ++i_grad) {
+                  comp.gradient(i_grad) = face_data(i_side, Pde::n_state + i_grad);
+                }
+                comp.normal = face_n(i_side, all).transpose()*nominal_area[i_dim];
+                if constexpr (Pde::needs_size) {
+                  for (int j_dim = 0; j_dim < n_dim; ++j_dim) comp.nominal_size(j_dim) = nominal_shape[j_dim];
+                }
+                // the following line is just to make sure `Navier_stokes::compute_scalars_conv` is called
+                if constexpr (Pde::has_convection) comp.compute_flux_conv();
+                comp.compute_flux_diff();
+                for (int i_var = 0; i_var < Pde::n_update; ++i_var) {
+                  visc_faces[2*i_dim + i_side][i_var*n_fqpoint + ind.i_face_qpoint()] += comp.flux_diff(i_var, 0);
+                }
+              }
+            }
+          }
+        }
+        #endif
 
         // compute flux
         double flux [n_dim][Pde::n_update][n_qpoint];
@@ -533,26 +615,17 @@ class Spatial {
             // compute viscous update
             if constexpr (Pde::has_diffusion) {
               row_f = Row_rw<Pde::n_update, row_size>::read_row(visc_storage[i_dim][0], ind);
+              #if !HEXED_STRICT_BR1
               face_f = boundary*row_f;
               // write viscous row_f to faces to enable calculation of the numerical row_f
               for (int i_var = 0; i_var < Pde::n_update; ++i_var) {
                 for (int is_positive : {0, 1}) {
                   visc_faces[ind.i_dim*2 + is_positive][i_var*ind.n_fqpoint + ind.i_face_qpoint()]
-                    = face_f(is_positive, i_var);
+                    += face_f(is_positive, i_var);
                 }
               }
+              #endif
               Row_rw<Pde::n_update, row_size>::write_row(-derivative(row_f), time_rate[1][0], ind, 1.);
-            }
-          }
-        }
-
-        // apply mode filtering
-        if (_use_filter) {
-          for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-            for (Row_index ind(n_dim, row_size, i_dim); ind; ++ind) {
-              Mat<row_size, 2*Pde::n_update> row_r = Row_rw<2*Pde::n_update, row_size>::read_row(time_rate[0][0], ind);
-              row_r = filter*row_r;
-              Row_rw<2*Pde::n_update, row_size>::write_row(row_r, time_rate[0][0], ind, 0.);
             }
           }
         }
@@ -611,7 +684,6 @@ class Spatial {
     Mat<row_size> _nodes;
     Derivative<row_size> derivative;
     Write_face<n_dim, row_size> write_face;
-    Mat<row_size, row_size> filter;
     double _update;
     int _stage;
     bool _compute_residual;
@@ -627,7 +699,6 @@ class Spatial {
     , _nodes{basis.nodes()}
     , derivative{basis}
     , write_face(basis, args...)
-    , filter{basis.filter()}
     , _update{dt}
     , _stage{which_stage}
     , _compute_residual{compute_residual}
@@ -661,17 +732,6 @@ class Spatial {
           for (Row_index ind(n_dim, row_size, i_dim); ind; ++ind) {
             auto bound_f = Row_rw<Pde::n_update, row_size>::read_bound(visc_faces, ind);
             Row_rw<Pde::n_update, row_size>::write_row(-derivative.boundary_term(bound_f), time_rate[0], ind, 1.);
-          }
-        }
-
-        // apply modal filtering
-        if (_use_filter) {
-          for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-            for (Row_index ind(n_dim, row_size, i_dim); ind; ++ind) {
-              Mat<row_size, Pde::n_update> row_r = Row_rw<Pde::n_update, row_size>::read_row(time_rate[0], ind);
-              row_r = filter*row_r;
-              Row_rw<Pde::n_update, row_size>::write_row(row_r, time_rate[0], ind, 0.);
-            }
           }
         }
 
@@ -756,8 +816,9 @@ class Spatial {
           if constexpr (Pde::has_diffusion) {
             for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) {
               double avg = .5*(face[0][i_var*n_fqpoint + i_qpoint] + face[1][i_var*n_fqpoint + i_qpoint]);
+              double diff = (face[1][i_var*n_fqpoint + i_qpoint] - face[0][i_var*n_fqpoint + i_qpoint]);
               for (int i_side = 0; i_side < 2; ++i_side) {
-                face[2 + i_side][i_var*n_fqpoint + i_qpoint] = avg;
+                face[2 + i_side][i_var*n_fqpoint + i_qpoint] = avg + c12*diff;
               }
             }
           }
@@ -853,8 +914,15 @@ class Spatial {
         for (int i_qpoint = 0; i_qpoint < n_fqpoint; ++i_qpoint) {
           for (int i_var = 0; i_var < Pde::n_update; ++i_var) {
             double avg = 0;
-            for (int i_side = 0; i_side < 2; ++i_side) avg += .5*sign[i_side]*face[i_side][i_var*n_fqpoint + i_qpoint];
-            for (int i_side = 0; i_side < 2; ++i_side) face[i_side][i_var*n_fqpoint + i_qpoint] = sign[i_side]*avg;
+            double diff = 0;
+            for (int i_side = 0; i_side < 2; ++i_side) {
+              double f = sign[i_side]*face[i_side][i_var*n_fqpoint + i_qpoint];
+              avg += .5*f;
+              diff += math::sign(i_side)*f;
+            }
+            for (int i_side = 0; i_side < 2; ++i_side) {
+              face[i_side][i_var*n_fqpoint + i_qpoint] = sign[i_side]*(avg - c21*diff);
+            }
           }
         }
         if constexpr (is_deformed) perm.restore(); // restore data of face 1 to original order
@@ -913,6 +981,7 @@ class Spatial {
           elem.ts_ratio_diffusion = 0;
           elem.ts_ratio_decay = 0;
         }
+        double max_diff = 0;
         for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
           // get mesh spacing
           Mat<n_dim> coords;
@@ -937,6 +1006,7 @@ class Spatial {
           if constexpr (Pde::has_diffusion) {
             comp.compute_diffusivity();
             scale_diff = comp.diffusivity/_max_cfl_d/spacing/spacing;
+            max_diff = std::max(max_diff, comp.diffusivity);
           }
           if constexpr (Pde::has_source) {
             comp.compute_decay();
@@ -955,6 +1025,7 @@ class Spatial {
             dt = std::min(dt, 1./scale);
           }
         }
+        elem.max_diffusivity() = max_diff;
       }
       return _is_local ? 1. : dt;
     }
