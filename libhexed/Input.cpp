@@ -45,11 +45,6 @@ void Input::create_solver() {
   std::vector<std::string> transport_phenomena {"viscosity", "conductivity"};
   std::vector<Transport_model> transport_models;
   for (std::string name : transport_phenomena) transport_models.push_back(transport_model(name));
-  Turbulence_model turb_model;
-  std::string turb = inter.variables->get<std::string>("turbulence_model");
-  if      (turb == "") turb_model = laminar;
-  else if (turb == "k-omega") turb_model = k_omega;
-  else HEXED_THROW("unrecognized turbulence model `{" + turb + "}`", assert::User_error)
   // setup actual solver
   bool steady = inter.variables->get<int>("steady");
   bool implicit = inter.variables->get<int>("implicit");
@@ -63,8 +58,15 @@ void Input::create_solver() {
   else HEXED_THROW("`" + ts_str + "` is not a supported time integration scheme.", assert::User_error)
   inter.variables->assign("n_time_stages", n_total_stage(ts));
   _solver = std::make_unique<Solver>(inter.variables->get<int>("n_dim"), inter.variables->get<int>("row_size"), ts,
-                                     transport_models[0], transport_models[1], turb_model, inter.variables);
+                                     transport_models[0], transport_models[1], turb(), inter.variables);
   _solver->set_fix_nonphysical(inter.variables->get<int>("fix_nonphysical"));
+}
+
+Turbulence_model Input::turb() {
+  std::string turb = inter.variables->get<std::string>("turbulence_model");
+  if      (turb == "") return laminar;
+  else if (turb == "k-omega") return k_omega;
+  else HEXED_THROW("unrecognized turbulence model `{" + turb + "}`", assert::User_error) throw;
 }
 
 Solver& Input::solver() {
@@ -245,12 +247,13 @@ std::shared_ptr<Flow_bc> Input::make_bc(std::string name) {
     freestream(i_var) = inter.variables->get<double>(str_cat("freestream", i_var));
   }
   double heat_rat = inter.variables->get<double>("heat_rat");
-  if (name == "characteristic") {
-    bc = std::make_shared<Riemann_invariants>(freestream);
-  } else if (name == "freestream") {
+  if (name == "freestream") {
     bc = std::make_shared<Freestream>(freestream);
+  } else if (name == "characteristic") {
+    bc = std::make_shared<Riemann_invariants>(freestream);
   } else if (name == "pressure_outflow") {
-    bc = std::make_shared<Pressure_outflow>(inter.variables->get<double>("freestream_pressure"));
+    bc = std::make_shared<Pressure_outflow>(inter.variables->get<double>("freestream_pressure"),
+                                            _solver->turbulence_model());
   } else if (name == "outflow") {
     bc = std::make_shared<Outflow>();
   } else if (name == "nonpenetration") {
@@ -319,26 +322,29 @@ void Input::update() {
     if (inter.variables->get<int>("elementwise_art_visc")) {
       HEXED_THROW("Elementwise artificial viscosity is no longer supported.", assert::Not_implemented_error)
     } else if (avw) {
-      bool art_visc_ok = _solver->update_art_visc_smoothness();
-      if (!art_visc_ok) {
-        if (world_rank() == 0) {
-          printers::warn.print(true, false, "Warning:");
-          printers::warn(" artificial viscosity equations exploded. Recomputing artificial viscisity...");
-        }
-        _solver->init_art_visc();
-        for (int i = 0; i < inter.variables->get<int>("fix_art_visc_iters"); ++i) {
-          art_visc_ok = _solver->update_art_visc_smoothness();
-        }
-        if (world_rank() == 0) {
-          printers::warn("done\n");
-          if (!art_visc_ok) {
-            printers::warn.print(true, false, "Warning: ");
-            printers::warn(" artificial viscosity equations exploded again. Continuing the simulation anyway.\n");
+      if (avc) {
+        _solver->set_art_visc_constant(inter.variables->get<double>("art_visc_constant"));
+      } else {
+        bool art_visc_ok = _solver->update_art_visc_smoothness();
+        if (!art_visc_ok) {
+          if (world_rank() == 0) {
+            printers::warn.print(true, false, "Warning:");
+            printers::warn(" artificial viscosity equations exploded. Recomputing artificial viscisity...");
+          }
+          for (int i = 0; i < 100; ++i) _solver->smear();
+          _solver->init_art_visc();
+          for (int i = 0; i < inter.variables->get<int>("fix_art_visc_iters"); ++i) {
+            art_visc_ok = _solver->update_art_visc_smoothness();
+          }
+          if (world_rank() == 0) {
+            printers::warn("done\n");
+            if (!art_visc_ok) {
+              printers::warn.print(true, false, "Warning: ");
+              printers::warn(" artificial viscosity equations exploded again. Continuing the simulation anyway.\n");
+            }
           }
         }
       }
-    } else if (avc) {
-      _solver->set_art_visc_constant(inter.variables->get<double>("art_visc_constant"));
     } else if (_solver->using_art_visc()) {
       if (world_rank() == 0) printers::info.print(true, false, "Turning off artificial viscosity.\n");
       _solver->set_art_visc_off();
