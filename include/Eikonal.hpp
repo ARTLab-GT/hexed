@@ -77,6 +77,7 @@ class Eikonal {
       for (int i_dim = 0; i_dim < n_dim; ++i_dim) char_speed += state(1 + i_dim)*state(1 + i_dim);
       char_speed = std::max(1., std::sqrt(char_speed));
     }
+
     double diffusivity;
     void compute_diffusivity() {
       double min_sz = huge;
@@ -96,6 +97,18 @@ class Eikonal {
     double decay;
     void compute_decay() {decay = 0.;}
   };
+
+  static Mat<n_update> numerical_flux(Computation<1>* comp) {
+    for (int i_side = 0; i_side < 2; ++i_side) {
+      comp[i_side].compute_flux_conv();
+      comp[i_side].compute_char_speed();
+    }
+    return .5*(
+      comp[0].flux_conv + comp[1].flux_conv
+      + std::max(comp[0].char_speed, comp[1].char_speed)*comp[0].normal.norm()
+        *(comp[0].update_state - comp[1].update_state)
+    );
+  }
 };
 
 }

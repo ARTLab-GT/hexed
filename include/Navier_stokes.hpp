@@ -36,6 +36,7 @@ class Navier_stokes {
     static constexpr int i_turb_diss = n_dim + 3;
     static constexpr int i_bulk_art_visc = n_update;
     static constexpr double heat_rat = 1.4;
+    static constexpr double min_speed = 100.;
 
     static constexpr double alpha = 13./25.;
     static constexpr double beta_s = 9./100.;
@@ -225,7 +226,8 @@ class Navier_stokes {
       double char_speed;
       void compute_char_speed() {
         // numerical estimate (not less than actual speed of sound)
-        const double sound_speed = std::sqrt(heat_rat*(heat_rat - 1)*state(i_energy)/state(i_mass));
+        const double sound_speed = std::sqrt(std::max(min_speed*min_speed,
+                                             heat_rat*(heat_rat - 1)*state(i_energy)/state(i_mass)));
         const double speed = state(Eigen::seqN(0, n_dim)).norm()/state(i_mass);
         char_speed = sound_speed + speed;
       }
@@ -251,6 +253,29 @@ class Navier_stokes {
         }
       }
     };
+
+    static Mat<n_update> numerical_flux(Computation<1>* comp) {
+      double speed [2];
+      for (int i_side = 0; i_side < 2; ++i_side) {
+        comp[i_side].compute_flux_conv();
+        double sound_speed = std::sqrt(std::max(min_speed*min_speed, heat_rat*comp[i_side].pressure/comp[i_side].mass));
+        double n = math::sign(i_side)*comp[i_side].normal.norm();
+        speed[i_side] = comp[i_side].flux_conv(n_dim, 0)/comp[i_side].mass + n*sound_speed;
+      }
+      if (speed[0] > 0. && speed[1] > 0.) {
+        return comp[0].flux_conv;
+      } else if (speed[1] < 0. && speed[0] < 0.) {
+        return comp[1].flux_conv;
+      } else {
+        // in an ideal world, the following 2 lines should be no-ops,
+        // but in a highly discontinous flow they may be necessary
+        speed[0] = std::min(0., speed[0]);
+        speed[1] = std::max(0., speed[1]);
+        return (speed[1]*comp[0].flux_conv - speed[0]*comp[1].flux_conv
+                + speed[0]*speed[1]*(comp[1].update_state - comp[0].update_state))
+               /std::max(min_speed*comp[0].normal.norm(), speed[1] - speed[0]);
+      }
+    }
   };
 };
 
