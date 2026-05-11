@@ -43,7 +43,6 @@ start = {
     last_refine_iter = 0
     allow_refinement = false
     pseudotime_iteration = 0
-    rms_flux = 0.
     n_diffusion_limited = 0
     n_source_limited = 0
     total_iteration = 0

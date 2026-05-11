@@ -7,6 +7,8 @@ will not result in a correct simulation with a different \f$\gamma\f$.
 "}
 heat_rat = 1.4
 
+force_global_time = false
+
 {"\variable n_dim
 Number of dimensions.
 Must be at least 1 and at most 3.
@@ -617,10 +619,10 @@ To adjust the behavior of AMR, you should consider changing the following parame
 - \ref flux_tol
 - \ref min_cell_reynolds
 "}
-adapt_refine_if = {(($({spectral_uncertainty} + i_dim) > spectral_tol*hexed_tol_factor*general_tolerance | (has_wall & i_dim == wall_dimension & flux_uncertainty > flux_tol*hexed_tol_factor*general_tolerance*rms_flux)) & $({mean_shape} + i_dim) > ($min_elem_size)*($size_tolerance) & (viscosity_model == {} | $({mean_shape} + i_dim)*reynolds_per_length > 2*min_cell_reynolds*$size_tolerance))}
+adapt_refine_if = {(($({spectral_uncertainty} + i_dim) > spectral_tol*hexed_tol_factor*general_tolerance | (has_wall & i_dim == wall_dimension & flux_uncertainty > flux_tol*hexed_tol_factor*general_tolerance)) & $({mean_shape} + i_dim) > ($min_elem_size)*($size_tolerance) & (viscosity_model == {} | $({mean_shape} + i_dim)*reynolds_per_length > 2*min_cell_reynolds*$size_tolerance))}
 
 spectral_unref_criterion = {($({spectral_uncertainty} + i_dim) < spectral_tol*general_tolerance*.5^(row_size - 1))}
-flux_unref_criterion = {(!(has_wall & i_dim == wall_dimension & flux_uncertainty > flux_tol*general_tolerance*rms_flux*.5^(row_size - 2)))}
+flux_unref_criterion = {(!(has_wall & i_dim == wall_dimension & flux_uncertainty > flux_tol*general_tolerance*.5^(row_size - 2)))}
 shape_unref_criterion = {($({mean_shape} + i_dim) > ($min_elem_size)*($size_tolerance) & $({mean_shape} + i_dim)*reynolds_per_length < min_cell_reynolds*$unadjusted_size_tolerance)}
 {"
 Adaptive coarsening criterion.
