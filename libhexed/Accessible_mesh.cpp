@@ -2452,13 +2452,14 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
       any_ref = any_ref || ref;
       if (ref) elem.tree->set_desired_refinement(i_dim, 1);
     }
-    changed = changed || any_ref;
     auto arl = elem.tree->anisotropic_refinement_level();
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
       if (unrefine_criterion(elem, i_dim) && !any_ref && (set_floor || arl[i_dim] > elem.refinement_floor()[i_dim])) {
         elem.tree->set_desired_refinement(i_dim, -1);
-        changed = true;
       }
+    }
+    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+      changed = changed || elem.tree->info()->desired_refinement(i_dim) != 0;
     }
   }
   _stopwatch["adapt"]["plan"]["criteria"].pause();
