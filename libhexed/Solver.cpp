@@ -132,7 +132,7 @@ void Solver::apply_state_bcs() {
     Array<double> inside = bc_cons[i_con]->inside().flow_state()(0);
     for (int i_var = 0; i_var < params.n_var; ++i_var) {
       for (int i_qpoint = 0; i_qpoint < params.n_face_qpoint(); ++i_qpoint) {
-        if (!(std::abs(ghost(i_var)[i_qpoint]) < 1e10)) ghost(i_var)[i_qpoint] = inside(i_var)[i_qpoint];
+        if (!std::isfinite(ghost(i_var)[i_qpoint])) ghost(i_var)[i_qpoint] = inside(i_var)[i_qpoint];
       }
     }
   }
@@ -155,7 +155,7 @@ void Solver::apply_flux_bcs() {
     Array<double> ghost = bc_cons[i_con]->ghost().flow_state()(1);
     for (int i_var = 0; i_var < params.n_var; ++i_var) {
       for (int i_qpoint = 0; i_qpoint < params.n_face_qpoint(); ++i_qpoint) {
-        if (!(std::abs(ghost(i_var)[i_qpoint]) < 1e10)) ghost(i_var)[i_qpoint] = 0.;
+        if (!std::isfinite(ghost(i_var)[i_qpoint])) ghost(i_var)[i_qpoint] = 0.;
       }
     }
   }
@@ -218,6 +218,7 @@ double Solver::max_dt(double msc, double msd, double stke_amb, double std_amb, S
     .i_stage = 0,
   };
   bool local_time = _time_scheme != explicit_unsteady;
+  local_time = local_time && !_namespace->get<int>("force_global_time");
   if (use_ldg()) {
     return max_dt_navier_stokes(_kernel_mesh(), opts, msc, msd, local_time, visc, therm_cond, stke_amb, std_amb);
   } else {
@@ -477,8 +478,10 @@ void Solver::calc_jacobian() {
     perm->match_faces();
     Array<double> nrml0 = con.face(0).normal()*(con.face(0).nominal_area()*math::sign(!dir.flip_normal(0)));
     Array<double> nrml1 = temp_storage(0, params.n_dim)*(con.face(1).nominal_area()*math::sign(!dir.flip_normal(1)));
-    HEXED_ASSERT((nrml0 - nrml1).norm() < 1e-3*con.face(0).nominal_area(),
-                 str_cat("normal mismatch: ", dir, "\n", nrml0, nrml1, "nominal area = ", con.face(0).nominal_area()))
+    double error = (nrml0 - nrml1).norm()/con.face(0).nominal_area();
+    HEXED_ASSERT(error < 1e-12,
+                 str_cat("normal mismatch (error = ", error, "): ", dir, "\n", nrml0, nrml1,
+                         "nominal area = ", con.face(0).nominal_area()))
   }
   _preti_masks[0]->desired_iters = 1;
   _preti_masks[0]->repeat = true;
@@ -654,7 +657,7 @@ void Solver::diffuse_art_visc(double diff_time) {
   };
   double wall_shock_width = _namespace->get<double>("wall_shock_width");
   double shock_width_growth = _namespace->get<double>("shock_width_growth");
-  max_dt_smooth_av(_kernel_mesh(), opts, 1., diff_safety, true);
+  max_dt_smooth_av(_kernel_mesh(), opts, diff_safety, diff_safety, true);
   // initialize residual to zero (will compute RMS over all real time steps)
   compute_write_face_smooth_av(_kernel_mesh());
   // perform pseudotime iteration
@@ -770,7 +773,7 @@ bool Solver::update_art_visc_smoothness() {
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
       double l = wall_shock_width + wall_dist[i_qpoint]*shock_width_growth;
       double speed_sq = 2*state[(nd + 1)*nq + i_qpoint]/state[nd*nq + i_qpoint];
-      forcing[i_qpoint] = l*std::sqrt(forcing[i_qpoint]*std::abs(speed_sq));
+      forcing[i_qpoint] = l*std::sqrt(forcing[i_qpoint]*std::abs(speed_sq))*state[nd*nq + i_qpoint];
     }
   } // Cauchy-Kovalevskaya-style derivative estimate complete!
 
@@ -785,7 +788,7 @@ bool Solver::update_art_visc_smoothness() {
   double mult = _namespace->get<double>("av_visc_mult");
   double us_max = _namespace->get<double>("av_unscaled_max")
                   *std::sqrt(2*_namespace->get<double>("freestream" + std::to_string(nd + 1))
-                  /_namespace->get<double>("freestream" + std::to_string(nd)));
+                             *_namespace->get<double>("freestream" + std::to_string(nd)));
   double resid = 0;
   Mat<> qpoint_weights = math::pow_outer(basis.node_weights(), nd);
   double thresh = _namespace->get<double>("shock_refinement_threshold");
@@ -1312,11 +1315,22 @@ void Solver::compute_spectral_uncertainty() {
       .compute_residual = true,
     };
     compute_navier_stokes(_kernel_mesh(), opts, bc_fun, visc, therm_cond, stke_amb, std_amb);
+    #if HEXED_USE_MPI
+    double send_buf = total_sq_flux;
+    MPI_Allreduce(&send_buf, &total_sq_flux, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    #endif
+    double rms_flux = std::sqrt(total_sq_flux/total_area);
+    #if !HEXED_USE_MPI
+    #pragma omp parallel for
+    #endif
+    for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+      auto& elem = elems[i_elem];
+      elem.flux_uncert = elem.flux_uncert/rms_flux;
+    }
     stopwatch["residual computation"].work_units_completed += elems.size();
     stopwatch["uncertainty estimation"].start();
   }
   stopwatch["uncertainty estimation"].work_units_completed += elems.size();
-  _namespace->assign("rms_flux", std::sqrt(total_sq_flux/total_area));
 }
 
 void Solver::update_bound_conds() {
@@ -1447,41 +1461,43 @@ bool Solver::fix_nonphysical() {
     if (world_rank() == 0) printers::info("\n");
   }
   compute_write_face(_kernel_mesh());
-  double max_safety = _namespace->get<double>("fix_nonphysical_max_safety");
   for (Int iter = 0, n_iters = std::numeric_limits<Int>::max(); iter < n_iters;) {
     HEXED_ASSERT(iter < 100'000, format_str("failed to fix nonphysical state in %i iterations", iter),
                  assert::Numerical_exception)
     if (iter && is_physical()) n_iters = std::min(n_iters, 2*iter);
     else n_iters = std::numeric_limits<int>::max(); // need this again in case the flow was physical before
     if (world_rank() == 0) printers::warn("    nonphysical iteration ", iter, "\n");
-    for (int inner = 0; inner < 100; ++inner, ++iter) {
-      Kernel_options opts {
-        .stopwatch = stopwatch["fix nonphysical"],
-        .dt = 0.,
-        .i_stage = 0,
-      };
-      max_dt_fix_nonphysical(_kernel_mesh(), opts, max_safety, max_safety, true);
-      #if HEXED_OBSESSIVE_TIMING
-      stopwatch["fix nonphysical"]["boundary conditions"].start();
-      #endif
-      auto bc_cons {acc_mesh->boundary_connections()};
-      #if !HEXED_USE_MPI
-      #pragma omp parallel for
-      #endif
-      for (int i_con = 0; i_con < bc_cons.size(); ++i_con) {
-        bc_cons[i_con].ghost().flow_state()(0) = bc_cons[i_con].inside().flow_state()(0);
-      }
-      opts.dt = 1.;
-      #if HEXED_OBSESSIVE_TIMING
-      stopwatch["fix nonphysical"]["boundary conditions"].pause();
-      stopwatch["fix nonphysical"]["boundary conditions"].work_units_completed += bc_cons.size();
-      #endif
-      compute_fix_nonphysical(_kernel_mesh(), opts, [this](){apply_fta_flux_bcs();});
-      stopwatch["fix nonphysical"].work_units_completed += acc_mesh->elements().size();
-    }
+    for (int inner = 0; inner < 100; ++inner, ++iter) smear();
   }
   if (world_rank() == 0) printers::warn("done\n");
   return true;
+}
+
+void Solver::smear() {
+  Kernel_options opts {
+    .stopwatch = stopwatch["fix nonphysical"],
+    .dt = 0.,
+    .i_stage = 0,
+  };
+  double max_safety = _namespace->get<double>("fix_nonphysical_max_safety");
+  max_dt_fix_nonphysical(_kernel_mesh(), opts, max_safety, max_safety, true);
+  #if HEXED_OBSESSIVE_TIMING
+  stopwatch["fix nonphysical"]["boundary conditions"].start();
+  #endif
+  auto bc_cons {acc_mesh->boundary_connections()};
+  #if !HEXED_USE_MPI
+  #pragma omp parallel for
+  #endif
+  for (int i_con = 0; i_con < bc_cons.size(); ++i_con) {
+    bc_cons[i_con].ghost().flow_state()(0) = bc_cons[i_con].inside().flow_state()(0);
+  }
+  opts.dt = 1.;
+  #if HEXED_OBSESSIVE_TIMING
+  stopwatch["fix nonphysical"]["boundary conditions"].pause();
+  stopwatch["fix nonphysical"]["boundary conditions"].work_units_completed += bc_cons.size();
+  #endif
+  compute_fix_nonphysical(_kernel_mesh(), opts, [this](){apply_fta_flux_bcs();});
+  stopwatch["fix nonphysical"].work_units_completed += acc_mesh->elements().size();
 }
 
 //! \cond
@@ -1765,15 +1781,17 @@ void Solver::visualize_surface(std::string format, std::string name, int bc_sn, 
   next::Mesh_blocks dummy_blocks(nd, basis);
   dummy_elem.create_shape(dummy_blocks);
   Boundary_connection dummy_con(dummy_elem.face(0), bc_sn, params.n_dim);
-  Vis_evaluator<Boundary_connection> evaluator(
-    _interpreter(),
-    [&](Namespace& space, Boundary_connection& con){vis_variables::surface(space, con);},
-    expr, dummy_con, params.n_dim - 1
-  );
-  evaluator.visualize(format, name, n_sample, wireframe, bc_cons,
-                      _namespace->get<double>("flow_time"), basis,
-                      [bc_sn](Boundary_connection& con){return con.boundary_condition() == bc_sn;},
-                      acc_mesh->is_distributed());
+  {
+    Vis_evaluator<Boundary_connection> evaluator(
+      _interpreter(),
+      [&](Namespace& space, Boundary_connection& con){vis_variables::surface(space, con);},
+      expr, dummy_con, params.n_dim - 1
+    );
+    evaluator.visualize(format, name, n_sample, wireframe, bc_cons,
+                        _namespace->get<double>("flow_time"), basis,
+                        [bc_sn](Boundary_connection& con){return con.boundary_condition() == bc_sn;},
+                        acc_mesh->is_distributed());
+  }
   ++stopwatch["visualization"].work_units_completed;
   stopwatch["visualization"][sw_name].work_units_completed += bc_cons.size();
 }
