@@ -51,23 +51,6 @@ class Freestream : public Flow_bc {
   bool smooth() const override {return false;}
   private:
   Mat<> _state;
-  std::vector<double> _noise;
-};
-
-class Farfield : public Flow_bc {
-  public:
-  Farfield(Mat<> prescribed_state, int n_dim, Turbulence_model);
-  void apply_state(Boundary_connection&) override;
-  void apply_flux(Boundary_connection&) override;
-  bool smooth() const override {return false;}
-  private:
-  const double _heat_ratio = 1.4;
-  int _n_dim;
-  Mat<> _mmtm;
-  double _mass;
-  double _pres;
-  Mat<> _turb_vars;
-  Turbulence_model _turb;
 };
 
 /*! \brief A freestream boundary condition that sets only the ingoing characteristics.
@@ -76,7 +59,6 @@ class Farfield : public Flow_bc {
  */
 class Riemann_invariants : public Flow_bc {
   Mat<> fs;
-  std::vector<double> _noise;
   public:
   Riemann_invariants(Mat<> freestream_state);
   void apply_state(Boundary_connection&) override;

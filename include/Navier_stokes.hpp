@@ -133,7 +133,6 @@ class Navier_stokes {
         bulk_av = std::abs(state(i_bulk_art_visc));
         double spec_heat_v = constants::specific_gas_air/(heat_rat - 1.);
         int_ener = state(i_energy) - kin_ener;
-        sqrt_temp = std::sqrt(std::max(int_ener/mass, 0.)/spec_heat_v);
         if constexpr (turb == k_omega) {
           int_ener -= state(i_turb_kin_ener);
           // taking abs ensures that this will never be negative
@@ -141,6 +140,7 @@ class Navier_stokes {
           real_turb_diss = std::exp(state(i_turb_diss)/mass);
           k_bar = std::abs(state(i_turb_kin_ener)/mass);
         }
+        sqrt_temp = std::sqrt(std::max(int_ener/mass, 0.)/spec_heat_v);
         dyn_visc_coef = _eq.dyn_visc.coefficient(sqrt_temp);
         therm_cond_coef = _eq.therm_cond.coefficient(sqrt_temp);
         energy_cond = therm_cond_coef/spec_heat_v;
@@ -165,7 +165,7 @@ class Navier_stokes {
         Mat<n_dim, n_dim> identity = Mat<n_dim, n_dim>::Identity();
         Mat<1, n_dim> int_ener_grad = -int_ener/mass/mass*gradient(i_mass, all)
                                       + gradient(i_energy, all)/mass - veloc.transpose()*veloc_grad;
-        Mat<n_dim, n_dim> stress = 2*dyn_visc_coef*strain_rate + (bulk_av*mass - 2./3.*dyn_visc_coef)*divergence*identity;
+        Mat<n_dim, n_dim> stress = 2*dyn_visc_coef*strain_rate + (bulk_av - 2./3.*dyn_visc_coef)*divergence*identity;
         double total_conductivity = energy_cond;
 
         if constexpr (turb == k_omega) {
@@ -236,102 +236,19 @@ class Navier_stokes {
         compute_scalars_diff();
         // this is a conservative estimate for `dyn_visc_turb` because `omega_hat` is not available
         double dyn_visc_turb = (turb == k_omega) ? mass*k_bar/real_turb_diss : 0.;
-        diffusivity = math::max(
-          (dyn_visc_coef + math::max(1, sigma, sigma_s)*dyn_visc_turb)/mass,
-          std::abs(bulk_av) + (dyn_visc_coef + dyn_visc_turb)/mass,
-          std::abs(bulk_av) + (dyn_visc_coef + dyn_visc_turb)/mass
-                               + (energy_cond + heat_rat*dyn_visc_turb/turb_prandtl)/mass
-        );
+        diffusivity = std::max(
+          (dyn_visc_coef + math::max(1, sigma, sigma_s)*dyn_visc_turb),
+          std::abs(bulk_av) + (dyn_visc_coef + dyn_visc_turb) + (energy_cond + heat_rat*dyn_visc_turb/turb_prandtl)
+        )/mass;
       }
 
       double decay;
       void compute_decay() {
         decay = 0;
         // note: beta <= beta_s
-        if constexpr (turb == k_omega) decay = 2*beta_s*real_turb_diss + beta_s*math::pow(_eq._std_amb/real_turb_diss, 2);
-      }
-    };
-
-    /*!
-     * Decomposes state vectors into characteristics
-     * which are eigenvectors of the Jacobian of the inviscid flux function.
-     * This is useful for characteristic-based boundary conditions.
-     */
-    class Characteristics {
-      static constexpr int n_var_euler = n_dim + 2;
-      Mat<3> vals;
-      Mat<3, 3> vecs;
-      // using a QR factorization allows a least-squares solution to be found if matrix is singular (i.e. if pressure is 0)
-      Eigen::ColPivHouseholderQR<Mat<3, 3>> fact;
-      Mat<n_dim> dir; // normalized flux direction
-      // some properties of the reference state
-      double mass;
-      Mat<n_dim> veloc;
-      double nrml(Mat<n_dim> vec) {return dir.dot(vec);}
-      Mat<n_dim> tang(Mat<n_dim> vec) {return vec - dir*nrml(vec);}
-
-      public:
-      /*!
-       * construct with a direction in which to compute the flux
-       * and a reference state vector about which to compute the Jacobian
-       */
-      Characteristics(Mat<n_var_euler> state, Mat<n_dim> direction)
-      : dir{direction/direction.norm()}
-      , mass{state(i_mass)}
-      , veloc{state(Eigen::seqN(0, n_dim))/mass}
-      {
-        // compute more properties of the reference state
-        double vsq = veloc.squaredNorm();
-        double pres = .4*(state(i_energy) - .5*mass*vsq);
-        double sound_speed = std::sqrt(1.4*std::max(pres, 0.)/mass);
-        // compute eigenvalues
-        vals(2) = nrml(veloc);
-        vals(0) = vals(2) - sound_speed;
-        vals(1) = vals(2) + sound_speed;
-        // compute 1D eigenvectors
-        double d_mass = 1;
-        for (int sign = 0; sign < 2; ++sign) {
-          double d_veloc = (2*sign - 1)*sound_speed/mass*d_mass;
-          double d_pres = 1.4*pres/mass*d_mass;
-          vecs(Eigen::all, sign) <<
-            d_mass*vals(2) + mass*d_veloc,
-            d_mass,
-            d_pres/.4 + .5*d_mass*vsq + mass*vals(2)*d_veloc;
+        if constexpr (turb == k_omega) {
+          decay = 2*beta_s*real_turb_diss + beta_s*math::pow(_eq._std_amb/real_turb_diss, 2);
         }
-        vecs(Eigen::all, 2) << d_mass*vals(2), d_mass, .5*d_mass*vsq;
-        fact.compute(vecs);
-        HEXED_ASSERT(fact.info() == Eigen::Success, "QR factorization failed");
-      }
-      //! \brief get eigenvalues of Jacobian
-      inline Mat<3> eigvals() {return vals;}
-      /*! \brief Decompose a state vector into eigenspaces.
-       * Column `j` should be an eigenvector of the Jacobian with eigenvalue `eigvals()(j)`
-       * and the sum of the columns should be `state`.
-       */
-      Mat<dyn, 3> decomp(Mat<dyn> state) {
-        HEXED_ASSERT(state.size() >= n_var_euler, "not enough variables provided");
-        Mat<n_dim> mmtm = state(Eigen::seqN(0, n_dim));
-        // component of tangential momentum perturbation which is not induced by mass perturbation
-        Mat<n_dim> mmtm_correction = tang(mmtm) - state(i_mass)*tang(veloc);
-        // compute state for 1D eigenvector problem
-        Mat<3> state_1d;
-        state_1d <<
-          nrml(mmtm),
-          state(i_mass),
-          state(i_energy) - veloc.dot(mmtm_correction); //! \todo shouldn't this have a `0.5*`?
-        // decompose 1D state into eigenvectors
-        Mat<1, 3> eig_basis = fact.solve(state_1d).transpose();
-        Mat<3, 3> eig_decomp = vecs.array().rowwise()*eig_basis.array();
-        // ND eigenvector decomposition
-        Mat<dyn, 3> d(state.rows(), 3);
-        d.setZero();
-        d(Eigen::seqN(n_dim, 2), Eigen::all) = eig_decomp(Eigen::seqN(1, 2), Eigen::all);
-        d(Eigen::seqN(0, n_dim), Eigen::all) = dir*eig_decomp(0, Eigen::all) + tang(veloc)*eig_basis; // second term accounts for tangential momentum induced by mass perturbation
-        d(Eigen::seqN(0, n_dim), 2) += mmtm_correction;
-        d(i_energy, 2) += veloc.dot(mmtm_correction); // correct energy to account for tangential momentum perturbation
-        auto seq = Eigen::seqN(n_dim + 2, state.size() - n_dim - 2);
-        d(seq, 2) = state(seq);
-        return d;
       }
     };
   };
