@@ -119,18 +119,6 @@ class Advection {
       }
     }
   };
-
-  static Mat<n_update> numerical_flux(Computation<1>* comp) {
-    for (int i_side = 0; i_side < 2; ++i_side) {
-      comp[i_side].compute_flux_conv();
-      comp[i_side].compute_char_speed();
-    }
-    return .5*(
-      comp[0].flux_conv + comp[1].flux_conv
-      + std::max(comp[0].char_speed, comp[1].char_speed)*comp[0].normal.norm()
-        *(comp[0].update_state - comp[1].update_state)
-    );
-  }
 };
 
 }
