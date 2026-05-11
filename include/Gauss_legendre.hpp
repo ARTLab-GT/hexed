@@ -3,16 +3,14 @@
 
 #include "Basis.hpp"
 
-namespace hexed
-{
+namespace hexed {
 
 /*! \brief Basis based on [Gauss-Legendre](https://en.wikipedia.org/wiki/Gauss%E2%80%93Legendre_quadrature) quadrature.
  * \details The `node`s and `node_weights` of this basis
  * are those of the Gauss-Legendre quadrature,
  * which is exact for polynomials of degree `2*row_size - 1`.
  */
-class Gauss_legendre : public Basis
-{
+class Gauss_legendre : public Basis {
   protected:
   double min_eig_convection() const override;
   inline double quadratic_safety() const override {return 0.9;}
