@@ -918,7 +918,13 @@ bool Tree::Reader::is_fake() const {
 }
 
 int Tree::Reader::desired_refinement(int i_dim) const {
+  #if HEXED_USE_MPI
+  MPI_Win_lock(lock_maybe_shared, world_rank(), 0, Mpi::dynamic_window());
+  #endif
   Uchar packed = get_packed_Uchar(_data, _n_dim, 0);
+  #if HEXED_USE_MPI
+  MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
+  #endif
   int component = packed/(4*math::pow(3, i_dim))%3;
   return component == 2 ? -1 : component;
 }
@@ -1038,12 +1044,16 @@ void Tree::Storage::set_is_fake(bool is_fake) {
 
 void Tree::Storage::set_desired_refinement(int i_dim, int value) {
   HEXED_ASSERT(value >= -1 && value <= 1, "invalid desired refinement value")
+  #if HEXED_USE_MPI
   MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
+  #endif
   Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
   int orig = packed/(4*math::pow(3, i_dim))%3;
   packed += ((value == -1 ? 2 : value) - orig)*4*math::pow(3, i_dim);
   put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
+  #if HEXED_USE_MPI
   MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
+  #endif
 }
 
 void Tree::Storage::set_desired_refinement(Array<int> des_ref) {
