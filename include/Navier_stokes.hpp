@@ -8,6 +8,9 @@
 
 namespace hexed {
 
+
+#define HEXED_LAMINAR_CONSERVED_GRAD 0
+
 /*!
  * contains a PDE class representing the Naver-Stokes equations
  * with template options to specify the details of the equation set
@@ -69,11 +72,13 @@ class Navier_stokes {
     }
 
     static Mat<n_extrap> grad_vars(Mat<n_extrap> extrap_vars) {
+      #if !HEXED_LAMINAR_CONSERVED_GRAD
       extrap_vars(n_dim + 1) -= .5*extrap_vars(Eigen::seqN(0, n_dim)).squaredNorm()/extrap_vars(n_dim);
       if constexpr (turb == k_omega) extrap_vars(n_dim + 1) -= extrap_vars(n_dim + 2);
       double mass = extrap_vars(n_dim);
       extrap_vars /= mass;
       extrap_vars(n_dim) = mass;
+      #endif
       return extrap_vars;
     }
 
@@ -167,7 +172,11 @@ class Navier_stokes {
         auto seq = Eigen::seqN(0, n_dim);
         auto mmtm = state(seq);
         Mat<n_dim> veloc = mmtm/mass;
+        #if HEXED_LAMINAR_CONSERVED_GRAD
+        Mat<n_dim, n_dim> veloc_grad = (gradient(seq, all) - veloc*gradient(i_mass, all))/mass;
+        #else
         Mat<n_dim, n_dim> veloc_grad = gradient(seq, all);
+        #endif
         double divergence = veloc_grad.trace();
         Mat<n_dim, n_dim> rotation = .5*(veloc_grad - veloc_grad.transpose());
         Mat<n_dim, n_dim> strain_rate = .5*(veloc_grad + veloc_grad.transpose());
@@ -220,7 +229,13 @@ class Navier_stokes {
         }
 
         flux_diff_phys(seq, all) = -stress;
+        #if HEXED_LAMINAR_CONSERVED_GRAD
+        Mat<1, n_dim> int_ener_grad = -int_ener/mass/mass*gradient(i_mass, all)
+                                      + gradient(i_energy, all)/mass - veloc.transpose()*veloc_grad;
+        flux_diff_phys(i_energy, all) = -veloc.transpose()*stress - total_conductivity*int_ener_grad;
+        #else
         flux_diff_phys(i_energy, all) = -veloc.transpose()*stress - total_conductivity*gradient(n_dim + 1, all);
+        #endif
         flux_diff = flux_diff_phys*normal; // flux in reference space
       }
 
