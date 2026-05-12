@@ -432,9 +432,6 @@ class Spatial {
               // fetch state data
               auto row_r = Row_rw<Pde::n_extrap, row_size>::read_row(time_rate[0][0], ind);
               auto face_state = Row_rw<Pde::n_extrap, row_size>::read_bound(visc_faces, ind);
-              for (int i_side = 0; i_side < 2; ++i_side) {
-                face_state(i_side, all) = Pde::grad_vars(face_state(i_side, all).transpose()).transpose();
-              }
               if constexpr (is_deformed) {
                 // fetch normal data
                 auto row_n = Row_rw<n_dim, row_size>::read_row(nrml + i_dim*n_dim*n_qpoint, ind);
@@ -786,9 +783,16 @@ class Spatial {
         for (int i_qpoint = 0; i_qpoint < n_fqpoint; ++i_qpoint) {
           // compute average face state for LDG scheme
           if constexpr (Pde::has_diffusion) {
-            for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) {
-              double avg = .5*(face[0][i_var*n_fqpoint + i_qpoint] + face[1][i_var*n_fqpoint + i_qpoint]);
-              for (int i_side = 0; i_side < 2; ++i_side) face[2 + i_side][i_var*n_fqpoint + i_qpoint] = avg;
+            Mat<Pde::n_extrap> avg = Mat<Pde::n_extrap>::Zero();
+            for (int i_side = 0; i_side < 2; ++i_side) {
+              Mat<Pde::n_extrap> f;
+              for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) f(i_var) = face[i_side][i_var*n_fqpoint + i_qpoint];
+              avg += .5*Pde::grad_vars(f);
+            }
+            for (int i_side = 0; i_side < 2; ++i_side) {
+              for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) {
+                face[2 + i_side][i_var*n_fqpoint + i_qpoint] = avg(i_var);
+              }
             }
           }
           if constexpr (Pde::has_convection) {
