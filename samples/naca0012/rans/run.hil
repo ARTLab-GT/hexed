@@ -14,6 +14,5 @@ reynolds = 6e6
 
 surface_bc = {no_slip}
 monitor_vars = {drag_coef = drag_coef; lift_coef = lift_coef;}
-preti = true
 
 $simulate

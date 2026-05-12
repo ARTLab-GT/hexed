@@ -250,10 +250,9 @@ std::shared_ptr<Flow_bc> Input::make_bc(std::string name) {
   if (name == "freestream") {
     bc = std::make_shared<Freestream>(freestream);
   } else if (name == "characteristic") {
-    bc = std::make_shared<Riemann_invariants>(freestream);
+    bc = std::make_shared<Riemann_invariants>(freestream, turb());
   } else if (name == "pressure_outflow") {
-    bc = std::make_shared<Pressure_outflow>(inter.variables->get<double>("freestream_pressure"),
-                                            _solver->turbulence_model());
+    bc = std::make_shared<Pressure_outflow>(inter.variables->get<double>("freestream_pressure"), turb());
   } else if (name == "outflow") {
     bc = std::make_shared<Outflow>();
   } else if (name == "nonpenetration") {

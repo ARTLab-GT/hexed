@@ -70,8 +70,10 @@ class Navier_stokes {
 
     static Mat<n_extrap> grad_vars(Mat<n_extrap> extrap_vars) {
       extrap_vars(n_dim + 1) -= .5*extrap_vars(Eigen::seqN(0, n_dim)).squaredNorm()/extrap_vars(n_dim);
-      extrap_vars(n_dim + 1) /= extrap_vars(n_dim);
-      extrap_vars(Eigen::seqN(0, n_dim)) /= extrap_vars(n_dim);
+      if constexpr (turb == k_omega) extrap_vars(n_dim + 1) -= extrap_vars(n_dim + 2);
+      double mass = extrap_vars(n_dim);
+      extrap_vars /= mass;
+      extrap_vars(n_dim) = mass;
       return extrap_vars;
     }
 
@@ -170,24 +172,20 @@ class Navier_stokes {
         Mat<n_dim, n_dim> rotation = .5*(veloc_grad - veloc_grad.transpose());
         Mat<n_dim, n_dim> strain_rate = .5*(veloc_grad + veloc_grad.transpose());
         Mat<n_dim, n_dim> identity = Mat<n_dim, n_dim>::Identity();
-        Mat<1, n_dim> int_ener_grad = gradient(n_dim + 1, all);
         Mat<n_dim, n_dim> stress = 2*dyn_visc_coef*strain_rate + (bulk_av - 2./3.*dyn_visc_coef)*divergence*identity;
         double total_conductivity = energy_cond;
 
         if constexpr (turb == k_omega) {
-          //int_ener_grad -= gradient(i_turb_kin_ener, all)/mass;
           double strain_term = (strain_rate - 1./3.*divergence*identity).squaredNorm() + (3 - n_dim)*divergence*divergence/9;
           double omega_hat = std::max(real_turb_diss, c_lim*std::sqrt(2*strain_term/beta_s));
           total_conductivity += heat_rat*mass*k_bar/omega_hat/turb_prandtl;
           Mat<n_dim, n_dim> turb_stress_per_k = 2*mass/omega_hat*strain_rate - 2./3.*mass*(1. + divergence/omega_hat)*identity;
           stress += turb_stress_per_k*k_bar;
-          Mat<n_dim> grad_k = gradient(i_turb_kin_ener, all)/mass
-                              - state(i_turb_kin_ener)/mass/mass*gradient(i_mass, all);
-          Mat<n_dim> grad_omega = gradient(i_turb_diss, all)/mass
-                                  - state(i_turb_diss)/mass/mass*gradient(i_mass, all);
           // note that unlike in the turbulent viscosity, here we do _not_ use `omega_hat`
-          flux_diff_phys(i_turb_kin_ener, all) = -(dyn_visc_coef + sigma_s*mass*k_bar/real_turb_diss)*grad_k;
-          flux_diff_phys(i_turb_diss, all) = -(dyn_visc_coef + sigma*mass*k_bar/real_turb_diss)*grad_omega;
+          flux_diff_phys(i_turb_kin_ener, all) = -(dyn_visc_coef + sigma_s*mass*k_bar/real_turb_diss)
+                                                 *gradient(i_turb_kin_ener, all);
+          flux_diff_phys(i_turb_diss, all) = -(dyn_visc_coef + sigma*mass*k_bar/real_turb_diss)
+                                             *gradient(i_turb_diss, all);
 
           Mat<n_dim, n_dim> S_hat = strain_rate - .5*divergence*identity;
           double sum = 0;
@@ -211,8 +209,10 @@ class Navier_stokes {
           debug_variables(0) = mass*k_bar/omega_hat;
           debug_vars_set = true;
           prod_per_k = std::min(prod_per_k, 1e4*mass*real_turb_diss);
-          double grad_k_omega_source = std::max(sigma_do*mass/real_turb_diss*grad_k.dot(grad_omega), 0.);
-          double grad_omega_source = (dyn_visc_coef + sigma*mass*k_bar/real_turb_diss)*grad_omega.squaredNorm();
+          double grad_dot = gradient(i_turb_kin_ener, all).dot(gradient(i_turb_diss, all));
+          double grad_k_omega_source = std::max(sigma_do*mass/real_turb_diss*grad_dot, 0.);
+          double grad_omega_source = (dyn_visc_coef + sigma*mass*k_bar/real_turb_diss)
+                                     *gradient(i_turb_diss, all).squaredNorm();
           source(i_turb_kin_ener) = prod_per_k*k_bar
                                     + beta_s*(mass*_eq._std_amb*_eq._stke_amb - real_turb_diss*state(i_turb_kin_ener));
           source(i_turb_diss) = alpha*prod_per_k + grad_omega_source + grad_k_omega_source
@@ -220,7 +220,7 @@ class Navier_stokes {
         }
 
         flux_diff_phys(seq, all) = -stress;
-        flux_diff_phys(i_energy, all) = -veloc.transpose()*stress - total_conductivity*int_ener_grad;
+        flux_diff_phys(i_energy, all) = -veloc.transpose()*stress - total_conductivity*gradient(n_dim + 1, all);
         flux_diff = flux_diff_phys*normal; // flux in reference space
       }
 
@@ -244,7 +244,7 @@ class Navier_stokes {
         double dyn_visc_turb = (turb == k_omega) ? mass*k_bar/real_turb_diss : 0.;
         diffusivity = std::max(
           (dyn_visc_coef + math::max(1, sigma, sigma_s)*dyn_visc_turb),
-          std::abs(bulk_av) + (dyn_visc_coef + dyn_visc_turb) + (energy_cond + heat_rat*dyn_visc_turb/turb_prandtl)
+          std::abs(bulk_av) + std::max(dyn_visc_coef + dyn_visc_turb, energy_cond + heat_rat*dyn_visc_turb/turb_prandtl)
         )/mass;
       }
 

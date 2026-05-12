@@ -58,12 +58,14 @@ class Freestream : public Flow_bc {
  * Should generally be the default farfield boundary condition.
  */
 class Riemann_invariants : public Flow_bc {
-  Mat<> fs;
   public:
-  Riemann_invariants(Mat<> freestream_state);
+  Riemann_invariants(Mat<> freestream_state, Turbulence_model);
   void apply_state(Boundary_connection&) override;
   void apply_flux(Boundary_connection&) override;
   bool smooth() const override {return false;}
+  private:
+  Mat<> _state;
+  Turbulence_model _turb;
 };
 
 /*! \brief sets pressure on outflow boundaries
@@ -76,13 +78,14 @@ class Riemann_invariants : public Flow_bc {
  * Not sure if that matters in practice.
  */
 class Pressure_outflow : public Flow_bc {
-  double _pres;
-  Turbulence_model _turb;
   public:
   inline Pressure_outflow(double pressure, Turbulence_model turb) : _pres{pressure}, _turb{turb} {}
   void apply_state(Boundary_connection&) override;
   void apply_flux(Boundary_connection&) override;
   bool smooth() const override {return false;}
+  private:
+  double _pres;
+  Turbulence_model _turb;
 };
 
 //! \brief Copies the inside state and flips the sign of the surface-normal velocity.

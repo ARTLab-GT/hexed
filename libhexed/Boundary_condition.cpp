@@ -41,8 +41,8 @@ void Freestream::apply_state(Boundary_connection& con) {
   for (int i_var = 0; i_var < params.n_var; ++i_var) ghost_state(i_var) = _state(i_var);
 }
 
-Riemann_invariants::Riemann_invariants(Mat<> freestream_state)
-: fs{freestream_state}
+Riemann_invariants::Riemann_invariants(Mat<> freestream_state, Turbulence_model turb)
+: _state{freestream_state}, _turb{turb}
 {}
 
 void Riemann_invariants::apply_state(Boundary_connection& con) {
@@ -56,7 +56,7 @@ void Riemann_invariants::apply_state(Boundary_connection& con) {
   for (int i_qpoint = 0; i_qpoint < params.n_face_qpoint(); ++i_qpoint) {
     Array<double> state({2, params.n_var});
     state(0) = inside_state.column(i_qpoint);
-    state(1).vector() = fs;
+    state(1).vector() = _state;
     Array<double> n({nd});
     n = normal.column(i_qpoint);
     n *= sign/n.norm();
@@ -64,11 +64,13 @@ void Riemann_invariants::apply_state(Boundary_connection& con) {
     double entropy = 0;
     Array<double> veloc_tang({nd});
     double nrml_mach;
+    Array<double> turb_vars({2});
     for (int i_side = 0; i_side < 2; ++i_side) {
       double mass = state(i_side)[nd];
       Array<double> veloc({nd});
       veloc = state(i_side)(0, nd)/mass;
       double kin_ener = .5*mass*veloc.norm_squared();
+      if (_turb == k_omega) kin_ener += state(i_side)[nd + 2];
       double int_ener = state(i_side)[nd + 1] - kin_ener;
       double sound_speed = std::sqrt(std::max(1e-10*kin_ener, 1.4*0.4*int_ener)/mass);
       double nrml_veloc = (veloc*n).sum();
@@ -81,6 +83,7 @@ void Riemann_invariants::apply_state(Boundary_connection& con) {
       if ((nrml_mach >  0) != i_side) {
         entropy = sound_speed*sound_speed/(1.4*std::pow(mass, 0.4));
         veloc_tang = veloc - nrml_veloc*n;
+        if (_turb == k_omega) turb_vars = state(i_side)(params.n_dim + 2, end);
       }
     }
     cache(nd)[i_qpoint] = nrml_mach;
@@ -89,11 +92,15 @@ void Riemann_invariants::apply_state(Boundary_connection& con) {
     double sound_speed = std::max(0., 0.4*(accoustic[1] - accoustic[0])/4);
     double mass = std::pow(sound_speed*sound_speed/(1.4*entropy), 1./0.4);
     double pressure = sound_speed*sound_speed*mass/1.4;
-    ghost_state(0, nd).column(i_qpoint) = mass*veloc;
-    ghost_state(nd)[i_qpoint] = mass;
-    ghost_state(nd + 1)[i_qpoint] = pressure/0.4 + .5*mass*veloc.norm_squared();
+    ghost_state(0, nd).column(i_qpoint) = 2*mass*veloc - inside_state(0, nd).column(i_qpoint);
+    ghost_state(nd)[i_qpoint] = mass*mass/inside_state(nd)[i_qpoint];
+    double ener = pressure/0.4 + .5*mass*veloc.norm_squared();
+    ghost_state(nd + 1)[i_qpoint] = std::max(0., 2*ener - inside_state(nd + 1)[i_qpoint]);
+    if (_turb == k_omega) {
+      ghost_state(nd + 2, end).column(i_qpoint) = 2.*turb_vars - inside_state(nd + 2, end).column(i_qpoint);
+      ghost_state(nd + 2)[i_qpoint] = std::max(0., ghost_state(nd + 2)[i_qpoint]);
+    }
   }
-  ghost_state = 2.*ghost_state - inside_state;
 }
 
 void Riemann_invariants::apply_flux(Boundary_connection& con) {
@@ -109,7 +116,9 @@ void Riemann_invariants::apply_flux(Boundary_connection& con) {
     } else if (nrml_mach < 0) {
       ghost_flux(nd + 1)[i_qpoint] *= -1;
     } else if (nrml_mach < 1) {
-      ghost_flux(0, nd + 1).column(i_qpoint) *= -1;
+      // flip everything except energy
+      ghost_flux.column(i_qpoint) *= -1;
+      ghost_flux(nd + 1)[i_qpoint] *= -1;
     } else {
       ghost_flux.column(i_qpoint) *= -1;
     }
