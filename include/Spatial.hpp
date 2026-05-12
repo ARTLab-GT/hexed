@@ -424,7 +424,7 @@ class Spatial {
         // compute gradient (times jacobian determinant, cause that's easier)
         if constexpr (Pde::has_diffusion) {
           for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
-            Mat<Pde::n_extrap> grad_vars = _eq.fetch_extrap(n_qpoint, state + i_qpoint);
+            Mat<Pde::n_extrap> grad_vars = Pde::grad_vars(_eq.fetch_extrap(n_qpoint, state + i_qpoint));
             for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) (&time_rate[0][0][i_qpoint])[i_var*n_qpoint] = grad_vars(i_var);
           }
           for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
@@ -432,6 +432,9 @@ class Spatial {
               // fetch state data
               auto row_r = Row_rw<Pde::n_extrap, row_size>::read_row(time_rate[0][0], ind);
               auto face_state = Row_rw<Pde::n_extrap, row_size>::read_bound(visc_faces, ind);
+              for (int i_side = 0; i_side < 2; ++i_side) {
+                face_state(i_side, all) = Pde::grad_vars(face_state(i_side, all).transpose()).transpose();
+              }
               if constexpr (is_deformed) {
                 // fetch normal data
                 auto row_n = Row_rw<n_dim, row_size>::read_row(nrml + i_dim*n_dim*n_qpoint, ind);

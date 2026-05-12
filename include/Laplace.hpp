@@ -25,6 +25,10 @@ class Laplace {
     data[_write_offset*stride] = critical*data[_write_offset*stride] + update(0);
   }
 
+  static Mat<n_extrap> grad_vars(Mat<n_extrap> extrap_vars) {
+    return extrap_vars;
+  }
+
   template <int n_dim_flux>
   class Computation {
     const Laplace& _eq;

@@ -68,6 +68,13 @@ class Navier_stokes {
       }
     }
 
+    static Mat<n_extrap> grad_vars(Mat<n_extrap> extrap_vars) {
+      extrap_vars(n_dim + 1) -= .5*extrap_vars(Eigen::seqN(0, n_dim)).squaredNorm()/extrap_vars(n_dim);
+      extrap_vars(n_dim + 1) /= extrap_vars(n_dim);
+      extrap_vars(Eigen::seqN(0, n_dim)) /= extrap_vars(n_dim);
+      return extrap_vars;
+    }
+
     template <int n_dim_flux>
     class Computation {
       const Pde& _eq;
@@ -158,18 +165,17 @@ class Navier_stokes {
         auto seq = Eigen::seqN(0, n_dim);
         auto mmtm = state(seq);
         Mat<n_dim> veloc = mmtm/mass;
-        Mat<n_dim, n_dim> veloc_grad = (gradient(seq, all) - veloc*gradient(i_mass, all))/mass;
+        Mat<n_dim, n_dim> veloc_grad = gradient(seq, all);
         double divergence = veloc_grad.trace();
         Mat<n_dim, n_dim> rotation = .5*(veloc_grad - veloc_grad.transpose());
         Mat<n_dim, n_dim> strain_rate = .5*(veloc_grad + veloc_grad.transpose());
         Mat<n_dim, n_dim> identity = Mat<n_dim, n_dim>::Identity();
-        Mat<1, n_dim> int_ener_grad = -int_ener/mass/mass*gradient(i_mass, all)
-                                      + gradient(i_energy, all)/mass - veloc.transpose()*veloc_grad;
+        Mat<1, n_dim> int_ener_grad = gradient(n_dim + 1, all);
         Mat<n_dim, n_dim> stress = 2*dyn_visc_coef*strain_rate + (bulk_av - 2./3.*dyn_visc_coef)*divergence*identity;
         double total_conductivity = energy_cond;
 
         if constexpr (turb == k_omega) {
-          int_ener_grad -= gradient(i_turb_kin_ener, all)/mass;
+          //int_ener_grad -= gradient(i_turb_kin_ener, all)/mass;
           double strain_term = (strain_rate - 1./3.*divergence*identity).squaredNorm() + (3 - n_dim)*divergence*divergence/9;
           double omega_hat = std::max(real_turb_diss, c_lim*std::sqrt(2*strain_term/beta_s));
           total_conductivity += heat_rat*mass*k_bar/omega_hat/turb_prandtl;

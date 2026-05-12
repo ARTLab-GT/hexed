@@ -36,6 +36,10 @@ class Fix_nonphysical {
       for (int i_var = 0; i_var < n_update; ++i_var) data[i_var*stride] += update(i_var);
     }
 
+    static Mat<n_extrap> grad_vars(Mat<n_extrap> extrap_vars) {
+      return extrap_vars;
+    }
+
     template <int n_dim_flux>
     class Computation {
       const Pde& _eq;
