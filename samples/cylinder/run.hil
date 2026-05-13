@@ -3,8 +3,8 @@ reference_length = 0.02
 domain_center0 = -2*reference_length
 domain_center1 = 2*reference_length
 domain_size = 4*reference_length
-extremal_bc10 = {nonpenetration}
 extremal_bc01 = {pressure_outflow}
+extremal_bc10 = {nonpenetration}
 shell {python3 make_geom.py}
 geom0 = {auto.csv}
 
@@ -16,5 +16,6 @@ viscosity_model = air_viscosity
 conductivity_model = air_const_prandtl_conductivity
 monitor_vars = {heating_rate = heating_rate;}
 capture_shocks = true
+spectral_tol = spectral_tol/10
 
 $simulate

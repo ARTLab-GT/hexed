@@ -76,12 +76,14 @@ TEST_CASE("Tree") {
   REQUIRE_THAT(children[2]->nominal_position(), Catch::Matchers::RangeEquals(hexed::Mat<2>{3.6, 0.3},
                                                                              hexed::math::Approx_equal()));
   children[1]->refine();
+  children[1]->parent()->simplify_aniso_refinement();
   REQUIRE(!children[1]->is_leaf());
   REQUIRE(children[1]->children()[3]->refinement_level() == 2);
   REQUIRE_THAT(children[1]->children()[3]->anisotropic_refinement_level(),
                Catch::Matchers::RangeEquals(std::vector<int>{2, 2}));
   REQUIRE_THAT(children[1]->children()[3]->coordinates(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1, 3}));
   children[1]->unrefine();
+  children[1]->parent()->simplify_aniso_refinement();
   REQUIRE(children[1]->is_leaf());
   REQUIRE(children[1]->children().empty());
 
@@ -214,7 +216,9 @@ TEST_CASE("Tree") {
 
   // traversal
   children[3]->refine();
+  children[3]->parent()->simplify_aniso_refinement();
   children[3]->children()[0]->refine();
+  children[3]->simplify_aniso_refinement();
   REQUIRE(tree2.info().find_leaf(1, hexed::Array<hexed::Int>::make(3, 0)) == nullptr);
   REQUIRE(tree2.info().find_leaf(1, hexed::Array<hexed::Int>::make(1, 1)) == children[3]->children()[0]->children()[0]);
   REQUIRE(tree2.info().find_leaf(1, hexed::Array<hexed::Int>::make(1, 1), hexed::Array<int>::make(1, 0)) == children[1]);
@@ -287,6 +291,7 @@ TEST_CASE("Tree") {
     auto child = tree.children()[2];
     REQUIRE(child->unique_children().empty());
     auto ref_children = child->refine(1);
+    tree.simplify_aniso_refinement();
     auto uc = child->unique_children();
     REQUIRE(uc.size() == 2);
     REQUIRE_THAT(child->children(),
@@ -495,6 +500,7 @@ TEST_CASE("Tree") {
     REQUIRE(tree.find_leaf(hexed::Mat<2>{.5, .54}) == child->unique_children()[1]);
     SECTION("leaf unrefinement") {
       child->unrefine(1);
+      child->parent()->simplify_aniso_refinement();
       REQUIRE(child->is_leaf());
       tree.unrefine(0);
       auto children = tree.unique_children();
@@ -514,14 +520,17 @@ TEST_CASE("Tree") {
     }
     SECTION("aniso collapsing") {
       uc[1]->refine(1);
+      uc[1]->parent()->simplify_aniso_refinement();
       REQUIRE(child->unique_children().size() == 2);
       REQUIRE(uc[1]->unique_children().size() == 2);
       hexed::Tree* child1 = uc[1]->unique_children()[0];
       REQUIRE_THAT(child1->anisotropic_refinement_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 3}));
       REQUIRE_THAT(child1->coordinates(), Catch::Matchers::RangeEquals(std::vector<int>{1, 2}));
       child1->refine(0);
+      child1->parent()->simplify_aniso_refinement();
       auto old_children = child1->unique_children();
       ref_children = uc[1]->unique_children()[1]->refine(0);
+      uc[1]->simplify_aniso_refinement();
       // note: uc[1]->unique_children() no longer valid
       REQUIRE(uc[1]->unique_children().size() == 4);
       auto new_children = uc[1]->unique_children();
@@ -537,10 +546,13 @@ TEST_CASE("Tree") {
     }
     SECTION("aniso-iso interchange") {
       uc[1]->refine();
+      uc[1]->parent()->simplify_aniso_refinement();
       for (int i_child = 0; i_child < 4; ++i_child) {
         hexed:: Tree* child0 = uc[1]->children()[i_child];
         child0->refine();
+        uc[1]->simplify_aniso_refinement();
         for (int j_child = 0; j_child < 4; ++j_child) child0->children()[j_child]->refine(1);
+        child0->simplify_aniso_refinement();
         REQUIRE(child0->is_refined(1));
         REQUIRE(!child0->is_refined(0));
         REQUIRE_THAT(child0->unique_children()[0]->anisotropic_refinement_level(),
@@ -548,21 +560,25 @@ TEST_CASE("Tree") {
         REQUIRE(child0->unique_children()[1]->unique_children().size() == 4);
         REQUIRE(child0->unique_children()[1]->unique_children()[3]->parent()->parent() == child0);
         for (int j_child = 0; j_child < 2; ++j_child) child0->unique_children()[j_child]->unrefine(1);
+        child0->simplify_aniso_refinement();
         REQUIRE(child0->unique_children().size() == 4);
         for (int j_child = 0; j_child < 4; ++j_child) REQUIRE(child0->unique_children()[j_child]->is_leaf());
       }
     }
     SECTION("anisotropic neighbors") {
       uc[1]->refine();
+      uc[1]->parent()->simplify_aniso_refinement();
       for (int i_child = 0; i_child < 4; ++i_child) {
         hexed:: Tree* child0 = uc[1]->children()[i_child];
         child0->refine();
+        uc[1]->simplify_aniso_refinement();
         for (int j_child = 0; j_child < 4; ++j_child) child0->children()[j_child]->refine(1);
+        child0->simplify_aniso_refinement();
       }
-      REQUIRE(uc[1]->unique_children()[0]->unique_children()[1]->unique_children()[3]->info().find_neighbor(1).address() ==
+      auto u3 = uc[1]->unique_children()[0]->unique_children()[1]->unique_children()[3]->info();
+      REQUIRE(u3.find_neighbor(1).address() ==
               uc[1]->unique_children()[2]->unique_children()[1]->unique_children()[1]);
-      REQUIRE_THAT(uc[1]->unique_children()[0]->unique_children()[1]->unique_children()[3]->info().find_neighbors(1),
-                   Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{
+      REQUIRE_THAT(u3.find_neighbors(1), Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{
                      uc[1]->unique_children()[2]->unique_children()[1]->unique_children()[1]
                    }));
     }
@@ -581,6 +597,7 @@ TEST_CASE("Tree") {
       REQUIRE(!tree.is_refined(1));
       REQUIRE(tree.is_refined(2));
       uc[0]->refine(1);
+      tree.simplify_aniso_refinement();
       REQUIRE(tree.unique_children().size() == 4);
       REQUIRE(uc[0]->unique_children().size() == 2);
       hexed::Tree* t = uc[0]->unique_children()[1];
@@ -607,6 +624,7 @@ TEST_CASE("Tree") {
                    Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{uc[3]}));
       // test aniso ref level collapsing
       for (int i = 1; i < 4; ++i) uc[i]->refine(1);
+      tree.simplify_aniso_refinement();
       uc = tree.unique_children();
       REQUIRE(uc.size() == 8);
       REQUIRE_THAT(uc[0]->anisotropic_refinement_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1, 1}));
@@ -619,6 +637,7 @@ TEST_CASE("Tree") {
       REQUIRE(uc.size() == 2);
       REQUIRE_THAT(uc[1]->anisotropic_refinement_level(), Catch::Matchers::RangeEquals(std::vector<int>{0, 0, 1}));
       for (int i = 0; i < 2; ++i) uc[i]->refine(0);
+      tree.simplify_aniso_refinement();
       uc = tree.unique_children();
       REQUIRE(uc.size() == 4);
       REQUIRE_THAT(uc[2]->anisotropic_refinement_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 0, 1}));
@@ -627,8 +646,10 @@ TEST_CASE("Tree") {
                                                                            hexed::math::Approx_equal(0., 1e-8)));
       uc[3]->refine();
       for (int i = 0; i < 3; ++i) uc[i]->refine({1, 1, 0});
+      tree.simplify_aniso_refinement();
       REQUIRE(tree.unique_children().size() == 4);
       uc[3]->unrefine(2);
+      tree.simplify_aniso_refinement();
       uc = tree.unique_children();
       REQUIRE(uc.size() == 2);
       REQUIRE_THAT(uc[0]->anisotropic_refinement_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 0, 0}));

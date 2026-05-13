@@ -41,7 +41,7 @@ TEST_CASE("Riemann_invariants") {
   hexed::Element element(params, tree, false);
   const int n_qpoint = row_size*row_size;
   hexed::Mat<5> fs {10., 30., -20., 1.3, 4e5};
-  hexed::Riemann_invariants ri {fs};
+  hexed::Riemann_invariants ri(fs, hexed::laminar);
   hexed::Boundary_connection con(element.face(2), 0, 0);
   hexed::Mat<5> inside_state {1/1.2, -600/1.2, 1/1.2, 1.2, 101325/.4 + .5*1.2*360002};
   SECTION("supersonic inflow")

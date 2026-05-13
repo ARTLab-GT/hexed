@@ -1,0 +1,26 @@
+from hexedpy.utils import *
+import matplotlib.pyplot as plt
+import numpy as np
+
+axes = [plt.gca()]
+plt.figure()
+axes.append(plt.gca())
+dir_names = ["", "_coarse_spectral", "_fine_flux"]
+colors = ["blue", "orange", "green", "red"]
+
+for i in range(len(dir_names)):
+    vd = Visualization_data(f"hexed_out{dir_names[i]}/surface_latest1.vtkhdf")
+    vd.point_data["angle"] = 180 - np.atan2(vd.point_data["position1"], vd.point_data["position0"])*180/np.pi
+    vd.plot("angle", "heat_flux", axes[0], color=f"tab:{colors[i]}")
+    vd.plot("angle", "wall_spacing", axes[1], color=f"tab:{colors[i]}")
+    #vd.plot("angle", "temperature", color=f"tab:{["blue", "orange"][i]}")
+axes[0].set_ylabel(r"Heat flux, W/m$^2$")
+axes[1].set_ylabel(r"Wall spacing, m")
+axes[0].set_ylim(0, 2e5)
+#plt.ylabel(r"Temperature, K")
+for ax in axes:
+    ax.set_xlabel(r"Angle, $\degree$")
+    ax.grid(True)
+    #plt.ylim(850, 950)
+
+plt.show()

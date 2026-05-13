@@ -43,13 +43,14 @@ class Flow_bc {
  * but in numerical practice it often gets you the right answer anyway, at least for inviscid problems.
  */
 class Freestream : public Flow_bc {
-  Mat<> fs;
   public:
   //! `freestream_state.size()` must equal the `n_var()` of the `Boundary_connection` you apply_state it to
   Freestream(Mat<> freestream_state);
   void apply_state(Boundary_connection&) override;
   void apply_flux(Boundary_connection&) override;
   bool smooth() const override {return false;}
+  private:
+  Mat<> _state;
 };
 
 /*! \brief A freestream boundary condition that sets only the ingoing characteristics.
@@ -57,12 +58,14 @@ class Freestream : public Flow_bc {
  * Should generally be the default farfield boundary condition.
  */
 class Riemann_invariants : public Flow_bc {
-  Mat<> fs;
   public:
-  Riemann_invariants(Mat<> freestream_state);
+  Riemann_invariants(Mat<> freestream_state, Turbulence_model);
   void apply_state(Boundary_connection&) override;
   void apply_flux(Boundary_connection&) override;
   bool smooth() const override {return false;}
+  private:
+  Mat<> _state;
+  Turbulence_model _turb;
 };
 
 /*! \brief sets pressure on outflow boundaries
@@ -70,17 +73,19 @@ class Riemann_invariants : public Flow_bc {
  * - For supersonic outflow, same as `Riemann_invariants`
  * - For subsonic outflow, sets the pressure instead of the incoming characteristic.
  * - Not valid for inflow.
- * In principle, this could be less destructive than Riemann invariants for some wakes or boundary layers.
- * \attention Sets all the viscous fluxes to zero regarding of Mach number, which makes it technically ill-posed.
+ * This can be less destructive than Riemann invariants for some wakes or boundary layers.
+ * \attention Sets all the viscous fluxes to zero regardless of Mach number, which makes it technically ill-posed.
  * Not sure if that matters in practice.
  */
 class Pressure_outflow : public Flow_bc {
-  double pres_spec;
   public:
-  inline Pressure_outflow(double pressure) : pres_spec{pressure} {}
+  inline Pressure_outflow(double pressure, Turbulence_model turb) : _pres{pressure}, _turb{turb} {}
   void apply_state(Boundary_connection&) override;
   void apply_flux(Boundary_connection&) override;
   bool smooth() const override {return false;}
+  private:
+  double _pres;
+  Turbulence_model _turb;
 };
 
 //! \brief Copies the inside state and flips the sign of the surface-normal velocity.

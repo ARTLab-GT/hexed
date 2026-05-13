@@ -122,10 +122,15 @@ void Case::_update_monitors() {
   std::ofstream status_data ((_vars("working_dir") + "status_data.txt").c_str());
   auto sub = _input.inter.make_sub();
   sub.exec(_vars("monitor_vars"));
-  _log_residual_hist.add_sample(iter, std::log(_vard("normalized_residual")));
+  double norm_res = _vard("normalized_residual");
+  _log_residual_hist.add_sample(iter, std::log(norm_res));
   bool allow_ref = iter > _vari("refine_start_iter");
   if (_vari("automate_adapt_schedule")) {
-    bool sufficient_drop = _vard("normalized_residual") < _vard("next_refine_residual");
+    if (norm_res > _vard("worst_residual") && _vard("last_refine_iter") == 0) {
+      _input.inter.variables->assign<double>("worst_residual", norm_res);
+      _input.inter.variables->assign<double>("next_refine_residual", norm_res*_vard("first_refine_residual"));
+    }
+    bool sufficient_drop = norm_res < _vard("next_refine_residual");
     double rst = _vard("residual_stagnation_tol");
     bool stagnated = _log_residual_hist.converged({.rel=rst}, {.rel=10*rst}, {.abs=huge});
     bool converged = _vari("monitors_converged");

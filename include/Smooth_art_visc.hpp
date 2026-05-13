@@ -46,6 +46,10 @@ class Smooth_art_visc {
     if (critical) d /= 1 + data[Storage_params::tss_offset(_n_var)*stride]*_cheby/(_diff_time*l*l);
   }
 
+  static Mat<n_extrap> grad_vars(Mat<n_extrap> extrap_vars) {
+    return extrap_vars;
+  }
+
   template <int n_dim_flux>
   class Computation {
     const Smooth_art_visc& _eq;

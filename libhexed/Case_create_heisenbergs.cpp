@@ -386,6 +386,7 @@ void hexed::Case::_create_heisenbergs() {
     if (world_rank() == 0) printers::info(" done. Mesh now has ", result.n_elements, " elements.\n");
     _solver().update_preti_iters();
     _solver().print_preti_iters();
+    _input.synch_variables();
     return "";
   });
 

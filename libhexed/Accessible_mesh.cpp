@@ -1880,6 +1880,7 @@ void Accessible_mesh::connect_new() {
   int max_face_ref_level = 0;
   Int n_remote = 0;
 
+  bool bad = false;
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& t = *elems[i_elem].tree;
     for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
@@ -1889,7 +1890,7 @@ void Accessible_mesh::connect_new() {
         try {
           neighbs = t_info.find_connection_neighbors(i_face);
         } catch (const assert::Exception& e) {
-          t.visualize("default", "bad_tree");
+          t.visualize("default", str_cat("bad_tree_rank", world_rank(), "index", t_info->element_index()));
           auto neighb_vec = t_info.find_neighbors(i_face);
           for (int i_neighb = 0; i_neighb < int(neighb_vec.size()); ++i_neighb) {
             auto& n = neighb_vec[i_neighb];
@@ -1903,10 +1904,11 @@ void Accessible_mesh::connect_new() {
           }
           _container.traverse([](Tree& tree) {
             if (!tree.info().parent().is_local()) {
-              tree.visualize("default", str_cat("tree_branch", &tree));
+              tree.visualize("default", str_cat("tree_branch", &tree, "_rank", world_rank()));
             }
           });
-          HEXED_THROW(e.message());
+          bad = true;
+          continue;
         }
         bool valid = true;
         std::multiset<Int> ranks;
@@ -1945,6 +1947,8 @@ void Accessible_mesh::connect_new() {
       }
     }
   }
+  if (is_distributed()) world_barrier();
+  HEXED_ASSERT(!bad, "bad")
 
   #if HEXED_USE_MPI
   int send_buf = max_face_ref_level;
@@ -2448,13 +2452,14 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
       any_ref = any_ref || ref;
       if (ref) elem.tree->set_desired_refinement(i_dim, 1);
     }
-    changed = changed || any_ref;
     auto arl = elem.tree->anisotropic_refinement_level();
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
       if (unrefine_criterion(elem, i_dim) && !any_ref && (set_floor || arl[i_dim] > elem.refinement_floor()[i_dim])) {
         elem.tree->set_desired_refinement(i_dim, -1);
-        changed = true;
       }
+    }
+    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+      changed = changed || elem.tree->info()->desired_refinement(i_dim) != 0;
     }
   }
   _stopwatch["adapt"]["plan"]["criteria"].pause();
@@ -2470,41 +2475,6 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     }
     #endif
     if (!recv_buf[0]) return {0, 0, recv_buf[1], !!recv_buf[0]};
-  }
-  // set the desired refinement level of elements on extremal boundaries to match their inside neighbors
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for
-  #endif
-  for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    auto& elem = elems[i_elem];
-    Array<int> direction({params.n_dim});
-    direction = 0;
-    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-      for (int face_sign : {0, 1}) {
-        auto& face = elem.face(2*i_dim + face_sign);
-        if (face.neighbor_connection()) {
-          auto& opposite = face.neighbor_connection()->opposite_face(face);
-          if (opposite.boundary_connection()) {
-            int bc = opposite.boundary_connection()->boundary_condition();
-            if (!bound_conds[bc]->smooth()) {
-              // we get here iff `face` is on a non-smooth extremal boundary
-              direction[i_dim] = !face_sign;
-            }
-          }
-        }
-      }
-    }
-    if (direction.abs().extreme(1)) { // if the element is on an extremal boundary
-      Tree::Info n = elem.tree->info().find_neighbor(direction);
-      if (!n) continue;
-      if (n->element_index() < 0) continue;
-      Array<int> des_ref = n.desired_refinement_level() - elem.tree->anisotropic_refinement_level();
-      for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-        if (direction[i_dim] != 0) {
-          elem.tree->set_desired_refinement(i_dim, std::max(-1, std::min(1, des_ref[i_dim])));
-        }
-      }
-    }
   }
   _stopwatch["adapt"]["plan"]["smooth"].start();
   for (changed = true; changed;) {
@@ -2705,8 +2675,6 @@ void Accessible_mesh::execute_adaptation() {
           HEXED_ASSERT(parent.is_local(), "needs local parent to coarsen")
           auto uc = parent.info().unique_children();
           if (info != uc[0]) continue;
-          HEXED_ASSERT(std::all_of(uc.begin(), uc.end(), [](Tree::Address a){return a.is_local();}),
-                       "needs local siblings to coarsen")
           std::vector<Element*> orig_elems;
           auto& local_parent = parent.local();
           auto local_children = local_parent.children();
@@ -2741,6 +2709,8 @@ void Accessible_mesh::execute_adaptation() {
     }
   }
   purge();
+  if (is_distributed()) world_barrier();
+  _container.traverse([](Tree&){}, [](Tree& t){t.simplify_aniso_refinement();});
   if (is_distributed()) {
     world_barrier();
     balance_load();

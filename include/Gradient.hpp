@@ -28,6 +28,10 @@ class Gradient {
     }
   }
 
+  static Mat<n_extrap> grad_vars(Mat<n_extrap> extrap_vars) {
+    return extrap_vars;
+  }
+
   template <int n_dim_flux>
   class Computation {
     const Gradient& _eq;

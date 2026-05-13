@@ -41,6 +41,10 @@ class Eikonal {
     data[Storage_params::laplacian_av_offset(_n_var)*stride] += update(0);
   }
 
+  static Mat<n_extrap> grad_vars(Mat<n_extrap> extrap_vars) {
+    return extrap_vars;
+  }
+
   template <int n_dim_flux>
   class Computation {
     const Eikonal& _eq;

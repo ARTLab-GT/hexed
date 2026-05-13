@@ -14,6 +14,8 @@
 
 namespace hexed {
 
+#define HEXED_STRICT_BR1 0
+
 //! class to contain all the kernels in a scope
 //! parameterized by the type of element (deformed/cartesian) and the PDE
 template <template<int, int> typename Pde_templ, bool is_deformed>
@@ -333,7 +335,6 @@ class Spatial {
     Mat<2, row_size> boundary;
     Mat<row_size> _nodes;
     Write_face<n_dim, row_size> write_face;
-    Mat<row_size, row_size> filter;
     const double _update;
     const int _stage;
     const bool _compute_residual;
@@ -351,7 +352,6 @@ class Spatial {
     , boundary{basis.boundary()}
     , _nodes{basis.nodes()}
     , write_face(basis, args...)
-    , filter{basis.filter()}
     , _update{stage ? dt*basis.step_ratio() : dt}
     , _stage{stage}
     , _compute_residual{compute_residual}
@@ -424,7 +424,7 @@ class Spatial {
         // compute gradient (times jacobian determinant, cause that's easier)
         if constexpr (Pde::has_diffusion) {
           for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
-            Mat<Pde::n_extrap> grad_vars = _eq.fetch_extrap(n_qpoint, state + i_qpoint);
+            Mat<Pde::n_extrap> grad_vars = Pde::grad_vars(_eq.fetch_extrap(n_qpoint, state + i_qpoint));
             for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) (&time_rate[0][0][i_qpoint])[i_var*n_qpoint] = grad_vars(i_var);
           }
           for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
@@ -460,6 +460,57 @@ class Spatial {
             }
           }
         }
+
+        #if HEXED_STRICT_BR1
+        constexpr int n_fqpoint = n_qpoint/row_size;
+        // compute face viscous flux
+        if constexpr (Pde::has_diffusion) {
+          for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+            for (Row_index ind(n_dim, row_size, i_dim); ind; ++ind) {
+              Mat<row_size, Pde::n_state + Pde::n_extrap*n_dim> row_data;
+              for (int i_row = 0; i_row < row_size; ++i_row) {
+                typename Pde::template Computation<n_dim> comp(_eq);
+                int i_qpoint = ind.i_qpoint(i_row);
+                comp.fetch_state(n_qpoint, state + i_qpoint);
+                for (int i_var = 0; i_var < Pde::n_state; ++i_var) row_data(i_row, i_var) = comp.state(i_var);
+                for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
+                  for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) {
+                    double g = visc_storage[j_dim][i_var][i_qpoint];
+                    // divide by the determinant to get the actual gradient (see above)
+                    if constexpr (is_deformed) g /= elem_det[i_qpoint];
+                    row_data(i_row, Pde::n_state + j_dim*Pde::n_extrap + i_var) = g;
+                  }
+                }
+              }
+              Mat<2, Pde::n_state + Pde::n_extrap*n_dim> face_data;
+              face_data = boundary*row_data;
+              Mat<2, n_dim> face_n;
+              if constexpr (is_deformed) {
+                face_n = Row_rw<n_dim, row_size>::read_bound(face_nrml, ind);
+              } else {
+                for (int i_side = 0; i_side < 2; ++i_side) face_n(i_side, all).setUnit(i_dim);
+              }
+              for (int i_side = 0; i_side < 2; ++i_side) {
+                typename Pde::template Computation<1> comp(_eq);
+                comp.state = face_data(i_side, Eigen::seqN(0, Pde::n_state));
+                for (int i_grad = 0; i_grad < Pde::n_extrap*n_dim; ++i_grad) {
+                  comp.gradient(i_grad) = face_data(i_side, Pde::n_state + i_grad);
+                }
+                comp.normal = face_n(i_side, all).transpose()*nominal_area[i_dim];
+                if constexpr (Pde::needs_size) {
+                  for (int j_dim = 0; j_dim < n_dim; ++j_dim) comp.nominal_size(j_dim) = nominal_shape[j_dim];
+                }
+                // the following line is just to make sure `Navier_stokes::compute_scalars_conv` is called
+                if constexpr (Pde::has_convection) comp.compute_flux_conv();
+                comp.compute_flux_diff();
+                for (int i_var = 0; i_var < Pde::n_update; ++i_var) {
+                  visc_faces[2*i_dim + i_side][i_var*n_fqpoint + ind.i_face_qpoint()] = comp.flux_diff(i_var, 0);
+                }
+              }
+            }
+          }
+        }
+        #endif
 
         // compute flux
         double flux [n_dim][Pde::n_update][n_qpoint];
@@ -533,6 +584,7 @@ class Spatial {
             // compute viscous update
             if constexpr (Pde::has_diffusion) {
               row_f = Row_rw<Pde::n_update, row_size>::read_row(visc_storage[i_dim][0], ind);
+              #if !HEXED_STRICT_BR1
               face_f = boundary*row_f;
               // write viscous row_f to faces to enable calculation of the numerical row_f
               for (int i_var = 0; i_var < Pde::n_update; ++i_var) {
@@ -541,18 +593,8 @@ class Spatial {
                     = face_f(is_positive, i_var);
                 }
               }
+              #endif
               Row_rw<Pde::n_update, row_size>::write_row(-derivative(row_f), time_rate[1][0], ind, 1.);
-            }
-          }
-        }
-
-        // apply mode filtering
-        if (_use_filter) {
-          for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-            for (Row_index ind(n_dim, row_size, i_dim); ind; ++ind) {
-              Mat<row_size, 2*Pde::n_update> row_r = Row_rw<2*Pde::n_update, row_size>::read_row(time_rate[0][0], ind);
-              row_r = filter*row_r;
-              Row_rw<2*Pde::n_update, row_size>::write_row(row_r, time_rate[0][0], ind, 0.);
             }
           }
         }
@@ -611,7 +653,6 @@ class Spatial {
     Mat<row_size> _nodes;
     Derivative<row_size> derivative;
     Write_face<n_dim, row_size> write_face;
-    Mat<row_size, row_size> filter;
     double _update;
     int _stage;
     bool _compute_residual;
@@ -627,7 +668,6 @@ class Spatial {
     , _nodes{basis.nodes()}
     , derivative{basis}
     , write_face(basis, args...)
-    , filter{basis.filter()}
     , _update{dt}
     , _stage{which_stage}
     , _compute_residual{compute_residual}
@@ -661,17 +701,6 @@ class Spatial {
           for (Row_index ind(n_dim, row_size, i_dim); ind; ++ind) {
             auto bound_f = Row_rw<Pde::n_update, row_size>::read_bound(visc_faces, ind);
             Row_rw<Pde::n_update, row_size>::write_row(-derivative.boundary_term(bound_f), time_rate[0], ind, 1.);
-          }
-        }
-
-        // apply modal filtering
-        if (_use_filter) {
-          for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-            for (Row_index ind(n_dim, row_size, i_dim); ind; ++ind) {
-              Mat<row_size, Pde::n_update> row_r = Row_rw<Pde::n_update, row_size>::read_row(time_rate[0], ind);
-              row_r = filter*row_r;
-              Row_rw<Pde::n_update, row_size>::write_row(row_r, time_rate[0], ind, 0.);
-            }
           }
         }
 
@@ -754,10 +783,15 @@ class Spatial {
         for (int i_qpoint = 0; i_qpoint < n_fqpoint; ++i_qpoint) {
           // compute average face state for LDG scheme
           if constexpr (Pde::has_diffusion) {
-            for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) {
-              double avg = .5*(face[0][i_var*n_fqpoint + i_qpoint] + face[1][i_var*n_fqpoint + i_qpoint]);
-              for (int i_side = 0; i_side < 2; ++i_side) {
-                face[2 + i_side][i_var*n_fqpoint + i_qpoint] = avg;
+            Mat<Pde::n_extrap> avg = Mat<Pde::n_extrap>::Zero();
+            for (int i_side = 0; i_side < 2; ++i_side) {
+              Mat<Pde::n_extrap> f;
+              for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) f(i_var) = face[i_side][i_var*n_fqpoint + i_qpoint];
+              avg += .5*Pde::grad_vars(f);
+            }
+            for (int i_side = 0; i_side < 2; ++i_side) {
+              for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) {
+                face[2 + i_side][i_var*n_fqpoint + i_qpoint] = avg(i_var);
               }
             }
           }
@@ -853,7 +887,9 @@ class Spatial {
         for (int i_qpoint = 0; i_qpoint < n_fqpoint; ++i_qpoint) {
           for (int i_var = 0; i_var < Pde::n_update; ++i_var) {
             double avg = 0;
-            for (int i_side = 0; i_side < 2; ++i_side) avg += .5*sign[i_side]*face[i_side][i_var*n_fqpoint + i_qpoint];
+            for (int i_side = 0; i_side < 2; ++i_side) {
+              avg += .5*sign[i_side]*face[i_side][i_var*n_fqpoint + i_qpoint];
+            }
             for (int i_side = 0; i_side < 2; ++i_side) face[i_side][i_var*n_fqpoint + i_qpoint] = sign[i_side]*avg;
           }
         }

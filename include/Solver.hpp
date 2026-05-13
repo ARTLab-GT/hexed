@@ -166,6 +166,7 @@ class Solver {
    * (it is scaled by the max allowable CFL for the chosen DG scheme which is often O(1e-2)).
    */
   void update();
+  void smear();
   //! \brief Switch to the next implicit unsteady time integration stage.
   //! \returns An integer index identifying which time integration stage you are now on.
   //! If it is 0, that means you have advanced to the next time step.
