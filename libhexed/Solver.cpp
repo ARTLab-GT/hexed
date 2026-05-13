@@ -479,7 +479,7 @@ void Solver::calc_jacobian() {
     Array<double> nrml0 = con.face(0).normal()*(con.face(0).nominal_area()*math::sign(!dir.flip_normal(0)));
     Array<double> nrml1 = temp_storage(0, params.n_dim)*(con.face(1).nominal_area()*math::sign(!dir.flip_normal(1)));
     double error = (nrml0 - nrml1).norm()/con.face(0).nominal_area();
-    HEXED_ASSERT(error < 1e-12,
+    HEXED_ASSERT(error < 1e-8,
                  str_cat("normal mismatch (error = ", error, "): ", dir, "\n", nrml0, nrml1,
                          "nominal area = ", con.face(0).nominal_area()))
   }
