@@ -26,7 +26,7 @@ Remote_face::Remote_face(int rank, Storage_params params, Int i_elem, int i_face
   #endif
   _associated = std::make_unique<Face>(params, i_face/2, i_face%2, is_def, data);
   _associated->associate(*this);
-  displacement += params.face_size(is_def, true);
+  displacement += params.face_size(true);
 }
 
 Int get_index(Face& f) {
@@ -73,13 +73,10 @@ double Remote_face::nominal_area() const {return _area;}
 void Remote_face::transfer(bool direction, Int start, Int stop, MPI_Win win) {
   HEXED_ASSERT(_associated || _connected, "no face")
   Array<double> arr = face().fqpoint_data()(start, stop);
-  Int disp = _displacement + start*face().storage_params().n_face_qpoint();
-  if (!_associated) {
-    if (direction) {
-      MPI_Get(arr.data(), arr.size(), MPI_DOUBLE, _rank, disp, arr.size(), MPI_DOUBLE, win);
-    } else {
-      MPI_Put(arr.data(), arr.size(), MPI_DOUBLE, _rank, disp, arr.size(), MPI_DOUBLE, win);
-    }
+  if (direction == bool(_associated)) {
+    MPI_Send(arr.data(), arr.size(), MPI_DOUBLE, _rank, tag::send_face_data, MPI_COMM_WORLD);
+  } else {
+    MPI_Recv(arr.data(), arr.size(), MPI_DOUBLE, _rank, tag::send_face_data, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   }
 }
 #endif

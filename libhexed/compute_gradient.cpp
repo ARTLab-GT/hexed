@@ -20,7 +20,7 @@ void compute_gradient(Kernel_mesh& mesh, Kernel_options opts, std::function<void
   (*kernel_factory<Spatial<Gradient, false>::Write_face>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.n_var,
                                                          read_offset, write_offset))(mesh.elems);
   if (mesh.is_distributed) {
-    (*kernel_factory<Spatial<Gradient, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 0, mesh.n_var, mesh.window))(remote_faces STOPWATCH("transfer"));
+    (*kernel_factory<Spatial<Gradient, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 0, mesh.n_var, mesh.rf_connected, mesh.rf_associated, mesh.requests, mesh.window))(remote_faces STOPWATCH("transfer"));
   }
   (*kernel_factory<Spatial<Gradient,  true>::Prolong_refined>(mesh.n_dim, mesh.row_size,
                                                               mesh.basis, mesh.mask_level, mesh.n_var))

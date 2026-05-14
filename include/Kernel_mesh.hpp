@@ -27,6 +27,9 @@ struct Kernel_mesh {
   std::vector<Kernel_remote_face> remote_faces;
   Window_t window;
   bool is_distributed;
+  std::map<int/*rank*/, Rf_data_connected> rf_connected;
+  std::map<int/*rank*/, Rf_data_associated> rf_associated;
+  std::vector<Request_t> requests;
 };
 
 }

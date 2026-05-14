@@ -13,10 +13,12 @@ const MPI_Datatype mpi_Int = MPI_LONG;
 typedef MPI_Win Window_t;
 typedef MPI_Aint Mpi_ptr;
 const Mpi_ptr mpi_nullptr = 0;
+typedef MPI_Request Request_t;
 #else
 typedef int Window_t;
 typedef std::uintptr_t Mpi_ptr;
 const Mpi_ptr mpi_nullptr = reinterpret_cast<Mpi_ptr>(nullptr);
+typedef int Request_t;
 #endif
 
 class Mpi {
@@ -53,6 +55,7 @@ namespace tag {
   const int rf_construct /**********************/ =  7;
   const int n_cons /****************************/ =  8;
   const int remote_face_plan /******************/ =  9;
+  const int send_face_data /********************/ = 10;
 }
 
 }

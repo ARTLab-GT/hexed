@@ -28,6 +28,8 @@ class Accessible_mesh : public Mesh {
   std::vector<std::vector<Face_refinement>> _face_refs;
   std::vector<Boundary_connection> _bound_cons;
   std::vector<Remote_face> _remote_faces;
+  std::map<int/*rank*/, Rf_data_connected> _rf_connected;
+  std::map<int/*rank*/, Rf_data_associated> _rf_associated;
   double* _remote_face_data;
   Window_t _remote_face_window;
   std::shared_ptr<Surface_geom> surf_geom;

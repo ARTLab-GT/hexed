@@ -292,16 +292,48 @@ class Spatial {
     bool _direction;
     bool _offset;
     int _n_var_storage;
+    std::map<int, Rf_data_connected>& _rf_connected;
+    std::map<int, Rf_data_associated>& _rf_associated;
+    std::vector<Request_t>& _requests;
     Window_t _window;
 
     public:
-    Transfer_face_data(bool direction, bool offset, int n_var_storage, Window_t window)
-    : _direction{direction}, _offset{offset}, _n_var_storage{n_var_storage}, _window{window}
+    Transfer_face_data(bool direction, bool offset, int n_var_storage, std::map<int, Rf_data_connected>& rf_connected,
+                       std::map<int, Rf_data_associated>& rf_associated, std::vector<Request_t>& requests, Window_t window)
+    : _direction{direction}, _offset{offset}, _n_var_storage{n_var_storage}, _rf_connected{rf_connected}, _rf_associated{rf_associated}, _requests{requests}, _window{window}
     {}
 
     virtual void operator()(Sequence<Kernel_remote_face>& remote_faces) {
       #if HEXED_USE_MPI
       constexpr int nfq = math::pow(row_size, n_dim - 1);
+      #if 1
+      const int face_size = (std::max(2*_n_var_storage, n_dim + row_size) + n_dim)*nfq;
+      Int i_request = 0;
+      for (auto& pair : _rf_connected) {
+        int rank = pair.first;
+        double* data = pair.second.data;
+        for (Int i_face = 0; i_face < pair.second.n_faces; ++i_face) {
+          double* d = data + i_face*face_size + _offset*_n_var_storage*nfq;
+          if (_direction) {
+            MPI_Isend(d, _n_var*nfq, MPI_DOUBLE, rank, tag::send_face_data, MPI_COMM_WORLD, &_requests[i_request++]);
+          } else {
+            MPI_Irecv(d, _n_var*nfq, MPI_DOUBLE, rank, tag::send_face_data, MPI_COMM_WORLD, &_requests[i_request++]);
+          }
+        }
+      }
+      for (auto& pair : _rf_associated) {
+        int rank = pair.first;
+        for (int i_face = 0; i_face < pair.second.n_faces; ++i_face) {
+          double* d = pair.second.element_face_data[i_face] + _offset*_n_var_storage*nfq;
+          if (_direction) {
+            MPI_Irecv(d, _n_var*nfq, MPI_DOUBLE, rank, tag::send_face_data, MPI_COMM_WORLD, &_requests[i_request++]);
+          } else {
+            MPI_Isend(d, _n_var*nfq, MPI_DOUBLE, rank, tag::send_face_data, MPI_COMM_WORLD, &_requests[i_request++]);
+          }
+        }
+      }
+      MPI_Waitall(_requests.size(), _requests.data(), MPI_STATUSES_IGNORE);
+      #else
       int assertion = MPI_MODE_NOPRECEDE;
       if (_direction) assertion |= MPI_MODE_NOPUT;
       MPI_Win_fence(assertion, _window);
@@ -317,6 +349,7 @@ class Spatial {
         }
       }
       MPI_Win_fence(MPI_MODE_NOSUCCEED | MPI_MODE_NOSTORE, _window);
+      #endif
       #endif
     }
   };

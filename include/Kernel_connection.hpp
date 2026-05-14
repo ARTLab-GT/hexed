@@ -70,5 +70,15 @@ struct Kernel_remote_face {
   Int displacement;
 };
 
+struct Rf_data_connected {
+  double* data;
+  Int n_faces;
+};
+
+struct Rf_data_associated {
+  std::vector<double*> element_face_data;
+  Int n_faces;
+};
+
 }
 #endif

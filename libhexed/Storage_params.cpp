@@ -32,12 +32,10 @@ int Storage_params::n_dof_numeric() const {
   return n_var_numeric()*n_qpoint();
 }
 
-int Storage_params::face_size(bool is_def, bool aligned) const {
+int Storage_params::face_size(bool is_def) const {
   int n_state = std::max(2*n_var, n_dim + n_advection(row_size));
   int n_normal = is_def*n_dim;
-  int sz = (n_state + n_normal)*n_face_qpoint();
-  if (aligned) sz += (sizeof(double) - sz%sizeof(double))%sizeof(double);
-  return sz;
+  return (n_state + n_normal)*n_face_qpoint();
 }
 
 std::vector<int> Storage_params::physical_shape() const {

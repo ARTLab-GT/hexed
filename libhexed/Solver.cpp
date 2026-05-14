@@ -257,6 +257,8 @@ void add_equation(Stopwatch_tree& sw_tree, std::string name, bool has_diffusion)
   sw_tree[name].emplace("barrier2", "(time integration stages)", false);
   sw_tree[name].emplace("barrier3", "(time integration stages)", false);
   sw_tree[name].emplace("barrier4", "(time integration stages)", false);
+  sw_tree[name].emplace("barrier5", "(time integration stages)", false);
+  sw_tree[name].emplace("barrier6", "(time integration stages)", false);
   for (std::string type : {"cartesian", "deformed"}) {
     sw_tree[name].emplace(type, unit, false);
     sw_tree[name][type].emplace("compute time step", unit, false);
@@ -991,6 +993,10 @@ void Solver::update() {
   auto& elems = acc_mesh->elements();
   for (int i_flow = 0; i_flow < flow_iters; ++i_flow) {
     if (preti) {
+      HEXED_ASSERT(!acc_mesh->is_distributed(),
+                   "PRETI is not supported with MPI. "
+                   "(`Kernel_mesh::remote_face_data` needs to be updated to only include the relevant faces.)",
+                   assert::Not_implemented_error)
       _update_recursive(0, safety);
     } else {
       Kernel_mesh& km = _preti_masks[0]->kernel_mesh;

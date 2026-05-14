@@ -10,7 +10,7 @@ void compute_write_face_smooth_av(Kernel_mesh& mesh) {
                                                                 mesh.n_var, 1., 1., 0., 1.))(mesh.elems);
   if (mesh.is_distributed) {
     (*kernel_factory<Spatial<Smooth_art_visc, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 0, mesh.n_var,
-                                                                          mesh.window))(remote_faces);
+                                                                          mesh.rf_connected, mesh.rf_associated, mesh.requests, mesh.window))(remote_faces);
   }
   (*kernel_factory<Spatial<Smooth_art_visc, false>::Prolong_refined>(mesh.n_dim, mesh.row_size, mesh.basis,
                                                                      mesh.mask_level, mesh.n_var, false, false))
