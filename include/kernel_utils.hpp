@@ -33,11 +33,11 @@
   (*kernel_factory<Spatial<Pde_templ,  true>::Neighbor>(mesh.n_dim, mesh.row_size, opts.i_stage, mesh.mask_level, mesh.n_var __VA_OPT__(,) __VA_ARGS__))(def_cons STOPWATCH("deformed" , "neighbor")); \
   (*kernel_factory<Spatial<Pde_templ, false>::Restrict_refined>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.mask_level, mesh.n_var))(face_refs STOPWATCH("prolong/restrict")); \
   SYNCH_TIMING(0) \
-  if (mesh.is_distributed) (*kernel_factory<Spatial<Pde_templ, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 1, 0, mesh.n_var, mesh.remote_face_data, mesh.requests))(remote_faces STOPWATCH("transfer")); \
+  if (mesh.is_distributed) (*kernel_factory<Spatial<Pde_templ, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 1, 1, 0, mesh.n_var, mesh.remote_face_data, mesh.requests))(remote_faces STOPWATCH("transfer")); \
   (*kernel_factory<Spatial<Pde_templ, false>::Local>(mesh.n_dim, mesh.row_size, mesh.basis, opts.dt, opts.i_stage, opts.compute_residual, false, opts.mask, opts.conv_substep, opts.implicit_opts, mesh.n_var __VA_OPT__(,) __VA_ARGS__))(mesh.car_elems STOPWATCH("cartesian", "local")); \
   (*kernel_factory<Spatial<Pde_templ,  true>::Local>(mesh.n_dim, mesh.row_size, mesh.basis, opts.dt, opts.i_stage, opts.compute_residual, false, opts.mask, opts.conv_substep, opts.implicit_opts, mesh.n_var __VA_OPT__(,) __VA_ARGS__))(mesh.def_elems STOPWATCH("deformed" , "local")); \
   SYNCH_TIMING(1) \
-  if (mesh.is_distributed) (*kernel_factory<Spatial<Pde_templ, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 0, mesh.n_var, mesh.remote_face_data, mesh.requests))(remote_faces STOPWATCH("transfer")); \
+  if (mesh.is_distributed) (*kernel_factory<Spatial<Pde_templ, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 1, 0, mesh.n_var, mesh.remote_face_data, mesh.requests))(remote_faces STOPWATCH("transfer")); \
   (*kernel_factory<Spatial<Pde_templ, false>::Prolong_refined>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.mask_level, mesh.n_var))(face_refs STOPWATCH("prolong/restrict")); \
 }
 
@@ -48,26 +48,24 @@
   (*kernel_factory<Spatial<Pde_templ, false>::Restrict_refined>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.mask_level, mesh.n_var))(face_refs STOPWATCH("prolong/restrict")); \
   (*kernel_factory<Spatial<Pde_templ, false>::Restrict_refined>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.mask_level, mesh.n_var, false, true))(face_refs STOPWATCH("prolong/restrict")); \
   SYNCH_TIMING(2) \
-  if (mesh.is_distributed) (*kernel_factory<Spatial<Pde_templ, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 1, 0, mesh.n_var, mesh.remote_face_data, mesh.requests))(remote_faces STOPWATCH("transfer")); \
-  SYNCH_TIMING(3) \
-  if (mesh.is_distributed) (*kernel_factory<Spatial<Pde_templ, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 1, 1, mesh.n_var, mesh.remote_face_data, mesh.requests))(remote_faces STOPWATCH("transfer")); \
+  if (mesh.is_distributed) (*kernel_factory<Spatial<Pde_templ, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 1, 1, 1, mesh.n_var, mesh.remote_face_data, mesh.requests))(remote_faces STOPWATCH("transfer")); \
   (*kernel_factory<Spatial<Pde_templ, false>::Local>(mesh.n_dim, mesh.row_size, mesh.basis, opts.dt, opts.i_stage, opts.compute_residual, false, opts.mask, opts.conv_substep, opts.implicit_opts, mesh.n_var __VA_OPT__(,) __VA_ARGS__))(mesh.car_elems STOPWATCH("cartesian", "local")); \
   (*kernel_factory<Spatial<Pde_templ,  true>::Local>(mesh.n_dim, mesh.row_size, mesh.basis, opts.dt, opts.i_stage, opts.compute_residual, false, opts.mask, opts.conv_substep, opts.implicit_opts, mesh.n_var __VA_OPT__(,) __VA_ARGS__))(mesh.def_elems STOPWATCH("deformed" , "local")); \
   if (!opts.i_stage) { \
     SYNCH_TIMING(4) \
-    if (mesh.is_distributed) (*kernel_factory<Spatial<Pde_templ, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 1, mesh.n_var, mesh.remote_face_data, mesh.requests))(remote_faces STOPWATCH("transfer")); \
+    if (mesh.is_distributed) (*kernel_factory<Spatial<Pde_templ, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 0, 1, mesh.n_var, mesh.remote_face_data, mesh.requests))(remote_faces STOPWATCH("transfer")); \
     (*kernel_factory<Spatial<Pde_templ, false>::Prolong_refined>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.mask_level, mesh.n_var, true, true))(face_refs STOPWATCH("prolong/restrict")); \
     flux_bc(); \
     (*kernel_factory<Spatial<Pde_templ, false>::Neighbor_reconcile>(mesh.n_dim, mesh.row_size, mesh.mask_level))(car_cons STOPWATCH("cartesian", "neighbor")); \
     (*kernel_factory<Spatial<Pde_templ,  true>::Neighbor_reconcile>(mesh.n_dim, mesh.row_size, mesh.mask_level))(def_cons STOPWATCH("deformed" , "neighbor")); \
     (*kernel_factory<Spatial<Pde_templ, false>::Restrict_refined>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.mask_level, mesh.n_var, true, true))(face_refs STOPWATCH("prolong/restrict")); \
     SYNCH_TIMING(5) \
-    if (mesh.is_distributed) (*kernel_factory<Spatial<Pde_templ, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 1, 1, mesh.n_var, mesh.remote_face_data, mesh.requests))(remote_faces STOPWATCH("transfer")); \
+    if (mesh.is_distributed) (*kernel_factory<Spatial<Pde_templ, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 1, 0, 1, mesh.n_var, mesh.remote_face_data, mesh.requests))(remote_faces STOPWATCH("transfer")); \
     (*kernel_factory<Spatial<Pde_templ, false>::Reconcile_ldg_flux>(mesh.n_dim, mesh.row_size, mesh.basis, opts.dt, opts.i_stage, opts.compute_residual, false, opts.mask, opts.conv_substep, mesh.n_var __VA_OPT__(,) __VA_ARGS__))(mesh.car_elems STOPWATCH("cartesian", "reconcile LDG flux")); \
     (*kernel_factory<Spatial<Pde_templ,  true>::Reconcile_ldg_flux>(mesh.n_dim, mesh.row_size, mesh.basis, opts.dt, opts.i_stage, opts.compute_residual, false, opts.mask, opts.conv_substep, mesh.n_var __VA_OPT__(,) __VA_ARGS__))(mesh.def_elems STOPWATCH("deformed" , "reconcile LDG flux")); \
   } \
   SYNCH_TIMING(6) \
-  if (mesh.is_distributed) (*kernel_factory<Spatial<Pde_templ, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 0, mesh.n_var, mesh.remote_face_data, mesh.requests))(remote_faces STOPWATCH("transfer")); \
+  if (mesh.is_distributed) (*kernel_factory<Spatial<Pde_templ, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 1, 0, mesh.n_var, mesh.remote_face_data, mesh.requests))(remote_faces STOPWATCH("transfer")); \
   (*kernel_factory<Spatial<Pde_templ,  true>::Prolong_refined>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.mask_level, mesh.n_var))(face_refs STOPWATCH("prolong/restrict")); \
 }
 
