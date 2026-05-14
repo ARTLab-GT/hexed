@@ -292,15 +292,12 @@ class Spatial {
     bool _direction;
     bool _offset;
     int _n_var_storage;
-    std::map<int, Rf_data_connected>& _rf_connected;
-    std::map<int, Rf_data_associated>& _rf_associated;
-    double* _assoc_buf;
+    std::array<std::map<int, Remote_face_data>, 2>& _remote_faces;
     std::vector<Request_t>& _requests;
 
     public:
-    Transfer_face_data(bool direction, bool offset, int n_var_storage, std::map<int, Rf_data_connected>& rf_connected,
-                       std::map<int, Rf_data_associated>& rf_associated, double* assoc_buf, std::vector<Request_t>& requests)
-    : _direction{direction}, _offset{offset}, _n_var_storage{n_var_storage}, _rf_connected{rf_connected}, _rf_associated{rf_associated}, _assoc_buf{assoc_buf}, _requests{requests}
+    Transfer_face_data(bool direction, bool offset, int n_var_storage, std::array<std::map<int, Remote_face_data>, 2>& remote_faces, std::vector<Request_t>& requests)
+    : _direction{direction}, _offset{offset}, _n_var_storage{n_var_storage}, _remote_faces{remote_faces}, _requests{requests}
     {}
 
     virtual void operator()(Sequence<Kernel_remote_face>& remote_faces) {
@@ -309,47 +306,24 @@ class Spatial {
       #if 1
       const int face_size = (std::max(2*_n_var_storage, n_dim + row_size) + n_dim)*nfq;
       Int i_request = 0;
-      for (auto& pair : _rf_connected) {
-        int rank = pair.first;
-        double* data = pair.second.data;
-        for (Int i_face = 0; i_face < pair.second.n_faces; ++i_face) {
-          double* d = data + i_face*face_size + _offset*_n_var_storage*nfq;
-          if (_direction) {
-            MPI_Isend(d, _n_var*nfq, MPI_DOUBLE, rank, tag::send_face_data, MPI_COMM_WORLD, &_requests[i_request++]);
-          } else {
-            MPI_Irecv(d, _n_var*nfq, MPI_DOUBLE, rank, tag::send_face_data, MPI_COMM_WORLD, &_requests[i_request++]);
-          }
-        }
+      for (auto& pair : _remote_faces[_direction]) {
+        MPI_Irecv(pair.second.buffer, pair.second.n_faces*_n_var*nfq, MPI_DOUBLE, pair.first, tag::send_face_data,
+                  MPI_COMM_WORLD, &_requests[i_request++]);
       }
-      Int i_total = 0;
-      if (!_direction) {
-        for (auto& pair : _rf_associated) {
-          for (int i_face = 0; i_face < pair.second.n_faces; ++i_face, ++i_total) {
-            double* elem_data = pair.second.element_face_data[i_face] + _offset*_n_var_storage*nfq;
-            std::memcpy(_assoc_buf + i_total*_n_var*nfq, elem_data, _n_var*nfq*sizeof(double));
-          }
+      for (auto& pair : _remote_faces[!_direction]) {
+        Int n_faces = pair.second.n_faces;
+        for (int i_face = 0; i_face < n_faces; ++i_face) {
+          double* data = pair.second.face_data[i_face] + _offset*_n_var_storage*nfq;
+          std::memcpy(pair.second.buffer + i_face*_n_var*nfq, data, _n_var*nfq*sizeof(double));
         }
-        i_total = 0;
-      }
-      for (auto& pair : _rf_associated) {
-        int rank = pair.first;
-        for (int i_face = 0; i_face < pair.second.n_faces; ++i_face, ++i_total) {
-          double* d = _assoc_buf + i_total*_n_var*nfq;
-          if (_direction) {
-            MPI_Irecv(d, _n_var*nfq, MPI_DOUBLE, rank, tag::send_face_data, MPI_COMM_WORLD, &_requests[i_request++]);
-          } else {
-            MPI_Isend(d, _n_var*nfq, MPI_DOUBLE, rank, tag::send_face_data, MPI_COMM_WORLD, &_requests[i_request++]);
-          }
-        }
+        MPI_Isend(pair.second.buffer, n_faces*_n_var*nfq, MPI_DOUBLE, pair.first, tag::send_face_data, MPI_COMM_WORLD,
+                  &_requests[i_request++]);
       }
       MPI_Waitall(_requests.size(), _requests.data(), MPI_STATUSES_IGNORE);
-      i_total = 0;
-      if (_direction) {
-        for (auto& pair : _rf_associated) {
-          for (int i_face = 0; i_face < pair.second.n_faces; ++i_face, ++i_total) {
-            double* elem_data = pair.second.element_face_data[i_face] + _offset*_n_var_storage*nfq;
-            std::memcpy(elem_data, _assoc_buf + i_total*_n_var*nfq, _n_var*nfq*sizeof(double));
-          }
+      for (auto& pair : _remote_faces[_direction]) {
+        for (int i_face = 0; i_face < pair.second.n_faces; ++i_face) {
+          double* data = pair.second.face_data[i_face] + _offset*_n_var_storage*nfq;
+          std::memcpy(data, pair.second.buffer + i_face*_n_var*nfq, _n_var*nfq*sizeof(double));
         }
       }
       #else

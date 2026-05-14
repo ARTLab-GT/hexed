@@ -23,7 +23,7 @@ void compute_eikonal(Kernel_mesh& mesh, Kernel_options opts, double msc, double 
   const int write_offset = Storage_params::residual_cache_offset(mesh.n_var, mesh.row_size) + 1 + mesh.n_dim;
   (*kernel_factory<Spatial<Laplace, false>::Write_face>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.n_var,
                                                         read_offset, write_offset))(mesh.elems STOPWATCH("write face"));
-  if (mesh.is_distributed) (*kernel_factory<Spatial<Laplace, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 0, mesh.n_var, mesh.rf_connected, mesh.rf_associated, mesh.associated_buffer, mesh.requests))(remote_faces STOPWATCH("transfer"));
+  if (mesh.is_distributed) (*kernel_factory<Spatial<Laplace, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 0, mesh.n_var, mesh.remote_face_data, mesh.requests))(remote_faces STOPWATCH("transfer"));
   (*kernel_factory<Spatial<Laplace,  true>::Prolong_refined>(mesh.n_dim, mesh.row_size,
                                                              mesh.basis, mesh.mask_level, mesh.n_var))
                                                             (face_refs STOPWATCH("prolong/restrict"));
@@ -34,7 +34,7 @@ void compute_eikonal(Kernel_mesh& mesh, Kernel_options opts, double msc, double 
   max_dt_eikonal(mesh, opts, msc, msd, smoothing, grad_smoothing, base_diff);
   (*kernel_factory<Spatial<Eikonal, false>::Write_face>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.n_var,
                                                         smoothing, grad_smoothing, base_diff))(mesh.elems STOPWATCH("write face"));
-  if (mesh.is_distributed) (*kernel_factory<Spatial<Eikonal, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 0, mesh.n_var, mesh.rf_connected, mesh.rf_associated, mesh.associated_buffer, mesh.requests))(remote_faces STOPWATCH("transfer"));
+  if (mesh.is_distributed) (*kernel_factory<Spatial<Eikonal, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 0, mesh.n_var, mesh.remote_face_data, mesh.requests))(remote_faces STOPWATCH("transfer"));
   (*kernel_factory<Spatial<Eikonal,  true>::Prolong_refined>(mesh.n_dim, mesh.row_size,
                                                              mesh.basis, mesh.mask_level, mesh.n_var))
                                                             (face_refs STOPWATCH("prolong/restrict"));

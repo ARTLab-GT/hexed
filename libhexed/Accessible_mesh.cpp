@@ -1963,8 +1963,7 @@ void Accessible_mesh::connect_new() {
   }
   Int win_size = std::max(total_remote*params.face_size(true), (Int)1);
   if (is_distributed()) {
-    _rf_associated.clear();
-    _rf_connected.clear();
+    for (int i : {0, 1}) _kernel_remote_face_data[i].clear();
     printers::log("start free window\n");
     if (_remote_face_data) MPI_Win_free(&_remote_face_window);
     printers::log("end free window\n");
@@ -1977,7 +1976,7 @@ void Accessible_mesh::connect_new() {
     HEXED_ASSERT(flag && (*model == MPI_WIN_UNIFIED), "System does not support unified memory model..")
     printers::log("end allocate window\n");
     for (auto pair : n_remote) {
-      _rf_connected[pair.first] = {.data = _remote_face_data + displacements[pair.first], .n_faces = 0};
+      _kernel_remote_face_data[0][pair.first] = {.n_faces = 0};
     }
   }
   #endif
@@ -2032,8 +2031,10 @@ void Accessible_mesh::connect_new() {
                                            _remote_face_data + displacements[rank], displacements[rank]);
                 HEXED_ASSERT(displacements[rank] <= win_size, "Remote face memory size exceeded.")
                 faces.emplace_back(&_remote_faces.back().face());
+                double* d = faces.back()->fqpoint_data().data();
+                _kernel_remote_face_data[0][rank].face_data.push_back(d);
                 HEXED_ASSERT(!faces.back()->connected(), "Remote face already connected.")
-                ++_rf_connected[rank].n_faces;
+                ++_kernel_remote_face_data[0][rank].n_faces;
                 ++n_cons[rank];
                 printers::log("end send remote face request\n");
               }
@@ -2062,9 +2063,12 @@ void Accessible_mesh::connect_new() {
             Element& elem = *Tree::Address(params.n_dim, world_rank(), data1).local().elem;
             int host_rank = data0[1];
             _remote_faces.emplace_back(host_rank, elem.face(data0[0]));
-            if (!_rf_associated.count(send_rank)) _rf_associated[send_rank] = {.n_faces = 0};
-            _rf_associated[send_rank].element_face_data.push_back(_remote_faces.back().face().fqpoint_data().data());
-            ++_rf_associated[send_rank].n_faces;
+            if (!_kernel_remote_face_data[1].count(send_rank)) {
+              _kernel_remote_face_data[1][send_rank] = {.n_faces = 0};
+            }
+            double* d = _remote_faces.back().face().fqpoint_data().data();
+            _kernel_remote_face_data[1][send_rank].face_data.push_back(d);
+            ++_kernel_remote_face_data[1][send_rank].n_faces;
             ++n_cons;
           } else {
             HEXED_THROW("unrecognized tag")
@@ -2075,11 +2079,17 @@ void Accessible_mesh::connect_new() {
     }
     #endif
   }
-  Int n_assoc = 0;
-  for (auto& pair : _rf_associated) n_assoc += pair.second.n_faces;
   // don't need space for normal storage because that won't be sent at the same time as state/flux data
   int face_size = params.n_face_qpoint()*std::max(2*params.n_var, params.n_dim + params.n_advection(params.row_size));
-  _associated_buffer.resize(n_assoc*face_size);
+  _remote_face_buffer.resize(_remote_faces.size()*face_size);
+  Int buf_start = 0;
+  for (int i = 0; i < 2; ++i) {
+    for (auto& pair : _kernel_remote_face_data[i]) {
+      pair.second.buffer = _remote_face_buffer.data() + buf_start;
+      buf_start += pair.second.n_faces*face_size;
+    }
+  }
+  HEXED_ASSERT(buf_start == (Int)_remote_face_buffer.size(), "incorrect buffer size")
   printers::log("end connect new\n");
 }
 
@@ -3026,9 +3036,7 @@ Accessible_mesh::Masked_mesh::Masked_mesh(Accessible_mesh& mesh, const Basis& ba
     .elems = _masked_elems.slice,
     .window = mesh._remote_face_window,
     .is_distributed = mesh.is_distributed(),
-    .rf_connected = mesh._rf_connected,
-    .rf_associated = mesh._rf_associated,
-    .associated_buffer = mesh._associated_buffer.data(),
+    .remote_face_data = mesh._kernel_remote_face_data,
   }
 {
   #if !HEXED_USE_MPI
@@ -3063,19 +3071,12 @@ Accessible_mesh::Masked_mesh::Masked_mesh(Accessible_mesh& mesh, const Basis& ba
     if (kernel_mesh.face_refinements.back().empty()) kernel_mesh.face_refinements.pop_back();
   }
   kernel_mesh.remote_faces.clear();
-  Int total_faces = 0;
   for (auto& rf : mesh._remote_faces) {
-    ++total_faces;
     if (!rf.is_associated() && rf.mask() >= mesh._mask_levels) {
       kernel_mesh.remote_faces.push_back({rf.face().fqpoint_data().data(), rf.rank(), rf.displacement()});
     }
   }
-  Int n = 0;
-  for (auto& f : mesh._rf_connected) n += f.second.n_faces;
-  Int m = 0;
-  for (auto& f : mesh._rf_associated) m += f.second.n_faces;
-  HEXED_ASSERT(n + m == total_faces, str_cat("sizes do not match", n, " ", m, " ", total_faces))
-  kernel_mesh.requests.resize(total_faces);
+  kernel_mesh.requests.resize(mesh._kernel_remote_face_data[0].size() + mesh._kernel_remote_face_data[1].size());
   ++mesh._mask_levels;
 }
 
