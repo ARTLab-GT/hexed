@@ -29,6 +29,7 @@ struct Kernel_mesh {
   bool is_distributed;
   std::map<int/*rank*/, Rf_data_connected> rf_connected;
   std::map<int/*rank*/, Rf_data_associated> rf_associated;
+  double* associated_buffer;
   std::vector<Request_t> requests;
 };
 

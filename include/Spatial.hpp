@@ -294,13 +294,13 @@ class Spatial {
     int _n_var_storage;
     std::map<int, Rf_data_connected>& _rf_connected;
     std::map<int, Rf_data_associated>& _rf_associated;
+    double* _assoc_buf;
     std::vector<Request_t>& _requests;
-    Window_t _window;
 
     public:
     Transfer_face_data(bool direction, bool offset, int n_var_storage, std::map<int, Rf_data_connected>& rf_connected,
-                       std::map<int, Rf_data_associated>& rf_associated, std::vector<Request_t>& requests, Window_t window)
-    : _direction{direction}, _offset{offset}, _n_var_storage{n_var_storage}, _rf_connected{rf_connected}, _rf_associated{rf_associated}, _requests{requests}, _window{window}
+                       std::map<int, Rf_data_associated>& rf_associated, double* assoc_buf, std::vector<Request_t>& requests)
+    : _direction{direction}, _offset{offset}, _n_var_storage{n_var_storage}, _rf_connected{rf_connected}, _rf_associated{rf_associated}, _assoc_buf{assoc_buf}, _requests{requests}
     {}
 
     virtual void operator()(Sequence<Kernel_remote_face>& remote_faces) {
@@ -321,10 +321,20 @@ class Spatial {
           }
         }
       }
+      Int i_total = 0;
+      if (!_direction) {
+        for (auto& pair : _rf_associated) {
+          for (int i_face = 0; i_face < pair.second.n_faces; ++i_face, ++i_total) {
+            double* elem_data = pair.second.element_face_data[i_face] + _offset*_n_var_storage*nfq;
+            std::memcpy(_assoc_buf + i_total*_n_var*nfq, elem_data, _n_var*nfq*sizeof(double));
+          }
+        }
+        i_total = 0;
+      }
       for (auto& pair : _rf_associated) {
         int rank = pair.first;
-        for (int i_face = 0; i_face < pair.second.n_faces; ++i_face) {
-          double* d = pair.second.element_face_data[i_face] + _offset*_n_var_storage*nfq;
+        for (int i_face = 0; i_face < pair.second.n_faces; ++i_face, ++i_total) {
+          double* d = _assoc_buf + i_total*_n_var*nfq;
           if (_direction) {
             MPI_Irecv(d, _n_var*nfq, MPI_DOUBLE, rank, tag::send_face_data, MPI_COMM_WORLD, &_requests[i_request++]);
           } else {
@@ -333,6 +343,15 @@ class Spatial {
         }
       }
       MPI_Waitall(_requests.size(), _requests.data(), MPI_STATUSES_IGNORE);
+      i_total = 0;
+      if (_direction) {
+        for (auto& pair : _rf_associated) {
+          for (int i_face = 0; i_face < pair.second.n_faces; ++i_face, ++i_total) {
+            double* elem_data = pair.second.element_face_data[i_face] + _offset*_n_var_storage*nfq;
+            std::memcpy(elem_data, _assoc_buf + i_total*_n_var*nfq, _n_var*nfq*sizeof(double));
+          }
+        }
+      }
       #else
       int assertion = MPI_MODE_NOPRECEDE;
       if (_direction) assertion |= MPI_MODE_NOPUT;

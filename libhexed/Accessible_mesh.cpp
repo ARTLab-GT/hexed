@@ -2075,6 +2075,11 @@ void Accessible_mesh::connect_new() {
     }
     #endif
   }
+  Int n_assoc = 0;
+  for (auto& pair : _rf_associated) n_assoc += pair.second.n_faces;
+  // don't need space for normal storage because that won't be sent at the same time as state/flux data
+  int face_size = params.n_face_qpoint()*std::max(2*params.n_var, params.n_dim + params.n_advection(params.row_size));
+  _associated_buffer.resize(n_assoc*face_size);
   printers::log("end connect new\n");
 }
 
@@ -3023,6 +3028,7 @@ Accessible_mesh::Masked_mesh::Masked_mesh(Accessible_mesh& mesh, const Basis& ba
     .is_distributed = mesh.is_distributed(),
     .rf_connected = mesh._rf_connected,
     .rf_associated = mesh._rf_associated,
+    .associated_buffer = mesh._associated_buffer.data(),
   }
 {
   #if !HEXED_USE_MPI
