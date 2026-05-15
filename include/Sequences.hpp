@@ -121,5 +121,12 @@ class Index : public Sequence<T>
   }
 };
 
+template <typename T>
+class Empty_sequence : public Sequence<T> {
+  public:
+  int size() {return 0;}
+  T operator[](int) {HEXED_THROW("Cannot subscript an empty sequence.") throw;}
+};
+
 }
 #endif

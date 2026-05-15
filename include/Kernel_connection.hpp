@@ -64,10 +64,10 @@ struct Kernel_face_refinement {
   int split_dim; //! \brief Whether the face is split along dimension 0 or (in 3D) dimension 1
 };
 
-struct Kernel_remote_face {
-  double* data;
-  int rank;
-  Int displacement;
+struct Remote_face_data {
+  std::vector<double*> face_data;
+  double* buffer;
+  Int n_faces;
 };
 
 }

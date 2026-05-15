@@ -1340,8 +1340,6 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 , _dereferenced_elems{_elements[0], _elements[1]}
 , elems{_dereferenced_elems[0], _dereferenced_elems[1]}
 , kernel_elems{elems}
-, _remote_face_data{nullptr}
-, _remote_face_window{0}
 , _container(params.n_dim)
 , _tree{nullptr}
 , _mask_levels{0}
@@ -1369,11 +1367,7 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
   _stopwatch.work_units_completed = 1;
 }
 
-Accessible_mesh::~Accessible_mesh() {
-  #if HEXED_USE_MPI
-  if (_remote_face_data) MPI_Win_free(&_remote_face_window);
-  #endif
-}
+Accessible_mesh::~Accessible_mesh() {}
 
 double Accessible_mesh::root_size() const {
   HEXED_ASSERT(_tree, "`add_tree` must be called before `root_size`.")
@@ -1878,7 +1872,7 @@ void Accessible_mesh::connect_new() {
   std::vector<Tree::Connection_neighbors> remote_con_plans;
   std::vector<Tree::Connection_neighbors> local_con_plans;
   int max_face_ref_level = 0;
-  Int n_remote = 0;
+  std::map<int, Int> n_remote;
 
   bool bad = false;
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
@@ -1935,7 +1929,8 @@ void Accessible_mesh::connect_new() {
               for (int i = 0; i < params.n_vertices()/2; ++i) {
                 auto pred = [&neighbs, i_side, i](Tree::Info& info){return info == neighbs.trees[i_side][i];};
                 if (std::none_of(neighbs.trees[i_side].begin(), neighbs.trees[i_side].begin() + i, pred)) {
-                  if (neighbs.trees[i_side][i].address().rank() != world_rank()) ++n_remote;
+                  int rank = neighbs.trees[i_side][i].address().rank();
+                  if (rank != world_rank()) ++n_remote[rank];
                 }
               }
             }
@@ -1951,23 +1946,13 @@ void Accessible_mesh::connect_new() {
   HEXED_ASSERT(!bad, "bad")
 
   #if HEXED_USE_MPI
-  int send_buf = max_face_ref_level;
-  if (is_distributed()) MPI_Allreduce(&send_buf, &max_face_ref_level, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
-  Int remote_face_start = 0;
-  // always allocate at least 1 byte so that `_remote_face_data` won't be null
-  Int win_size = std::max(n_remote*params.face_size(true, true), (Int)1);
   if (is_distributed()) {
-    printers::log("start free window\n");
-    if (_remote_face_data) MPI_Win_free(&_remote_face_window);
-    printers::log("end free window\n");
-    printers::log("start allocate window\n");
-    MPI_Win_allocate(win_size*sizeof(double), sizeof(double), MPI_INFO_NULL, MPI_COMM_WORLD, &_remote_face_data,
-                     &_remote_face_window);
-    int* model;
-    int flag;
-    MPI_Win_get_attr(_remote_face_window, MPI_WIN_MODEL, &model, &flag);
-    HEXED_ASSERT(flag && (*model == MPI_WIN_UNIFIED), "System does not support unified memory model..")
-    printers::log("end allocate window\n");
+    int send_buf = max_face_ref_level;
+    MPI_Allreduce(&send_buf, &max_face_ref_level, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    for (int i : {0, 1}) _kernel_remote_face_data[i].clear();
+    for (auto pair : n_remote) {
+      _kernel_remote_face_data[0][pair.first] = {.n_faces = 0};
+    }
   }
   #endif
   for (int face_ref_level = 0; face_ref_level <= max_face_ref_level; ++face_ref_level) {
@@ -2017,11 +2002,12 @@ void Accessible_mesh::connect_new() {
                 Mpi_ptr data1 = neighbs.trees[i_side][i].address().remote();
                 MPI_Send(data0, 2, MPI_INT, rank, tag::remote_face_plan, MPI_COMM_WORLD);
                 MPI_Send(&data1, 1, MPI_AINT, rank, tag::remote_face_plan, MPI_COMM_WORLD);
-                _remote_faces.emplace_back(rank, params, index, neighbs.direction.i_face(i_side),
-                                           _remote_face_data + remote_face_start, remote_face_start);
-                HEXED_ASSERT(remote_face_start <= win_size, "Remote face memory size exceeded.")
+                _remote_faces.emplace_back(rank, params, index, neighbs.direction.i_face(i_side));
                 faces.emplace_back(&_remote_faces.back().face());
+                double* d = faces.back()->fqpoint_data().data();
+                _kernel_remote_face_data[0][rank].face_data.push_back(d);
                 HEXED_ASSERT(!faces.back()->connected(), "Remote face already connected.")
+                ++_kernel_remote_face_data[0][rank].n_faces;
                 ++n_cons[rank];
                 printers::log("end send remote face request\n");
               }
@@ -2050,6 +2036,12 @@ void Accessible_mesh::connect_new() {
             Element& elem = *Tree::Address(params.n_dim, world_rank(), data1).local().elem;
             int host_rank = data0[1];
             _remote_faces.emplace_back(host_rank, elem.face(data0[0]));
+            if (!_kernel_remote_face_data[1].count(send_rank)) {
+              _kernel_remote_face_data[1][send_rank] = {.n_faces = 0};
+            }
+            double* d = _remote_faces.back().face().fqpoint_data().data();
+            _kernel_remote_face_data[1][send_rank].face_data.push_back(d);
+            ++_kernel_remote_face_data[1][send_rank].n_faces;
             ++n_cons;
           } else {
             HEXED_THROW("unrecognized tag")
@@ -2060,6 +2052,17 @@ void Accessible_mesh::connect_new() {
     }
     #endif
   }
+  // don't need space for normal storage because that won't be sent at the same time as state/flux data
+  int face_size = params.n_face_qpoint()*std::max(2*params.n_var, params.n_dim + params.n_advection(params.row_size));
+  _remote_face_buffer.resize(_remote_faces.size()*face_size);
+  Int buf_start = 0;
+  for (int i = 0; i < 2; ++i) {
+    for (auto& pair : _kernel_remote_face_data[i]) {
+      pair.second.buffer = _remote_face_buffer.data() + buf_start;
+      buf_start += pair.second.n_faces*face_size;
+    }
+  }
+  HEXED_ASSERT(buf_start == (Int)_remote_face_buffer.size(), "incorrect buffer size")
   printers::log("end connect new\n");
 }
 
@@ -3004,8 +3007,8 @@ Accessible_mesh::Masked_mesh::Masked_mesh(Accessible_mesh& mesh, const Basis& ba
     .car_elems = _masked_car_elems.slice,
     .def_elems = _masked_def_elems.slice,
     .elems = _masked_elems.slice,
-    .window = mesh._remote_face_window,
     .is_distributed = mesh.is_distributed(),
+    .remote_face_data = mesh._kernel_remote_face_data,
   }
 {
   #if !HEXED_USE_MPI
@@ -3039,12 +3042,7 @@ Accessible_mesh::Masked_mesh::Masked_mesh(Accessible_mesh& mesh, const Basis& ba
     }
     if (kernel_mesh.face_refinements.back().empty()) kernel_mesh.face_refinements.pop_back();
   }
-  kernel_mesh.remote_faces.clear();
-  for (auto& rf : mesh._remote_faces) {
-    if (!rf.is_associated() && rf.mask() >= mesh._mask_levels) {
-      kernel_mesh.remote_faces.push_back({rf.face().fqpoint_data().data(), rf.rank(), rf.displacement()});
-    }
-  }
+  kernel_mesh.requests.resize(mesh._kernel_remote_face_data[0].size() + mesh._kernel_remote_face_data[1].size());
   ++mesh._mask_levels;
 }
 
@@ -3088,13 +3086,7 @@ next::Sequence<Boundary_connection&> Accessible_mesh::boundary_connections() {
 }
 
 void Accessible_mesh::transfer_face_data(bool direction, Int start, Int stop) {
-  #if HEXED_USE_MPI
-  if (is_distributed()) {
-    MPI_Win_fence(0, _remote_face_window);
-    for (Remote_face& rf : _remote_faces) rf.transfer(direction, start, stop, _remote_face_window);
-    MPI_Win_fence(0, _remote_face_window);
-  }
-  #endif
+  for (Remote_face& rf : _remote_faces) rf.transfer(direction, start, stop);
 }
 
 Storage_params read_params(std::string file_name) {

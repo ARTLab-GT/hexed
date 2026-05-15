@@ -5,10 +5,9 @@
 
 namespace hexed {
 
-Remote_face::Remote_face(int rank, Storage_params params, Int i_elem, int i_face, double* data, Int& displacement)
+Remote_face::Remote_face(int rank, Storage_params params, Int i_elem, int i_face)
 : _rank{rank}
 , _i_elem{i_elem}
-, _displacement{displacement}
 , _is_assoc{true}
 , _mask{-1}
 , _area{-1.}
@@ -22,11 +21,10 @@ Remote_face::Remote_face(int rank, Storage_params params, Int i_elem, int i_face
   MPI_Recv(&_mask, 1, MPI_INT, _rank, tag::rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   MPI_Recv(&_area, 1, MPI_DOUBLE, _rank, tag::rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   MPI_Recv(&is_def, 1, MPI_INT, _rank, tag::rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-  MPI_Send(&displacement, 1, mpi_Int, _rank, tag::rf_construct, MPI_COMM_WORLD);
+  MPI_Send(nullptr, 0, MPI_INT, _rank, tag::rf_construct, MPI_COMM_WORLD);
   #endif
-  _associated = std::make_unique<Face>(params, i_face/2, i_face%2, is_def, data);
+  _associated = std::make_unique<Face>(params, i_face/2, i_face%2, is_def);
   _associated->associate(*this);
-  displacement += params.face_size(is_def, true);
 }
 
 Int get_index(Face& f) {
@@ -51,7 +49,7 @@ Remote_face::Remote_face(int rank, Face& f)
   MPI_Send(&_area, 1, MPI_DOUBLE, _rank, tag::rf_construct, MPI_COMM_WORLD);
   int is_def = f.is_deformed();
   MPI_Send(&is_def, 1, MPI_INT, _rank, tag::rf_construct, MPI_COMM_WORLD);
-  MPI_Recv(&_displacement, 1, mpi_Int, _rank, tag::rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  MPI_Recv(nullptr, 0, MPI_INT, _rank, tag::rf_construct, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   #endif
 }
 
@@ -69,19 +67,16 @@ bool Remote_face::is_associated() const {return _is_assoc;}
 int Remote_face::mask() const {return _mask;}
 double Remote_face::nominal_area() const {return _area;}
 
-#if HEXED_USE_MPI
-void Remote_face::transfer(bool direction, Int start, Int stop, MPI_Win win) {
+void Remote_face::transfer(bool direction, Int start, Int stop) {
+  #if HEXED_USE_MPI
   HEXED_ASSERT(_associated || _connected, "no face")
   Array<double> arr = face().fqpoint_data()(start, stop);
-  Int disp = _displacement + start*face().storage_params().n_face_qpoint();
-  if (!_associated) {
-    if (direction) {
-      MPI_Get(arr.data(), arr.size(), MPI_DOUBLE, _rank, disp, arr.size(), MPI_DOUBLE, win);
-    } else {
-      MPI_Put(arr.data(), arr.size(), MPI_DOUBLE, _rank, disp, arr.size(), MPI_DOUBLE, win);
-    }
+  if (direction == bool(_associated)) {
+    MPI_Send(arr.data(), arr.size(), MPI_DOUBLE, _rank, tag::send_face_data, MPI_COMM_WORLD);
+  } else {
+    MPI_Recv(arr.data(), arr.size(), MPI_DOUBLE, _rank, tag::send_face_data, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   }
+  #endif
 }
-#endif
 
 }

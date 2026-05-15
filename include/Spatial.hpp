@@ -287,36 +287,47 @@ class Spatial {
   };
 
   template <int n_dim, int row_size>
-  class Transfer_face_data : public Kernel<Kernel_remote_face> {
+  class Transfer_face_data : public Kernel<int> {
     static constexpr int _n_var = std::max(Pde_templ<n_dim, row_size>::n_extrap, Pde_templ<n_dim, row_size>::n_update);
     bool _direction;
-    bool _offset;
+    bool _which_transfer [2];
     int _n_var_storage;
-    Window_t _window;
+    std::array<std::map<int, Remote_face_data>, 2>& _remote_faces;
+    std::vector<Request_t>& _requests;
 
     public:
-    Transfer_face_data(bool direction, bool offset, int n_var_storage, Window_t window)
-    : _direction{direction}, _offset{offset}, _n_var_storage{n_var_storage}, _window{window}
+    Transfer_face_data(bool direction, bool conv, bool diff, int n_var_storage, std::array<std::map<int, Remote_face_data>, 2>& remote_faces, std::vector<Request_t>& requests)
+    : _direction{direction}, _which_transfer{conv, diff}, _n_var_storage{n_var_storage}, _remote_faces{remote_faces}, _requests{requests}
     {}
 
-    virtual void operator()(Sequence<Kernel_remote_face>& remote_faces) {
+    virtual void operator()(Sequence<int>&) { // takes dummy sequence since that's what the Kernel base class expects
       #if HEXED_USE_MPI
       constexpr int nfq = math::pow(row_size, n_dim - 1);
-      int assertion = MPI_MODE_NOPRECEDE;
-      if (_direction) assertion |= MPI_MODE_NOPUT;
-      MPI_Win_fence(assertion, _window);
-      for (int i_rf = 0; i_rf < remote_faces.size(); ++i_rf) {
-        Kernel_remote_face rf = remote_faces[i_rf];
-        Int disp = rf.displacement + _offset*_n_var_storage*nfq;
-        double* data = rf.data + _offset*_n_var_storage*nfq;
-        int sz = _n_var*nfq;
-        if (_direction) {
-          MPI_Get(data, sz, MPI_DOUBLE, rf.rank, disp, sz, MPI_DOUBLE, _window);
-        } else {
-          MPI_Put(data, sz, MPI_DOUBLE, rf.rank, disp, sz, MPI_DOUBLE, _window);
+      const int copy_start = (!_which_transfer[0])*_n_var_storage*nfq;
+      const int copy_sz = ((_which_transfer[0] && _which_transfer[1])*_n_var_storage + _n_var)*nfq;
+      Int i_request = 0;
+      for (auto& pair : _remote_faces[_direction]) {
+        MPI_Irecv(pair.second.buffer, pair.second.n_faces*copy_sz, MPI_DOUBLE, pair.first, tag::send_face_data,
+                  MPI_COMM_WORLD, &_requests[i_request++]);
+      }
+      for (auto& pair : _remote_faces[!_direction]) {
+        Int n_faces = pair.second.n_faces;
+        for (int i_face = 0; i_face < n_faces; ++i_face) {
+          double* data = pair.second.face_data[i_face] + copy_start;
+          double* buf_data = pair.second.buffer + i_face*copy_sz;
+          std::memcpy(buf_data, data, copy_sz*sizeof(double));
+        }
+        MPI_Isend(pair.second.buffer, n_faces*copy_sz, MPI_DOUBLE, pair.first, tag::send_face_data, MPI_COMM_WORLD,
+                  &_requests[i_request++]);
+      }
+      MPI_Waitall(_requests.size(), _requests.data(), MPI_STATUSES_IGNORE);
+      for (auto& pair : _remote_faces[_direction]) {
+        for (int i_face = 0; i_face < pair.second.n_faces; ++i_face) {
+          double* data = pair.second.face_data[i_face] + copy_start;
+          double* buf_data = pair.second.buffer + i_face*copy_sz;
+          std::memcpy(data, buf_data, copy_sz*sizeof(double));
         }
       }
-      MPI_Win_fence(MPI_MODE_NOSUCCEED | MPI_MODE_NOSTORE, _window);
       #endif
     }
   };
