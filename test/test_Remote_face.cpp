@@ -5,8 +5,7 @@ TEST_CASE("Remote_face") {
   hexed::Storage_params params {1, 4, 2, hexed::config::max_row_size};
   SECTION("associated") {
     if (hexed::world_size() > 2 && hexed::world_rank() == 1) {
-      hexed::Int displacement = 0;
-      hexed::Remote_face rf(2, params, 60, 2, nullptr, displacement);
+      hexed::Remote_face rf(2, params, 60, 2);
       REQUIRE(rf.rank() == 2);
       REQUIRE(rf.element_index() == 60);
       REQUIRE(rf.face().i_face() == 2);

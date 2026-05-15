@@ -24,8 +24,6 @@ struct Kernel_mesh {
   std::vector<Hard_kernel_connection> car_connections;
   std::vector<Hard_kernel_connection> def_connections;
   std::vector<std::vector<Kernel_face_refinement>> face_refinements;
-  std::vector<Kernel_remote_face> remote_faces;
-  Window_t window;
   bool is_distributed;
   std::array<std::map<int/*rank*/, Remote_face_data>, 2> remote_face_data;
   std::vector<Request_t> requests;

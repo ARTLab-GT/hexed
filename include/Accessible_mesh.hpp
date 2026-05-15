@@ -30,8 +30,6 @@ class Accessible_mesh : public Mesh {
   std::vector<Remote_face> _remote_faces;
   std::array<std::map<int/*rank*/, Remote_face_data>, 2/*connected, associated*/> _kernel_remote_face_data;
   std::vector<double> _remote_face_buffer;
-  double* _remote_face_data;
-  Window_t _remote_face_window;
   std::shared_ptr<Surface_geom> surf_geom;
   std::array<std::vector<Mortal_ptr<Neighbor_connection>>, 3> _extrude_cons;
   Tree::Container _container;
