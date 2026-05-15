@@ -692,7 +692,7 @@ bool Solver::update_art_visc_smoothness() {
   for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
     double* state = elements[i_elem].state();
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
-      double scale = sqrt(2*state[nd*nq + i_qpoint]*state[(nd + 1)*nq + i_qpoint]);
+      double scale = std::sqrt(2*state[nd*nq + i_qpoint]*state[(nd + 1)*nq + i_qpoint]);
       for (int i_dim = 0; i_dim < nd; ++i_dim) {
         state[i_dim*nq + i_qpoint] /= scale;
       }
@@ -805,7 +805,7 @@ bool Solver::update_art_visc_smoothness() {
     double* wall_dist = elements[i_elem].laplacian_av_coef();
     double volume = math::pow(elements[i_elem].nominal_size(), nd);
     double avg_av = 0;
-    double max_scale = 0;
+    double compare = 0;
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
       double l = wall_shock_width + wall_dist[i_qpoint]*shock_width_growth;
       double f = mult*forcing[i_qpoint];
@@ -815,13 +815,15 @@ bool Solver::update_art_visc_smoothness() {
       is_ok = is_ok && std::isfinite(new_av);
       avg_av += av[i_qpoint]*qpoint_weights(i_qpoint);
       // put the flow state back how we found it
-      double scale = sqrt(2*state[nd*nq + i_qpoint]*state[(nd + 1)*nq + i_qpoint]);
-      max_scale = std::max(max_scale, l*scale);
+      double scale = std::sqrt(2*state[nd*nq + i_qpoint]*state[(nd + 1)*nq + i_qpoint]);
+      double mmtm_sq = 0;
       for (int i_dim = 0; i_dim < nd; ++i_dim) {
         state[i_dim*nq + i_qpoint] *= scale;
+        mmtm_sq += state[i_dim*nq + i_qpoint]*state[i_dim*nq + i_qpoint];
       }
+      compare = std::max(compare, l*std::sqrt(mmtm_sq + .01*scale));
     }
-    elements[i_elem].has_shock = avg_av > thresh*max_scale;
+    elements[i_elem].has_shock = avg_av > thresh*compare;
   }
   _namespace->assign("art_visc_residual", std::sqrt(resid));
   // update the face state

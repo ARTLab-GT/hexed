@@ -103,7 +103,7 @@ av_advect_max_safety = .7
 {"Like \ref max_safety, but for artificial viscosity diffusion equation."}
 av_diff_max_safety = .5
 {"Like \ref max_safety, but for the Eikonal equation for computing wall distance."}
-wall_dist_max_safety = .7
+wall_dist_max_safety = .4
 {"Like \ref max_safety, but for the diffusion equation used for fixing nonphysical flow states."}
 fix_nonphysical_max_safety = .2
 {"Safety factor on the computation of the Chebyshev acceleration time steps which is independent of the PDE being solved or its respective time step safety factor.
@@ -120,11 +120,11 @@ Each "iteration" consists of updating the wall distance gradient and then runnin
 \ref n_wall_dist_inner_iters iterations of a \ref n_cheby_wall_dist -stage Chebyshev scheme."}
 wall_dist_iters_update = 10
 {"Number of Chebyshev stages to use for the wall distance equation."}
-n_cheby_wall_dist = 10
+n_cheby_wall_dist = 8
 {"Number of iterations of the wall distance equation to run in between updates to the gradient.
 Updating the gradient too frequently can cause instability,
 whereas not updating it frequently enough will cause slow convergence."}
-n_wall_dist_inner_iters = 100
+n_wall_dist_inner_iters = 200
 
 {"
 Maximum allowable time step.
@@ -605,7 +605,7 @@ Like \ref final_refine_if, this is also anisotropic.
 final_unrefine_if = {(!has_wall & (ref_level > init_ref_level))}
 
 {"The minimum ratio of the element size to the shock capturing width in \ref shock_adapt_freq "shock refinement"."}
-shock_refinement_floor = 1.5
+shock_refinement_floor = 2.
 {"For the purpose of shock refinement, elements will be considered to have shocks if their artificial viscosity forcing
 exceeds `shock_refinement_threshold` times the local shock capturing width times the local flow speed."}
 shock_refinement_threshold = 1e-2
