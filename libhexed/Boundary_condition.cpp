@@ -60,7 +60,7 @@ void Riemann_invariants::apply_state(Boundary_connection& con) {
     Array<double> n({nd});
     n = normal.column(i_qpoint);
     n *= sign/n.norm();
-    double accoustic [2];
+    double accoustic [2] {};
     double entropy = 0;
     Array<double> veloc_tang({nd});
     double nrml_mach;
