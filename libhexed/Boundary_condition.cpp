@@ -70,7 +70,6 @@ void Riemann_invariants::apply_state(Boundary_connection& con) {
       Array<double> veloc({nd});
       veloc = state(i_side)(0, nd)/mass;
       double kin_ener = .5*mass*veloc.norm_squared();
-      if (_turb == k_omega) kin_ener += state(i_side)[nd + 2];
       double int_ener = state(i_side)[nd + 1] - kin_ener;
       double sound_speed = std::sqrt(std::max(1e-10*kin_ener, 1.4*0.4*int_ener)/mass);
       double nrml_veloc = (veloc*n).sum();
@@ -144,7 +143,6 @@ void Pressure_outflow::apply_state(Boundary_connection& con) {
     Mat<> mmtm = inside(Eigen::seqN(0, params.n_dim));
     double nrml_veloc = mmtm.dot(n)/inside(params.n_dim)/n.norm();
     double kin_ener = .5*mmtm.squaredNorm()/inside(params.n_dim);
-    if (_turb == k_omega) kin_ener += inside(params.n_dim + 2)/inside(params.n_dim);
     double pres = std::max(.4*(inside(params.n_dim + 1) - kin_ener), 0.);
     double sound_speed = std::sqrt(1.4*pres/inside(params.n_dim));
     double outflow_mach = nrml_veloc*sign/sound_speed;

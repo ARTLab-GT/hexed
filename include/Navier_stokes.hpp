@@ -74,7 +74,6 @@ class Navier_stokes {
     static Mat<n_extrap> grad_vars(Mat<n_extrap> extrap_vars) {
       #if !HEXED_LAMINAR_CONSERVED_GRAD
       extrap_vars(n_dim + 1) -= .5*extrap_vars(Eigen::seqN(0, n_dim)).squaredNorm()/extrap_vars(n_dim);
-      if constexpr (turb == k_omega) extrap_vars(n_dim + 1) -= extrap_vars(n_dim + 2);
       double mass = extrap_vars(n_dim);
       extrap_vars /= mass;
       extrap_vars(n_dim) = mass;
@@ -148,7 +147,6 @@ class Navier_stokes {
         double spec_heat_v = constants::specific_gas_air/(heat_rat - 1.);
         int_ener = state(i_energy) - kin_ener;
         if constexpr (turb == k_omega) {
-          int_ener -= state(i_turb_kin_ener);
           // taking abs ensures that this will never be negative
           // and makes the probability that they are exactly 0 very low, which is good cause we have to divide by them
           real_turb_diss = std::exp(state(i_turb_diss)/mass);
@@ -226,6 +224,7 @@ class Navier_stokes {
                                     + beta_s*(mass*_eq._std_amb*_eq._stke_amb - real_turb_diss*state(i_turb_kin_ener));
           source(i_turb_diss) = alpha*prod_per_k + grad_omega_source + grad_k_omega_source
                                 + beta*mass*(_eq._std_amb*_eq._std_amb/real_turb_diss - real_turb_diss);
+          source(i_energy) = -source(i_turb_kin_ener);
         }
 
         flux_diff_phys(seq, all) = -stress;
