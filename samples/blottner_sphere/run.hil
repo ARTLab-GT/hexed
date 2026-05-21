@@ -30,8 +30,5 @@ monitor_vars = {heating_rate = heating_rate;}
 contour0 = {pos0 + 1e-8}
 contour1 = {pos1 - pos2}
 contour2 = {wall_distance - 1e-4}
-vis_field = false
 
 $simulate
-vis_field = true
-visualize

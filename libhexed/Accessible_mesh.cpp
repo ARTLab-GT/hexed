@@ -1117,6 +1117,14 @@ void Accessible_mesh::_fit_surface() {
     elem_view[i_elem].remember_pos();
     elem_view[i_elem].tree->set_status(1);
   }
+  // remember edge positions in case the edges they're glued to get sent to other ranks
+  #pragma omp parallel for
+  for (auto& face : faces_3d) {
+    for (int i_edge = 0; i_edge < 4; ++i_edge) {
+      auto& edge = face.edge(i_edge);
+      if (edge.glued()) edge.set_points(edge.points());
+    }
+  }
   {
     auto new_all_verts = _blocks.verts();
     #pragma omp parallel for
