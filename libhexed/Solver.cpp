@@ -409,7 +409,7 @@ void Solver::write_state(std::string file_name) {
 void Solver::calc_jacobian() {
   Stopwatch_tree::Starter starter(stopwatch["jacobian calculation"]);
   _preti_masks = acc_mesh->preti_masks(basis, _namespace->get<int>("preti"));
-  // compute element jacobians
+  // compute element jacobians and face normal vectors
   auto& elements = acc_mesh->elements();
   #if !HEXED_USE_MPI
   #pragma omp parallel for
@@ -434,13 +434,16 @@ void Solver::calc_jacobian() {
       }
     }
   }
+  // transfer normal data for remote faces
   int offset = params.face_normal_offset(params.n_dim, params.n_var, params.row_size);
-  // note that for Cartesian faces, the indices are out of bounds so the transfer does nothing
+  // transfer face jacobian data for remote faces that are also coarse faces for face refinements
   acc_mesh->transfer_face_data(false, offset, offset + params.n_dim);
   acc_mesh->transfer_face_data(false, 0, 2*params.n_var);
-  // do some extra work to make sure each face knows its normal vectors
+  // prolong face jacobian data for refined faces
   compute_prolong(_preti_masks[0]->kernel_mesh, 0, 0);
   compute_prolong(_preti_masks[0]->kernel_mesh, 0, 1);
+  // for refined faces, compute normals from prolonged face jacobians,
+  // because jacobians can be prolonged exactly whereas normal may have errors
   auto face_refs = acc_mesh->face_refinements();
   #if !HEXED_USE_MPI
   #pragma omp parallel for
