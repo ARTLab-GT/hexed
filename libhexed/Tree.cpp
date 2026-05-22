@@ -1896,7 +1896,8 @@ void Tree::_interchange_aniso_ref() {
     if (!_storage.reader().child_addr(i_child).is_local()) return;
     auto child = _storage.child_ptr(i_child);
     for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
-      allowed = allowed && !child->_get_connection(i_face);
+      // be sure we don't delete a tree that is participating in a graft connection or is the root of a shape tree
+      allowed = allowed && !child->_get_connection(i_face) && child->get_status() == unprocessed;
     }
     for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
       bool ref = child->is_refined(i_dim);
@@ -1948,6 +1949,8 @@ void Tree::_collapse_aniso_ref() {
       if (!_storage.reader().child_addr(i_child).is_local()) return;
       auto child = _storage.child_ptr(i_child);
       if (child->is_leaf()) return;
+      // be sure we don't delete the root of a deformed element shape tree
+      if (child->get_status() != unprocessed) return;
       for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
         if (child->_get_connection(i_face)) return;
       }
