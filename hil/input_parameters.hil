@@ -105,7 +105,7 @@ av_diff_max_safety = .5
 {"Like \ref max_safety, but for the Eikonal equation for computing wall distance."}
 wall_dist_max_safety = .4
 {"Like \ref max_safety, but for the diffusion equation used for fixing nonphysical flow states."}
-fix_nonphysical_max_safety = .2
+fix_nonphysical_max_safety = .4
 {"Safety factor on the computation of the Chebyshev acceleration time steps which is independent of the PDE being solved or its respective time step safety factor.
 Either this or the individual PDE safety factor being too large can cause instability."}
 cheby_safety = .9
@@ -455,7 +455,7 @@ adapt_freq = 10^4
 Every `shock_adapt_freq` iterations AMR will be performed only on elements that contain shocks.
 This helps maintain stability without allowing runaway refinement.
 "}
-shock_adapt_freq = 1000
+shock_adapt_freq = 5000
 
 {"
 Frequency with which to update wall roughness for RANS simulations.
@@ -988,7 +988,6 @@ ramping_initial_safety = 1e-3
 ramping_final_safety = 0.7
 ramp_freq = 100
 ramp_factor = 2.
-final_shock_adapt_freq = 1000
 ramp_if = {(iteration%ramp_freq == 0)}
 
 vortex_nondim_veloc = 0.3
