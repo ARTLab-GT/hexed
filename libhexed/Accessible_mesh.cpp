@@ -1117,6 +1117,14 @@ void Accessible_mesh::_fit_surface() {
     elem_view[i_elem].remember_pos();
     elem_view[i_elem].tree->set_status(1);
   }
+  // remember edge positions in case the edges they're glued to get sent to other ranks
+  #pragma omp parallel for
+  for (auto& face : faces_3d) {
+    for (int i_edge = 0; i_edge < 4; ++i_edge) {
+      auto& edge = face.edge(i_edge);
+      if (edge.glued()) edge.set_points(edge.points());
+    }
+  }
   {
     auto new_all_verts = _blocks.verts();
     #pragma omp parallel for
@@ -3484,6 +3492,16 @@ void Accessible_mesh::balance_load() {
       Tree::Info info = t.info();
       std::multiset<int> ranks;
       if (!info->any_parent()) return;
+      if (info->is_fake()) {
+        int rank = info->graft_child().info()->target_rank();
+        if (info->target_rank() != rank) {
+          MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
+          t.set_target_rank(rank);
+          changed = true;
+          MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
+        }
+        return;
+      }
       auto children = info.children();
       if (children.empty()) {
         // make sure that any complete set of element siblings is on the same rank to permit coarsening
@@ -3515,7 +3533,7 @@ void Accessible_mesh::balance_load() {
         }
       }
     };
-    _container.traverse([](Tree&){}, set_parent_ranks);
+    _container.traverse([](Tree&){}, set_parent_ranks, true);
     int send_buf = changed;
     MPI_Allreduce(&send_buf, &changed, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
     printers::log("end set_parent_ranks\n");

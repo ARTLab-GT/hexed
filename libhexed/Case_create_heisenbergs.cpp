@@ -542,6 +542,15 @@ void hexed::Case::_create_heisenbergs() {
   });
 
   /*"
+   * Writes performance data to `performance_report.txt`.
+   * Previous performance data files will be overwritten.
+  "*/
+  _create_heisenberg<std::string>("write_performance", true, [this]() {
+    _input.write_performance();
+    return "";
+  });
+
+  /*"
    * Writes the flow state to a file which can then be used in a future simulation using \ref read_state.
    * The file name will be `iterXXXXXXXXXX.state.h5` in the working directory, where the `X`s are replaced with the current iteration number.
    * Also creates a symlink `latest.state.h5` pointing to this file for convenience.

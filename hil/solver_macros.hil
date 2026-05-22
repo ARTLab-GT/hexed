@@ -267,6 +267,7 @@ write_iter = {
         write_mesh
         write_state
         write_status
+        write_performance
     }
     $$({case} + (iteration%write_freq == 0 & hexed_time_step_done))
 }
@@ -307,6 +308,7 @@ setup_io = {
 
 hexed_ramped = false
 set_ramping = {
+    final_shock_adapt_freq = shock_adapt_freq
     max_safety = ramping_initial_safety
     shock_adapt_freq = round(final_shock_adapt_freq*ramping_final_safety/max_safety)
     iterate = iterate + {

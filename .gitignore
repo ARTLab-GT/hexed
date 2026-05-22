@@ -13,4 +13,5 @@ resolution.hil
 *results.png
 *.xmf
 *.h5
+*.vtkhdf
 *.FCBak
