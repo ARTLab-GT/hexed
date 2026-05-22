@@ -157,11 +157,17 @@ void Element::set_jacobian(const Basis& basis) {
             qpoint_jac(j_dim, k_dim) = face_jac(i_qpoint, j_dim*n_dim + k_dim);
           }
         }
+        auto& f = face(2*i_dim + sign);
         for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
-          qpoint_jac(Eigen::all, i_dim).setUnit(j_dim);
+          qpoint_jac(all, i_dim).setUnit(j_dim);
           HEXED_ASSERT(face(2*i_dim + sign).normal().shape()[0] == n_dim, "normal has wrong size")
-          face(2*i_dim + sign).normal()(j_dim)[i_qpoint] = qpoint_jac.determinant();
+          f.normal()(j_dim)[i_qpoint] = qpoint_jac.determinant();
           HEXED_ASSERT(std::isfinite(face(2*i_dim + sign).normal()(j_dim)[i_qpoint]), "non-finite normal")
+        }
+        // for faces that might have hanging nodes, write the actual jacobian so that it can be interpolated exactly
+        if (f.face_ref_fine() || f.remote_face_connected()) {
+          if (n_dim >= 2) f.flow_state()(0)(0, n_dim).column(i_qpoint).vector() = qpoint_jac(all, (i_dim + 1)%n_dim);
+          if (n_dim == 3) f.flow_state()(1)(0, n_dim).column(i_qpoint).vector() = qpoint_jac(all, (i_dim + 2)%n_dim);
         }
       }
     }

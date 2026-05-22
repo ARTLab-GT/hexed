@@ -437,24 +437,29 @@ void Solver::calc_jacobian() {
   int offset = params.face_normal_offset(params.n_dim, params.n_var, params.row_size);
   // note that for Cartesian faces, the indices are out of bounds so the transfer does nothing
   acc_mesh->transfer_face_data(false, offset, offset + params.n_dim);
+  acc_mesh->transfer_face_data(false, 0, 2*params.n_var);
   // do some extra work to make sure each face knows its normal vectors
+  compute_prolong(_preti_masks[0]->kernel_mesh, 0, 0);
+  compute_prolong(_preti_masks[0]->kernel_mesh, 0, 1);
   auto face_refs = acc_mesh->face_refinements();
   #if !HEXED_USE_MPI
   #pragma omp parallel for
   #endif
   for (auto& vec : face_refs) {
     for (auto& ref : vec) if (ref.is_deformed()) {
-      ref.coarse().flow_state()(1)(0, params.n_dim) = ref.coarse().normal();
-    }
-  }
-  compute_prolong(_preti_masks[0]->kernel_mesh, 0, 1);
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for
-  #endif
-  for (auto& vec : face_refs) {
-    for (auto& ref : vec) if (ref.is_deformed()) {
       for (int i_fine = 0; i_fine < 2; ++i_fine) {
-        ref.fine()[i_fine]->normal() = ref.fine()[i_fine]->flow_state()(1)(0, params.n_dim);
+        Face* fine = ref.fine()[i_fine];
+        for (int i_qpoint = 0; i_qpoint < params.n_face_qpoint(); ++i_qpoint) {
+          if (params.n_dim == 2) {
+            fine->normal()( fine->i_dim())[i_qpoint] =  fine->flow_state()(0)(!fine->i_dim())[i_qpoint];
+            fine->normal()(!fine->i_dim())[i_qpoint] = -fine->flow_state()(0)( fine->i_dim())[i_qpoint];
+          }
+          if (params.n_dim == 3) {
+            Mat<3> vec0 = fine->flow_state()(0)(0, 3).column(i_qpoint).vector();
+            Mat<3> vec1 = fine->flow_state()(1)(0, 3).column(i_qpoint).vector();
+            fine->normal().column(i_qpoint).vector() = vec0.cross(vec1);
+          }
+        }
       }
     }
   }
