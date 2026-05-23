@@ -152,7 +152,7 @@ void Pressure_outflow::apply_state(Boundary_connection& con) {
     if (outflow_mach < 0) ghost(Eigen::seqN(0, params.n_dim)) = -mmtm; // prevent inflow
     state_cache(0, params.n_dim).column(i_qpoint).vector() = mmtm/inside(params.n_dim);
     state_cache(params.n_dim)[i_qpoint] = outflow_mach;
-    // write to ghost flux
+    // write to ghost state
     for (int i_var = 0; i_var < params.n_var; ++i_var) {
       ghost_state(i_var)[i_qpoint] = ghost(i_var);
     }
