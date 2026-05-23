@@ -1054,8 +1054,9 @@ void Solver::update() {
         Stopwatch_tree::Starter starter(stopwatch["flow equations"]["difference limiting final"]);
         stopwatch["flow equations"]["difference limiting final"].work_units_completed += elems.size();
         #endif
+        int changed = 0;
         #if !HEXED_USE_MPI
-        #pragma omp parallel for
+        #pragma omp parallel for reduction(||:changed)
         #endif
         for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
           double* data = elems[i_elem].state();
@@ -1065,12 +1066,18 @@ void Solver::update() {
             double n = normalization[i_var];
             for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
               double& state = data[i_var*n_qpoint + i_qpoint];
-              double old = data[offset + i_var*n_qpoint + i_qpoint];;
+              double old = data[offset + i_var*n_qpoint + i_qpoint];
+              changed = changed || !(std::abs(state - old) < n);
               double diff = std::isfinite(state) ? std::max(-n, std::min(n, state - old)) : 0.;
               state = old + diff;
             }
           }
         }
+        #if HEXED_USE_MPI
+        int send_buf = changed;
+        MPI_Allreduce(&send_buf, &changed, 1,  MPI_INT, MPI_LOR, MPI_COMM_WORLD);
+        #endif
+        if (changed) compute_write_face(km);
       }
       stopwatch["flow equations"].pause();
       fix_nonphysical();
