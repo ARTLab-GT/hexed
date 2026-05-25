@@ -351,7 +351,7 @@ void No_slip::set_prescribed(Interpreter& inter, Boundary_connection& con) {
     Array<double> flux = con.flux_cache();
     Array<double> normal = con.normal();
     double area = con.inside().nominal_area();
-    bool local = inter.variables->get<int>("local_roughness");
+    bool local = inter.variables->get<int>("local_roughness") && inter.variables->get<int>("adaptive_roughness");
     if (local) {
       double max_rough = inter.variables->get<double>("hexed_max_roughness");
       double max_plus = inter.variables->get<double>("max_roughness_plus");

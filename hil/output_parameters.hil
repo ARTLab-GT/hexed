@@ -54,6 +54,20 @@ air_const_prandtl_conductivity = {ref_value = heat_rat/(heat_rat - 1.)*specific_
 {"Prandtl number to use in \ref air_const_prandtl_conductivity."}
 const_prandtl = .72
 
+{"
+Conversion factor for determining a wall roughness from a mesh spacing.
+For smooth-wall simulations,
+most CFD codes set the wall boundary condition for \f$ \omega \f$ based on the mesh wall spacing
+according to the formula \f$ \omega_{w} = \frac{60\nu_w}{\beta_0 d_1^2} \f$ where \f$ d_1 \f$ is the wall spacing.
+In Hexed, we have not found this to be an effective way to accurately simulate smooth walls.
+However, in order to match a specific simulation with a known (and coarse) wall spacing,
+it may be necessary to exactly match their \f$ \omega_w \f$.
+To accomplish this, set \ref adaptive_roughness to \ref false and \ref surface_roughness to
+`roughness_per_spacing` times _their_ value of \f$ d_1 \f$
+(not the wall spacing that you use for you Hexed simulation).
+"}
+roughness_per_spacing = sqrt(4e4*0.0708/60.)
+
 {"\variable allow_refinement
 Created by the solver to indicate whether AMR sweeps are currently allowed to perform refinement.
 If \ref false, then they are only allowed to coarsen.

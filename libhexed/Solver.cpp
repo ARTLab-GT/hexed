@@ -1357,17 +1357,21 @@ void Solver::compute_spectral_uncertainty() {
 
 void Solver::update_bound_conds() {
   double max_rough = _max_roughness();
-  if (_namespace->get<int>("local_roughness")) {
-    _namespace->assign("hexed_max_roughness", max_rough);
-  } else {
-    std::string expr = "temperature = energy*(heat_rat - 1)/specific_gas_air; $transport_expr;"
-                       "inv_roughness = sqrt(sqrt(visc_stress0^2 + visc_stress1^2 + visc_stress2^2)/density)*density"
-                       "/(dynamic_viscosity*max_roughness_plus);";
-    bounds_surface(expr, 2*params.n_dim, 20);
-    if (_namespace->exists("max_surface_inv_roughness")) {
-      double rough = std::min(1./_namespace->get<double>("max_surface_inv_roughness"), max_rough);
-      _namespace->assign("hexed_surface_roughness", rough);
+  if (_namespace->get<int>("adaptive_roughness")) {
+    if (_namespace->get<int>("local_roughness")) {
+      _namespace->assign("hexed_max_roughness", max_rough);
+    } else {
+      std::string expr = "temperature = energy*(heat_rat - 1)/specific_gas_air; $transport_expr;"
+                         "inv_roughness = sqrt(sqrt(visc_stress0^2 + visc_stress1^2 + visc_stress2^2)/density)*density"
+                         "/(dynamic_viscosity*max_roughness_plus);";
+      bounds_surface(expr, 2*params.n_dim, 20);
+      if (_namespace->exists("max_surface_inv_roughness")) {
+        double rough = std::min(1./_namespace->get<double>("max_surface_inv_roughness"), max_rough);
+        _namespace->assign("hexed_surface_roughness", rough);
+      }
     }
+  } else {
+    _namespace->assign("hexed_surface_roughness", _namespace->get<double>("surface_roughness"));
   }
   auto inter {_interpreter()};
   auto bc_cons {acc_mesh->boundary_connections()};
@@ -1430,41 +1434,15 @@ bool Solver::is_physical() {
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
     double* data = elem.state();
-    double min_diss =  std::numeric_limits<double>::max()/10;
-    double max_diss = -std::numeric_limits<double>::max()/10;
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
       is_phys = is_phys && data[nd*nq + i_qpoint] > 0. && data[(nd + 1)*nq + i_qpoint] > 0.;
-      if (!(data[nd*nq + i_qpoint] > 0.)) {
-        printers::error("nonpositive density interior: ", data[nd*nq + i_qpoint], " ", world_rank(), "\n");
-      }
-      if (!(data[(nd + 1)*nq + i_qpoint] > 0.)) {
-        printers::error("nonpositive energy: interior: ", data[(nd + 1)*nq + i_qpoint], " ", world_rank(), "\n");
-      }
-      if (turb == k_omega) {
-        double diss = data[(nd + 3)*nq + i_qpoint]/data[nd*nq + i_qpoint];
-        min_diss = std::min(min_diss, diss);
-        max_diss = std::max(max_diss, diss);
-      }
     }
     for (int i_face = 0; i_face < 2*nd; ++i_face) {
       double* data = elem.face(i_face, false);
       for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
         is_phys = is_phys && data[nd*nfq + i_qpoint] > 0. && data[(nd + 1)*nfq + i_qpoint] > 0.;
-        if (!(data[nd*nfq + i_qpoint] > 0.)) {
-          printers::error("nonpositive density face: ", data[nd*nfq + i_qpoint], " ", world_rank(), "\n");
-        }
-        if (!(data[(nd + 1)*nfq + i_qpoint] > 0.)) {
-          printers::error("nonpositive energy face: ", data[(nd + 1)*nfq + i_qpoint], " ", world_rank(), "\n");
-        }
-        if (turb == k_omega) {
-          double diss = data[(nd + 3)*nfq + i_qpoint]/data[nd*nfq + i_qpoint];
-          min_diss = std::min(min_diss, diss);
-          max_diss = std::max(max_diss, diss);
-        }
       }
     }
-    //is_phys = is_phys && max_diss - min_diss < 100;
-    //HEXED_ASSERT(max_diss - min_diss < 100, str_cat("diss ratio too large: ", max_diss, " ", min_diss))
   }
   #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(&&:is_phys)
@@ -1508,7 +1486,6 @@ bool Solver::fix_nonphysical() {
     stopwatch["fix nonphysical"].start();
     if (world_rank() == 0) printers::info("\n");
   }
-  HEXED_THROW("foo")
   compute_write_face(_kernel_mesh());
   for (Int iter = 0, n_iters = std::numeric_limits<Int>::max(); iter < n_iters;) {
     HEXED_ASSERT(iter < 100'000, format_str("failed to fix nonphysical state in %i iterations", iter),
