@@ -183,6 +183,7 @@ class Navier_stokes {
         double total_conductivity = energy_cond;
 
         if constexpr (turb == k_omega) {
+          // the last term here is due to the third diagonal entry of the strain rate tensor being missing in 2D
           double strain_term = (strain_rate - 1./3.*divergence*identity).squaredNorm() + (3 - n_dim)*divergence*divergence/9;
           double omega_hat = std::max(real_turb_diss, c_lim*std::sqrt(2*strain_term/beta_s));
           total_conductivity += heat_rat*mass*k_bar/omega_hat/turb_prandtl;
