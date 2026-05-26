@@ -1,12 +1,3 @@
-{"
-Ratio of specific heats, \f$\gamma = \frac{c_p}{c_v}\f$.
-\warning You may __not__ modify this value.
-Unfortunately, the value of 1.4 has been hardcoded in several places, so changing `heat_rat` in the input file
-will not result in a correct simulation with a different \f$\gamma\f$.
-\todo Enable CPG simulations with modified `heat_rat`.
-"}
-heat_rat = 1.4
-
 force_global_time = false
 
 {"\variable n_dim

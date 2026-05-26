@@ -217,10 +217,12 @@ class Navier_stokes {
           debug_variables(0) = mass*k_bar/omega_hat;
           debug_vars_set = true;
           prod_per_k = std::min(prod_per_k, 1e4*mass*real_turb_diss);
-          double grad_dot = gradient(i_turb_kin_ener, all).dot(gradient(i_turb_diss, all));
+          Mat<n_dim_flux> grad_k = gradient(i_turb_kin_ener, all).transpose();
+          Mat<n_dim_flux> grad_omega = gradient(i_turb_diss, all).transpose();
+          double grad_dot = grad_k.dot(grad_omega);
           double grad_k_omega_source = std::max(sigma_do*mass/real_turb_diss*grad_dot, 0.);
           double grad_omega_source = (dyn_visc_coef + sigma*mass*k_bar/real_turb_diss)
-                                     *gradient(i_turb_diss, all).squaredNorm();
+                                     *grad_omega.squaredNorm();
           source(i_turb_kin_ener) = prod_per_k*k_bar
                                     + beta_s*(mass*_eq._std_amb*_eq._stke_amb - real_turb_diss*state(i_turb_kin_ener));
           source(i_turb_diss) = alpha*prod_per_k + grad_omega_source + grad_k_omega_source

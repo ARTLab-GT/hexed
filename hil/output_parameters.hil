@@ -7,6 +7,15 @@ So, to show the license, you can simply do `license` in an interactive session o
 "}
 license = newline + read {LICENSE.txt}
 
+{"
+Ratio of specific heats, \f$\gamma = \frac{c_p}{c_v}\f$.
+\warning You may __not__ modify this value.
+Unfortunately, the value of 1.4 has been hardcoded in several places, so changing `heat_rat` in the input file
+will not result in a correct simulation with a different \f$\gamma\f$.
+\todo Enable CPG simulations with modified `heat_rat`.
+"}
+heat_rat = 1.4
+
 {"`reference_value` used in \ref air_viscosity ."}
 air_visc_ref = 1.716e-5
 {"`reference_temperature` used in \ref air_viscosity ."}
