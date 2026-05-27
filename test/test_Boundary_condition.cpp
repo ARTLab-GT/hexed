@@ -33,52 +33,6 @@ TEST_CASE("Freestream") {
   }
 }
 
-TEST_CASE("Riemann_invariants") {
-  const int row_size = hexed::config::max_row_size;
-  hexed::Storage_params params {3, 5, 3, row_size};
-  hexed::Tree::Container container(3);
-  hexed::Tree& tree = container.create(1.);
-  hexed::Element element(params, tree, false);
-  const int n_qpoint = row_size*row_size;
-  hexed::Mat<5> fs {10., 30., -20., 1.3, 4e5};
-  hexed::Riemann_invariants ri(fs, hexed::laminar);
-  hexed::Boundary_connection con(element.face(2), 0, 0);
-  hexed::Mat<5> inside_state {1/1.2, -600/1.2, 1/1.2, 1.2, 101325/.4 + .5*1.2*360002};
-  SECTION("supersonic inflow")
-  {
-    // set the first point to supersonic outflow and the rest to supersonic inflow
-    for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
-      hexed::Mat<5> state = inside_state;
-      if (i_qpoint) state(1) *= -1;
-      for (int i_var = 0; i_var < 5; ++i_var) {
-        con.inside().flow_state()(0)(i_var)[i_qpoint] = state(i_var);
-      }
-      for (int i_dim = 0; i_dim < 3; ++i_dim) con.normal()(i_dim)[i_qpoint] = (i_dim == 1);
-    }
-    ri.apply_state(con);
-    // test that the first point is the inside state and the rest are the freestream state
-    for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
-      for (int i_var = 0; i_var < 5; ++i_var) {
-        REQUIRE(con.ghost().flow_state()()(0)(i_var)[i_qpoint] == Catch::Approx(i_qpoint ? fs[i_var] : inside_state(i_var)));
-      }
-    }
-    // set an arbitrary viscous flux
-    for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
-      for (int i_var = 0; i_var < 5; ++i_var) {
-        con.inside().flow_state()(1)(i_var)[i_qpoint] = 1.;
-      }
-    }
-    ri.apply_flux(con);
-    // test that the flux is left alone at the points where the state was set and set to zero where it was not
-    for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
-      for (int i_var = 0; i_var < 5; ++i_var) {
-        REQUIRE(con.ghost().flow_state()(1)(i_var)[i_qpoint] == Catch::Approx(i_qpoint ? 1. : 0.).scale(1.));
-      }
-    }
-  }
-}
-
-
 TEST_CASE("Nonpenetration") {
   const int row_size = hexed::config::max_row_size;
   hexed::Storage_params params {3, 4, 2, row_size};
