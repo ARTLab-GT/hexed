@@ -73,10 +73,9 @@ class Navier_stokes {
 
     static Mat<n_extrap> grad_vars(Mat<n_extrap> extrap_vars) {
       #if !HEXED_LAMINAR_CONSERVED_GRAD
-      extrap_vars(n_dim + 1) -= .5*extrap_vars(Eigen::seqN(0, n_dim)).squaredNorm()/extrap_vars(n_dim);
-      double mass = extrap_vars(n_dim);
-      extrap_vars /= mass;
-      extrap_vars(n_dim) = mass;
+      extrap_vars(Eigen::seqN(0, n_dim)) /= extrap_vars(n_dim);
+      extrap_vars(Eigen::seqN(n_dim + 1, n_extrap - (n_dim + 1))) /= extrap_vars(n_dim);
+      extrap_vars(n_dim + 1) -= .5*extrap_vars(Eigen::seqN(0, n_dim)).squaredNorm();
       #endif
       return extrap_vars;
     }
@@ -150,7 +149,7 @@ class Navier_stokes {
           // taking abs ensures that this will never be negative
           // and makes the probability that they are exactly 0 very low, which is good cause we have to divide by them
           turb_diss = std::exp(state(i_turb_diss)/mass);
-          stke = std::max(0., state(i_turb_kin_ener)/mass);
+          stke = std::abs(state(i_turb_kin_ener)/mass);
         }
         sqrt_temp = std::sqrt(std::max(int_ener/mass, 0.)/spec_heat_v);
         dyn_visc_coef = _eq.dyn_visc.coefficient(sqrt_temp);
