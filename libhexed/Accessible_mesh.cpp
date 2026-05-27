@@ -1117,6 +1117,14 @@ void Accessible_mesh::_fit_surface() {
     elem_view[i_elem].remember_pos();
     elem_view[i_elem].tree->set_status(1);
   }
+  // remember edge positions in case the edges they're glued to get sent to other ranks
+  #pragma omp parallel for
+  for (auto& face : faces_3d) {
+    for (int i_edge = 0; i_edge < 4; ++i_edge) {
+      auto& edge = face.edge(i_edge);
+      if (edge.glued()) edge.set_points(edge.points());
+    }
+  }
   {
     auto new_all_verts = _blocks.verts();
     #pragma omp parallel for
@@ -3458,8 +3466,6 @@ void Accessible_mesh::balance_load() {
   #if HEXED_USE_MPI
   printers::log("start balance_load\n");
   int vert_size = 3*params.n_vertices();
-  int state_size = (params.n_var + 3 + params.n_forcing + params.n_offset*params.n_advection(params.row_size))
-                   *params.n_qpoint();
   _is_distributed = true;
   _container.update_indices();
   Int n_elem = elems.size();
@@ -3486,6 +3492,16 @@ void Accessible_mesh::balance_load() {
       Tree::Info info = t.info();
       std::multiset<int> ranks;
       if (!info->any_parent()) return;
+      if (info->is_fake()) {
+        int rank = info->graft_child().info()->target_rank();
+        if (info->target_rank() != rank) {
+          MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
+          t.set_target_rank(rank);
+          changed = true;
+          MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
+        }
+        return;
+      }
       auto children = info.children();
       if (children.empty()) {
         // make sure that any complete set of element siblings is on the same rank to permit coarsening
@@ -3517,7 +3533,7 @@ void Accessible_mesh::balance_load() {
         }
       }
     };
-    _container.traverse([](Tree&){}, set_parent_ranks);
+    _container.traverse([](Tree&){}, set_parent_ranks, true);
     int send_buf = changed;
     MPI_Allreduce(&send_buf, &changed, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
     printers::log("end set_parent_ranks\n");
@@ -3546,7 +3562,7 @@ void Accessible_mesh::balance_load() {
           Array<Int> coords = elem.tree->coordinates();
           MPI_Send(coords.data(), coords.size(), mpi_Int, rank, tag::send_elem, MPI_COMM_WORLD);
           _container.send(t, rank);
-          MPI_Send(elem.state(), state_size, MPI_DOUBLE, rank, tag::send_elem, MPI_COMM_WORLD);
+          MPI_Send(elem.state(), elem.data_size(), MPI_DOUBLE, rank, tag::send_elem, MPI_COMM_WORLD);
           if (elem.deformed()) {
             Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
             auto& ac = elem.active_shape();
@@ -3608,7 +3624,8 @@ void Accessible_mesh::balance_load() {
         elem.record = 0;
         elem.refinement_floor() = data_light(0, params.n_dim);
         elem.has_shock = data_light[params.n_dim + 3];
-        MPI_Recv(elem.state(), state_size, MPI_DOUBLE, send_rank, tag::send_elem, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        MPI_Recv(elem.state(), elem.data_size(), MPI_DOUBLE, send_rank, tag::send_elem, MPI_COMM_WORLD,
+                 MPI_STATUS_IGNORE);
         if (elem.deformed()) {
           Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
           MPI_Recv(shape_data.data(), shape_data.size(), MPI_DOUBLE, send_rank, tag::send_shape, MPI_COMM_WORLD,

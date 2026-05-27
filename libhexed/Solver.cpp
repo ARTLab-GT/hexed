@@ -409,7 +409,7 @@ void Solver::write_state(std::string file_name) {
 void Solver::calc_jacobian() {
   Stopwatch_tree::Starter starter(stopwatch["jacobian calculation"]);
   _preti_masks = acc_mesh->preti_masks(basis, _namespace->get<int>("preti"));
-  // compute element jacobians
+  // compute element jacobians and face normal vectors
   auto& elements = acc_mesh->elements();
   #if !HEXED_USE_MPI
   #pragma omp parallel for
@@ -434,27 +434,35 @@ void Solver::calc_jacobian() {
       }
     }
   }
+  // transfer normal data for remote faces
   int offset = params.face_normal_offset(params.n_dim, params.n_var, params.row_size);
-  // note that for Cartesian faces, the indices are out of bounds so the transfer does nothing
+  // transfer face jacobian data for remote faces that are also coarse faces for face refinements
   acc_mesh->transfer_face_data(false, offset, offset + params.n_dim);
-  // do some extra work to make sure each face knows its normal vectors
+  acc_mesh->transfer_face_data(false, 0, 2*params.n_var);
+  // prolong face jacobian data for refined faces
+  compute_prolong(_preti_masks[0]->kernel_mesh, 0, 0);
+  compute_prolong(_preti_masks[0]->kernel_mesh, 0, 1);
+  // for refined faces, compute normals from prolonged face jacobians,
+  // because jacobians can be prolonged exactly whereas normal may have errors
   auto face_refs = acc_mesh->face_refinements();
   #if !HEXED_USE_MPI
   #pragma omp parallel for
   #endif
   for (auto& vec : face_refs) {
     for (auto& ref : vec) if (ref.is_deformed()) {
-      ref.coarse().flow_state()(1)(0, params.n_dim) = ref.coarse().normal();
-    }
-  }
-  compute_prolong(_preti_masks[0]->kernel_mesh, 0, 1);
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for
-  #endif
-  for (auto& vec : face_refs) {
-    for (auto& ref : vec) if (ref.is_deformed()) {
       for (int i_fine = 0; i_fine < 2; ++i_fine) {
-        ref.fine()[i_fine]->normal() = ref.fine()[i_fine]->flow_state()(1)(0, params.n_dim);
+        Face* fine = ref.fine()[i_fine];
+        for (int i_qpoint = 0; i_qpoint < params.n_face_qpoint(); ++i_qpoint) {
+          if (params.n_dim == 2) {
+            fine->normal()( fine->i_dim())[i_qpoint] =  fine->flow_state()(0)(!fine->i_dim())[i_qpoint];
+            fine->normal()(!fine->i_dim())[i_qpoint] = -fine->flow_state()(0)( fine->i_dim())[i_qpoint];
+          }
+          if (params.n_dim == 3) {
+            Mat<3> vec0 = fine->flow_state()(0)(0, 3).column(i_qpoint).vector();
+            Mat<3> vec1 = fine->flow_state()(1)(0, 3).column(i_qpoint).vector();
+            fine->normal().column(i_qpoint).vector() = vec0.cross(vec1);
+          }
+        }
       }
     }
   }
@@ -470,7 +478,6 @@ void Solver::calc_jacobian() {
     con.position() = elem.face_position(basis)(con.inside().i_dim())(con.inside().sign());
     if (con.inside().is_deformed()) con.ghost().normal() = con.inside().normal();
   }
-  //share_vertex_data(&Element::vertex_time_step_scale, false);
   // check that all the normals agree on both faces of every connection
   for (Neighbor_connection& con : acc_mesh->neighbor_connections(1)) {
     auto dir = con.get_direction();
@@ -1047,8 +1054,9 @@ void Solver::update() {
         Stopwatch_tree::Starter starter(stopwatch["flow equations"]["difference limiting final"]);
         stopwatch["flow equations"]["difference limiting final"].work_units_completed += elems.size();
         #endif
+        int changed = 0;
         #if !HEXED_USE_MPI
-        #pragma omp parallel for
+        #pragma omp parallel for reduction(||:changed)
         #endif
         for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
           double* data = elems[i_elem].state();
@@ -1058,12 +1066,18 @@ void Solver::update() {
             double n = normalization[i_var];
             for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
               double& state = data[i_var*n_qpoint + i_qpoint];
-              double old = data[offset + i_var*n_qpoint + i_qpoint];;
+              double old = data[offset + i_var*n_qpoint + i_qpoint];
+              changed = changed || !(std::abs(state - old) < n);
               double diff = std::isfinite(state) ? std::max(-n, std::min(n, state - old)) : 0.;
               state = old + diff;
             }
           }
         }
+        #if HEXED_USE_MPI
+        int send_buf = changed;
+        MPI_Allreduce(&send_buf, &changed, 1,  MPI_INT, MPI_LOR, MPI_COMM_WORLD);
+        #endif
+        if (changed) compute_write_face(km);
       }
       stopwatch["flow equations"].pause();
       fix_nonphysical();
@@ -1343,17 +1357,21 @@ void Solver::compute_spectral_uncertainty() {
 
 void Solver::update_bound_conds() {
   double max_rough = _max_roughness();
-  if (_namespace->get<int>("local_roughness")) {
-    _namespace->assign("hexed_max_roughness", max_rough);
-  } else {
-    std::string expr = "temperature = energy*(heat_rat - 1)/specific_gas_air; $transport_expr;"
-                       "inv_roughness = sqrt(sqrt(visc_stress0^2 + visc_stress1^2 + visc_stress2^2)/density)*density"
-                       "/(dynamic_viscosity*max_roughness_plus);";
-    bounds_surface(expr, 2*params.n_dim, 20);
-    if (_namespace->exists("max_surface_inv_roughness")) {
-      double rough = std::min(1./_namespace->get<double>("max_surface_inv_roughness"), max_rough);
-      _namespace->assign("hexed_surface_roughness", rough);
+  if (_namespace->get<int>("adaptive_roughness")) {
+    if (_namespace->get<int>("local_roughness")) {
+      _namespace->assign("hexed_max_roughness", max_rough);
+    } else {
+      std::string expr = "temperature = energy*(heat_rat - 1)/specific_gas_air; $transport_expr;"
+                         "inv_roughness = sqrt(sqrt(visc_stress0^2 + visc_stress1^2 + visc_stress2^2)/density)*density"
+                         "/(dynamic_viscosity*max_roughness_plus);";
+      bounds_surface(expr, 2*params.n_dim, 20);
+      if (_namespace->exists("max_surface_inv_roughness")) {
+        double rough = std::min(1./_namespace->get<double>("max_surface_inv_roughness"), max_rough);
+        _namespace->assign("hexed_surface_roughness", rough);
+      }
     }
+  } else {
+    _namespace->assign("hexed_surface_roughness", _namespace->get<double>("surface_roughness"));
   }
   auto inter {_interpreter()};
   auto bc_cons {acc_mesh->boundary_connections()};

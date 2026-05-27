@@ -1441,6 +1441,8 @@ void Tree::Container::update_indices() {
   Int i_elem = 0;
   for (auto& entry : _trees) {
     auto par = entry.second->info()->any_parent();
+    HEXED_ASSERT(!entry.second->info()->is_fake() || entry.second->info()->graft_child().is_local(),
+                 "Fake tree has remote children.")
     if (par) {
       n_recv += !par.is_local();
     } else {
@@ -1613,10 +1615,15 @@ void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction
                        "Incompatible coordinates in graft connection.")
         }
       }
-      Tree& parent0 = t0->_storage.reader().any_parent().local();
+      Info graft_parent = t0->_storage.reader().any_parent().info();
+      // We want to graft `fake_root` to the parent of t0.
+      // However, if t0 is grafted, we need to find the start of the graft list
+      // to make sure that `fake_root` doesn't end up as a graft child of one of its children,
+      // which would create infinite recursion in traversing functions.
+      while (graft_parent->is_graft_root()) graft_parent = graft_parent->any_parent().info();
+      Tree& parent0 = graft_parent.address().local();
       auto& win = parent0._storage.window_segment().window();
       std::shared_ptr<Tree> fake_root = std::make_shared<Tree>(win, n_dim, _root_sz, _orig, rl, coords);
-      // make `fake_root` a graft of the first tree's parent, but insert it at the top of the graft list
       fake_root->_storage.set_is_graft(true);
       fake_root->_storage.set_is_fake(true);
       if (parent0._storage.reader().graft_child()) {
@@ -1889,7 +1896,8 @@ void Tree::_interchange_aniso_ref() {
     if (!_storage.reader().child_addr(i_child).is_local()) return;
     auto child = _storage.child_ptr(i_child);
     for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
-      allowed = allowed && !child->_get_connection(i_face);
+      // be sure we don't delete a tree that is participating in a graft connection or is the root of a shape tree
+      allowed = allowed && !child->_get_connection(i_face) && child->get_status() == unprocessed;
     }
     for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
       bool ref = child->is_refined(i_dim);
@@ -1941,6 +1949,8 @@ void Tree::_collapse_aniso_ref() {
       if (!_storage.reader().child_addr(i_child).is_local()) return;
       auto child = _storage.child_ptr(i_child);
       if (child->is_leaf()) return;
+      // be sure we don't delete the root of a deformed element shape tree
+      if (child->get_status() != unprocessed) return;
       for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
         if (child->_get_connection(i_face)) return;
       }

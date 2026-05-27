@@ -1,12 +1,3 @@
-{"
-Ratio of specific heats, \f$\gamma = \frac{c_p}{c_v}\f$.
-\warning You may __not__ modify this value.
-Unfortunately, the value of 1.4 has been hardcoded in several places, so changing `heat_rat` in the input file
-will not result in a correct simulation with a different \f$\gamma\f$.
-\todo Enable CPG simulations with modified `heat_rat`.
-"}
-heat_rat = 1.4
-
 force_global_time = false
 
 {"\variable n_dim
@@ -455,23 +446,9 @@ adapt_freq = 10^4
 Every `shock_adapt_freq` iterations AMR will be performed only on elements that contain shocks.
 This helps maintain stability without allowing runaway refinement.
 "}
-shock_adapt_freq = 1000
+shock_adapt_freq = 5000
 
-{"
-Frequency with which to update wall roughness for RANS simulations.
-If set to a positive integer,
-during the simulation, the surface roughness (aka \f$ k_s \f$) will be adaptively updated
-to be the (approximately) largest possible value that satisfies the criteria
-\f$ k_s^+ = k_s u_\tau/\nu \le \f$ \ref max_roughness_plus
-and \f$ k_s \le \f$ min(\ref max_roughness_absolute, \ref max_roughness_relative * \ref reference_length).
-The former criterion is derived from Wilcox \cite wilcox_k_omega ,
-who recommends that \f$ k_s^+ \f$ be less than 5 for hydraulically smooth surfaces.
-In general, specifying small values for the various roughness constraints
-will require a finer mesh to resolve the resulting \f$\omega\f$ profile,
-but specifying too large a value may introduce error relative to the smooth wall solution.
-If you actually want to simulate a rough wall,
-you should set `update_roughness_freq` to `-1` and set \ref surface_roughness to the desired roughness height.
-"}
+{"Frequency with which to update wall roughness for RANS simulations when \ref adaptive_roughness is \ref true."}
 update_roughness_freq = 10^4
 
 {"The simulation will not terminate unless it has printed to the console at least `min_prints` times."}
@@ -498,11 +475,11 @@ in which case it controls the boundary condition for \f$ \omega \f$:
 \f$ \omega_w = \frac{4 \times 10^4 \nu_w}{k_s} \f$ .
 If negative, `surface_roughness` will be automatically initialized
 to min(\ref max_roughness_absolute, \ref max_roughness_relative * \ref reference_length).
-If \ref update_roughness_freq is set (which it is by default),
-\ref surface_roughness will be automatically adjusted to keep the surface hydraulically smooth.
-\note Setting `surface_roughness` too small will require a smaller wall spacing to achieve mesh convergence,
-whereas setting it too large may produce unrealistic results.
-For that reason, allowing automatic adaptation is recommended.
+
+\attention
+If \ref adaptive_roughness is \ref true (the default),
+then `surface_roughness` will be automatically overwritten as the simulation runs,
+regardless of whether you set its initial value.
 "}
 surface_roughness = -1.
 
@@ -531,7 +508,7 @@ The maximum allowable value of \f$ k_s^+ \f$ in adaptive determination of \ref s
 max_roughness_plus = 4.
 
 {"
-If `local_roughness` == \ref true and \ref update_roughness_freq >= 0,
+If `local_roughness` == \ref true and \ref adaptive_roughness == \ref true,
 then instead of setting one roughness value \f$ k_s \f$ for the entire surface
 to satisfy the roughness constraints everywhere,
 a unique value will be set at each surface quadrature point to satisfy the constraints locally.
@@ -539,6 +516,21 @@ For smooth-wall simulations with widely varying skin friction (e.g., a flat plat
 this may allow a significantly coarser mesh to be used in downstream regions without sacrificing accuracy.
 "}
 local_roughness = true
+
+{"
+If \ref true, during the simulation, \ref surface_roughness (aka \f$ k_s \f$) will be adaptively updated
+to be the (approximately) largest possible value that satisfies the criteria
+\f$ k_s^+ = k_s u_\tau/\nu \le \f$ \ref max_roughness_plus
+and \f$ k_s \le \f$ min(\ref max_roughness_absolute, \ref max_roughness_relative * \ref reference_length).
+The former criterion is derived from Wilcox \cite wilcox_k_omega ,
+who recommends that \f$ k_s^+ \f$ be less than 5 for hydraulically smooth surfaces.
+In general, specifying small values for the various roughness constraints
+will require a finer mesh to resolve the resulting \f$\omega\f$ profile,
+but specifying too large a value may introduce error relative to the smooth wall solution.
+Therefore, it is recommended to use adaptive roughness unless you actually want to simulate a rough wall.
+In that case, set `adaptive_roughness` to \ref false and \ref surface_roughness to the desired value.
+"}
+adaptive_roughness = true
 
 {"
 Mesh refinement criterion for initial refinement, before any geometry is added.
@@ -988,7 +980,6 @@ ramping_initial_safety = 1e-3
 ramping_final_safety = 0.7
 ramp_freq = 100
 ramp_factor = 2.
-final_shock_adapt_freq = 1000
 ramp_if = {(iteration%ramp_freq == 0)}
 
 vortex_nondim_veloc = 0.3

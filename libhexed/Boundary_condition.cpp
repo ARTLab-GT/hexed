@@ -60,7 +60,7 @@ void Riemann_invariants::apply_state(Boundary_connection& con) {
     Array<double> n({nd});
     n = normal.column(i_qpoint);
     n *= sign/n.norm();
-    double accoustic [2];
+    double accoustic [2] {};
     double entropy = 0;
     Array<double> veloc_tang({nd});
     double nrml_mach;
@@ -70,7 +70,6 @@ void Riemann_invariants::apply_state(Boundary_connection& con) {
       Array<double> veloc({nd});
       veloc = state(i_side)(0, nd)/mass;
       double kin_ener = .5*mass*veloc.norm_squared();
-      if (_turb == k_omega) kin_ener += state(i_side)[nd + 2];
       double int_ener = state(i_side)[nd + 1] - kin_ener;
       double sound_speed = std::sqrt(std::max(1e-10*kin_ener, 1.4*0.4*int_ener)/mass);
       double nrml_veloc = (veloc*n).sum();
@@ -144,7 +143,6 @@ void Pressure_outflow::apply_state(Boundary_connection& con) {
     Mat<> mmtm = inside(Eigen::seqN(0, params.n_dim));
     double nrml_veloc = mmtm.dot(n)/inside(params.n_dim)/n.norm();
     double kin_ener = .5*mmtm.squaredNorm()/inside(params.n_dim);
-    if (_turb == k_omega) kin_ener += inside(params.n_dim + 2)/inside(params.n_dim);
     double pres = std::max(.4*(inside(params.n_dim + 1) - kin_ener), 0.);
     double sound_speed = std::sqrt(1.4*pres/inside(params.n_dim));
     double outflow_mach = nrml_veloc*sign/sound_speed;
@@ -154,7 +152,7 @@ void Pressure_outflow::apply_state(Boundary_connection& con) {
     if (outflow_mach < 0) ghost(Eigen::seqN(0, params.n_dim)) = -mmtm; // prevent inflow
     state_cache(0, params.n_dim).column(i_qpoint).vector() = mmtm/inside(params.n_dim);
     state_cache(params.n_dim)[i_qpoint] = outflow_mach;
-    // write to ghost flux
+    // write to ghost state
     for (int i_var = 0; i_var < params.n_var; ++i_var) {
       ghost_state(i_var)[i_qpoint] = ghost(i_var);
     }
@@ -353,7 +351,7 @@ void No_slip::set_prescribed(Interpreter& inter, Boundary_connection& con) {
     Array<double> flux = con.flux_cache();
     Array<double> normal = con.normal();
     double area = con.inside().nominal_area();
-    bool local = inter.variables->get<int>("local_roughness");
+    bool local = inter.variables->get<int>("local_roughness") && inter.variables->get<int>("adaptive_roughness");
     if (local) {
       double max_rough = inter.variables->get<double>("hexed_max_roughness");
       double max_plus = inter.variables->get<double>("max_roughness_plus");

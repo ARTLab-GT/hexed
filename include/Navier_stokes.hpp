@@ -73,11 +73,9 @@ class Navier_stokes {
 
     static Mat<n_extrap> grad_vars(Mat<n_extrap> extrap_vars) {
       #if !HEXED_LAMINAR_CONSERVED_GRAD
-      extrap_vars(n_dim + 1) -= .5*extrap_vars(Eigen::seqN(0, n_dim)).squaredNorm()/extrap_vars(n_dim);
-      if constexpr (turb == k_omega) extrap_vars(n_dim + 1) -= extrap_vars(n_dim + 2);
-      double mass = extrap_vars(n_dim);
-      extrap_vars /= mass;
-      extrap_vars(n_dim) = mass;
+      extrap_vars(Eigen::seqN(0, n_dim)) /= extrap_vars(n_dim);
+      extrap_vars(Eigen::seqN(n_dim + 1, n_extrap - (n_dim + 1))) /= extrap_vars(n_dim);
+      extrap_vars(n_dim + 1) -= .5*extrap_vars(Eigen::seqN(0, n_dim)).squaredNorm();
       #endif
       return extrap_vars;
     }
@@ -140,19 +138,18 @@ class Navier_stokes {
       double dyn_visc_coef;
       double therm_cond_coef;
       double energy_cond;
-      double real_turb_diss;
+      double turb_diss;
       double int_ener;
-      double k_bar;
+      double stke;
       void compute_scalars_diff() {
         bulk_av = std::abs(state(i_bulk_art_visc));
         double spec_heat_v = constants::specific_gas_air/(heat_rat - 1.);
         int_ener = state(i_energy) - kin_ener;
         if constexpr (turb == k_omega) {
-          int_ener -= state(i_turb_kin_ener);
           // taking abs ensures that this will never be negative
           // and makes the probability that they are exactly 0 very low, which is good cause we have to divide by them
-          real_turb_diss = std::exp(state(i_turb_diss)/mass);
-          k_bar = std::abs(state(i_turb_kin_ener)/mass);
+          turb_diss = std::exp(state(i_turb_diss)/mass);
+          stke = std::abs(state(i_turb_kin_ener)/mass);
         }
         sqrt_temp = std::sqrt(std::max(int_ener/mass, 0.)/spec_heat_v);
         dyn_visc_coef = _eq.dyn_visc.coefficient(sqrt_temp);
@@ -185,15 +182,16 @@ class Navier_stokes {
         double total_conductivity = energy_cond;
 
         if constexpr (turb == k_omega) {
+          // the last term here is due to the third diagonal entry of the strain rate tensor being missing in 2D
           double strain_term = (strain_rate - 1./3.*divergence*identity).squaredNorm() + (3 - n_dim)*divergence*divergence/9;
-          double omega_hat = std::max(real_turb_diss, c_lim*std::sqrt(2*strain_term/beta_s));
-          total_conductivity += heat_rat*mass*k_bar/omega_hat/turb_prandtl;
+          double omega_hat = std::max(turb_diss, c_lim*std::sqrt(2*strain_term/beta_s));
+          total_conductivity += heat_rat*mass*stke/omega_hat/turb_prandtl;
           Mat<n_dim, n_dim> turb_stress_per_k = 2*mass/omega_hat*strain_rate - 2./3.*mass*(1. + divergence/omega_hat)*identity;
-          stress += turb_stress_per_k*k_bar;
+          stress += turb_stress_per_k*stke;
           // note that unlike in the turbulent viscosity, here we do _not_ use `omega_hat`
-          flux_diff_phys(i_turb_kin_ener, all) = -(dyn_visc_coef + sigma_s*mass*k_bar/real_turb_diss)
+          flux_diff_phys(i_turb_kin_ener, all) = -(dyn_visc_coef + sigma_s*mass*stke/turb_diss)
                                                  *gradient(i_turb_kin_ener, all);
-          flux_diff_phys(i_turb_diss, all) = -(dyn_visc_coef + sigma*mass*k_bar/real_turb_diss)
+          flux_diff_phys(i_turb_diss, all) = -(dyn_visc_coef + sigma*mass*stke/turb_diss)
                                              *gradient(i_turb_diss, all);
 
           Mat<n_dim, n_dim> S_hat = strain_rate - .5*divergence*identity;
@@ -205,7 +203,7 @@ class Navier_stokes {
               }
             }
           }
-          double chi_o = std::abs(sum)/math::pow(beta_s*real_turb_diss, 3);
+          double chi_o = std::abs(sum)/math::pow(beta_s*turb_diss, 3);
           double f_beta = (1. + 85.*chi_o)/(1. + 100.*chi_o);
           double beta = beta_0*f_beta;
 
@@ -215,17 +213,20 @@ class Navier_stokes {
               prod_per_k += turb_stress_per_k(i, j)*veloc_grad(i, j);
             }
           }
-          debug_variables(0) = mass*k_bar/omega_hat;
+          debug_variables(0) = mass*stke/omega_hat;
           debug_vars_set = true;
-          prod_per_k = std::min(prod_per_k, 1e4*mass*real_turb_diss);
-          double grad_dot = gradient(i_turb_kin_ener, all).dot(gradient(i_turb_diss, all));
-          double grad_k_omega_source = std::max(sigma_do*mass/real_turb_diss*grad_dot, 0.);
-          double grad_omega_source = (dyn_visc_coef + sigma*mass*k_bar/real_turb_diss)
-                                     *gradient(i_turb_diss, all).squaredNorm();
-          source(i_turb_kin_ener) = prod_per_k*k_bar
-                                    + beta_s*(mass*_eq._std_amb*_eq._stke_amb - real_turb_diss*state(i_turb_kin_ener));
+          prod_per_k = std::min(prod_per_k, 20.*mass*turb_diss);
+          Mat<n_dim_flux> grad_k = gradient(i_turb_kin_ener, all).transpose();
+          Mat<n_dim_flux> grad_omega = gradient(i_turb_diss, all).transpose();
+          double grad_dot = grad_k.dot(grad_omega);
+          double grad_k_omega_source = std::max(sigma_do*mass/turb_diss*grad_dot, 0.);
+          double grad_omega_source = (dyn_visc_coef + sigma*mass*stke/turb_diss)
+                                     *grad_omega.squaredNorm();
+          source(i_turb_kin_ener) = prod_per_k*stke
+                                    + beta_s*(mass*_eq._std_amb*_eq._stke_amb - turb_diss*state(i_turb_kin_ener));
           source(i_turb_diss) = alpha*prod_per_k + grad_omega_source + grad_k_omega_source
-                                + beta*mass*(_eq._std_amb*_eq._std_amb/real_turb_diss - real_turb_diss);
+                                + beta*mass*(_eq._std_amb*_eq._std_amb/turb_diss - turb_diss);
+          source(i_energy) = -source(i_turb_kin_ener);
         }
 
         flux_diff_phys(seq, all) = -stress;
@@ -256,7 +257,7 @@ class Navier_stokes {
         compute_scalars_conv();
         compute_scalars_diff();
         // this is a conservative estimate for `dyn_visc_turb` because `omega_hat` is not available
-        double dyn_visc_turb = (turb == k_omega) ? mass*k_bar/real_turb_diss : 0.;
+        double dyn_visc_turb = (turb == k_omega) ? mass*stke/turb_diss : 0.;
         diffusivity = std::max(
           (dyn_visc_coef + math::max(1, sigma, sigma_s)*dyn_visc_turb),
           std::abs(bulk_av) + std::max(dyn_visc_coef + dyn_visc_turb, energy_cond + heat_rat*dyn_visc_turb/turb_prandtl)
@@ -268,7 +269,7 @@ class Navier_stokes {
         decay = 0;
         // note: beta <= beta_s
         if constexpr (turb == k_omega) {
-          decay = 2*beta_s*real_turb_diss + beta_s*math::pow(_eq._std_amb/real_turb_diss, 2);
+          decay = 2*beta_s*turb_diss + beta_s*math::pow(_eq._std_amb/turb_diss, 2);
         }
       }
     };
