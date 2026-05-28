@@ -421,8 +421,7 @@ Array<int> Tree::Info::needs_refine(bool only_elems) {
 
 void Tree::Info::visualize(std::string format, std::string name) {
   int nd = n_dim();
-  auto vis = Visualizer::create(format, nd, nd, name, {}, 0., Visualizer::block,
-                                false, 1, 2, 0, 0);
+  auto vis = Visualizer::create(format, nd, nd, name, {}, 0., Visualizer::block, false, 1, 2, 0, 0);
   std::vector<Int> shape(nd, 2);
   shape.insert(shape.begin(), nd);
   Array<double> pos(shape);
@@ -741,6 +740,11 @@ void Tree::Container::read(std::string file_name) {
       Address graft_addr = tree._storage.reader().graft_child();
       if (graft_addr.is_local()) tree._storage.set_graft_child(_trees[graft_addr.remote()]);
     }
+    for (auto it = _trees.begin(); it != _trees.end();) {
+      if (it->second.use_count() > 1) it = _trees.erase(it);
+      else ++it;
+    }
+    printers::info(_trees.size(), "\n");
     H5Sclose(file_space);
     H5Dclose(dset);
     H5Fclose(file);
@@ -1898,12 +1902,12 @@ Tree* Tree::find_index(Int index) {
 }
 
 void Tree::visualize(std::string format, std::string name) {
-  auto vis = Visualizer::create(format, n_dim, n_dim, name, {}, 0., Visualizer::block,
-                                false, (Int)n_total(), 2, 0, 0);
+  auto vis = Visualizer::create(format, n_dim, n_dim, name, {}, 0., Visualizer::block, false, (Int)n_total(), 2, 0, 0);
   Int n_written = 0;
   std::vector<Int> shape(n_dim, 2);
   shape.insert(shape.begin(), n_dim);
   auto task = [&vis, &n_written, shape](Tree& t) {
+    printers::info(&t, "\n");
     ++n_written;
     Array<double> pos(shape);
     for (int i_point = 0; i_point < t._n_vert(); ++i_point) {

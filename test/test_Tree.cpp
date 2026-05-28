@@ -1449,7 +1449,8 @@ TEST_CASE("Tree") {
 
   SECTION("indexing and writing") {
     if (hexed::world_rank() == 0) {
-      hexed::Tree& tree = container3.create(.6, hexed::Mat<3>{-.1, -.2, -.3});
+      hexed::Tree::Container container_orig(3);
+      hexed::Tree& tree = container_orig.create(.6, hexed::Mat<3>{-.1, -.2, -.3});
       tree.update_indices();
       tree.refine();
       tree.children()[1]->refine(1);
@@ -1537,7 +1538,7 @@ TEST_CASE("Tree") {
       REQUIRE(tree.children()[2]->find_index(5) == nullptr);
       tree.children()[2]->set_status(3);
 
-      container3.write("test");
+      container_orig.write("test");
       hexed::Tree::Container container_copy(3);
       container_copy.read("test");
       hexed::Tree& tree_copy = container_copy.front();
