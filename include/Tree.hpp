@@ -212,6 +212,9 @@ class Tree : public Mortal {
       _trees[tree->_mpi_ptr] = tree;
       return *tree;
     }
+    Tree& front();
+    void write(std::string file_name);
+    void read(std::string file_name);
     void send(Address, int rank);
     Tree& recv(int rank);
     Int size() const;

@@ -1537,8 +1537,10 @@ TEST_CASE("Tree") {
       REQUIRE(tree.children()[2]->find_index(5) == nullptr);
       tree.children()[2]->set_status(3);
 
-      tree.write("test");
-      hexed::Tree& tree_copy = container3.create("test");
+      container3.write("test");
+      hexed::Tree::Container container_copy(3);
+      container_copy.read("test");
+      hexed::Tree& tree_copy = container_copy.front();
       tree_copy.visualize("default", "reconstructed_tree");
       REQUIRE(tree_copy.n_dim == 3);
       REQUIRE(tree_copy.nominal_size() == Catch::Approx(.6));

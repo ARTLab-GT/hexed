@@ -23,6 +23,10 @@ int rma_size(int n_dim) {
   ;
 }
 
+int n_Mpi_ptr(int n_dim) {
+  return (2 + math::pow(2, n_dim) + 6*n_dim);
+}
+
 int start_Treestar(int n_dim) {
   return 0;
 }
@@ -32,7 +36,7 @@ int start_Mpi_ptr(int n_dim) {
 }
 
 int start_Int(int n_dim) {
-  return start_Mpi_ptr(n_dim) + (2 + math::pow(2, n_dim) + 6*n_dim)*sizeof(Mpi_ptr);
+  return start_Mpi_ptr(n_dim) + n_Mpi_ptr(n_dim)*sizeof(Mpi_ptr);
 }
 
 int start_int(int n_dim) {
@@ -639,6 +643,111 @@ Tree::Container::Container(int n_dim)
 , _dyn_win(rma_size(n_dim), 100*rma_size(n_dim), 10)
 {}
 
+Tree& Tree::Container::front() {
+  HEXED_ASSERT(_trees.size(), "Container is empty.")
+  return *_trees.begin()->second;
+}
+
+void Tree::Container::write(std::string file_name) {
+  if (_trees.empty()) return;
+  // create file and write global data
+  hid_t file = H5Fcreate(str_cat(file_name, ".tree.", world_rank(), ".h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
+                         H5P_DEFAULT);
+  hdf5_utils::add_attr(file, "world_size", world_size());
+  Tree& reference_tree = front();
+  hdf5_utils::add_attr(file, "n_dim", _n_dim);
+  hdf5_utils::add_attr(file, "root_size", reference_tree._root_sz);
+  for (int i_dim = 0; i_dim < 3; ++i_dim) {
+    hdf5_utils::add_attr(file, str_cat("origin", i_dim), i_dim < _n_dim ? reference_tree._orig(i_dim) : 0.);
+  }
+  hsize_t n_trees = 0;
+  traverse([&n_trees](Tree&){++n_trees;}, [](Tree&){}, true);
+  hsize_t cols = sizeof(Mpi_ptr) + rma_size(_n_dim);
+  hsize_t dims [2] {n_trees, cols};
+  hid_t dsp = H5Screate_simple(2, dims, nullptr);
+  hid_t dset = H5Dcreate(file, "trees", H5T_NATIVE_B8, dsp, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+  // write data for individual tree
+  hsize_t space_dims [2] {1, cols};
+  hid_t memory_space = H5Screate_simple(2, space_dims, nullptr);
+  hid_t file_space = H5Dget_space(dset);
+  hsize_t stride[2] {1, 1};
+  hsize_t i_tree = 0;
+  std::vector<std::byte> buffer(cols);
+  auto write_tree = [&](Tree& tree) {
+    std::memcpy(buffer.data(), &tree._mpi_ptr, sizeof(Mpi_ptr));
+    std::memcpy(buffer.data() + sizeof(Mpi_ptr), tree._storage.data(), tree._storage.size());
+    printers::info(i_tree, " ", n_trees);
+    hsize_t offset[2] {i_tree++, 0};
+    H5Sselect_hyperslab(file_space, H5S_SELECT_SET, offset, stride, space_dims, nullptr);
+    H5Dwrite(dset, H5T_NATIVE_B8, memory_space, file_space, H5P_DEFAULT, buffer.data());
+    printers::info(" done\n");
+  };
+  traverse(write_tree, [](Tree&){}, true);
+  H5Sclose(dsp);
+  H5Sclose(file_space);
+  H5Sclose(memory_space);
+  H5Dclose(dset);
+  H5Fclose(file);
+  printers::info("done\n");
+}
+
+void Tree::Container::read(std::string file_name) {
+  printers::info("reading...\n");
+  file_name = str_cat(file_name, ".tree.", world_rank(), ".h5");
+  if (std::filesystem::exists(file_name)) {
+    HEXED_ASSERT(hdf5_utils::get_attr<int>(file_name, "n_dim") == _n_dim, "dimensionality mismatch")
+    int ws = hdf5_utils::get_attr<int>(file_name, "world_size");
+    HEXED_ASSERT(ws <= world_size(), str_cat("Not enough MPI ranks to read file (", ws, " required)."))
+    double root_size = hdf5_utils::get_attr<double>(file_name, "root_size");
+    Mat<3> origin {
+      hdf5_utils::get_attr<double>(file_name, "origin0"),
+      hdf5_utils::get_attr<double>(file_name, "origin1"),
+      hdf5_utils::get_attr<double>(file_name, "origin2"),
+    };
+    hid_t file = H5Fopen((file_name).c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+    hid_t dset = H5Dopen(file, "/trees", H5P_DEFAULT);
+    hid_t file_space = H5Dget_space(dset);
+    hsize_t dims [2];
+    H5Sget_simple_extent_dims(file_space, dims, nullptr);
+    hsize_t space_dims [2] {1, dims[1]};
+    hid_t memory_space = H5Screate_simple(2, space_dims, nullptr);
+    hsize_t stride[2] {1, 1};
+    std::map<Mpi_ptr, Mpi_ptr> address_update;
+    std::vector<std::byte> buffer(dims[1]);
+    for (hsize_t i_tree = 0; i_tree < dims[0]; ++i_tree) {
+      hsize_t offset[2] {i_tree, 0};
+      H5Sselect_hyperslab(file_space, H5S_SELECT_SET, offset, stride, space_dims, nullptr);
+      H5Dread(dset, H5T_NATIVE_B8, memory_space, file_space, H5P_DEFAULT, buffer.data());
+      Tree& tree = create(root_size, origin);
+      Mpi_ptr old_addr;
+      std::memcpy(&old_addr, buffer.data(), sizeof(Mpi_ptr));
+      address_update[old_addr] = tree._mpi_ptr;
+      Int sz = tree._storage.size() - sizeof(Tree*);
+      std::memcpy(tree._storage.data() + sizeof(Tree*), buffer.data() + sizeof(Mpi_ptr) + sizeof(Tree*), sz);
+    }
+    for (auto& pair : _trees) {
+      Tree& tree = *pair.second;
+      for (int i_ptr = 0; i_ptr < n_Mpi_ptr(_n_dim); ++i_ptr) {
+        Mpi_ptr ptr = get_packed_Mpi_ptr(tree._storage.data(), _n_dim, i_ptr);
+        put_packed_Mpi_ptr(tree._storage.data(), _n_dim, i_ptr, address_update[ptr]);
+      }
+      for (int i_child = 0; i_child < math::pow(2, _n_dim); ++i_child) {
+        Address child_addr = tree._storage.reader().child_addr(i_child);
+        if (child_addr.is_local()) {
+          tree._storage.allocate_children();
+          tree._storage.set_child(i_child, _trees[child_addr.remote()]);
+        }
+      }
+      Address graft_addr = tree._storage.reader().graft_child();
+      if (graft_addr.is_local()) tree._storage.set_graft_child(_trees[graft_addr.remote()]);
+    }
+    H5Sclose(file_space);
+    H5Dclose(dset);
+    H5Fclose(file);
+  }
+  printers::info("done\n");
+}
+
 void Tree::Container::send(Tree::Address addr, int rank) {
   #if HEXED_USE_MPI
   auto& tree = addr.local();
@@ -1125,8 +1234,10 @@ void Tree::Container::traverse(Tree& tree, std::function<void(Tree&)> before, st
                                bool include_fake) {
   before(tree);
   Info info = tree.info();
-  for (Address child : info.unique_children()) {
-    if (child.is_local()) traverse(child.local(), before, after, include_fake);
+  if (!info->is_fake()) {
+    for (Address child : info.unique_children()) {
+      if (child.is_local()) traverse(child.local(), before, after, include_fake);
+    }
   }
   Address gc = include_fake ? info->graft_child() : info.real_graft_child().address();
   if (gc.is_local()) traverse(gc.local(), before, after, include_fake);
