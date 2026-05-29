@@ -223,6 +223,7 @@ class Tree : public Mortal {
                   bool include_fake = false);
     void traverse(Tree&, std::function<void(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
                   bool include_fake = false);
+    Tree* find_index(Int index);
     private:
     int _n_dim;
     Dynamic_window _dyn_win;
@@ -450,9 +451,7 @@ class Tree : public Mortal {
    */
   Tree* find_leaf(Mat<> nominal_position);
   //! \brief Finds a `Tree` instance with a specific total or leaf index.
-  //! \details If `leaf` is true, finds a tree with the specified leaf index.
-  //! Otherwise, finds a tree with the specified total index.
-  //! If there is not tree with the specified index descended from `this`, returns `nullptr`.
+  //! \details If there is not tree with the specified index descended from `this`, returns `nullptr`.
   Tree* find_index(Int index);
   void visualize(std::string format, std::string name);
   //!\}

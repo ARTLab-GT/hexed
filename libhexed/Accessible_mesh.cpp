@@ -3111,7 +3111,6 @@ void Accessible_mesh::write(std::string name) {
   _container.write(name);
   hid_t file = H5Fcreate(str_cat(name, ".", world_rank(), ".mesh.h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
                          H5P_DEFAULT);
-  if (is_distributed()) return;
   hdf5_utils::add_attr(file, "version_major", config::version_major);
   hdf5_utils::add_attr(file, "version_minor", config::version_minor);
   hdf5_utils::add_attr(file, "version_patch", config::version_patch);
@@ -3228,96 +3227,97 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
                                  std::shared_ptr<Flow_bc> surface_bc)
 : Accessible_mesh(par, turb) {
   _container.read(file_name);
-  if (!_container.size()) return;
-  _tree = &_container.front();
-  HEXED_ASSERT(int(extremal_bcs.size()) == 2*params.n_dim, "Wrong number of `extremal_bcs`")
-  bound_conds = extremal_bcs;
-  HEXED_ASSERT(_tree->n_dim == params.n_dim, "dimensionality mismatch")
-  HEXED_ASSERT(bool(surface_bc) == bool(geometry.use_count()),
-               "You must specify both surface geometry and surface boundary condition or neither.");
-  if (surface_bc) {
-    bound_conds.push_back(surface_bc);
-    surf_geom = geometry;
-  }
-  hid_t file = H5Fopen(str_cat(file_name, ".", world_rank(), ".mesh.h5").c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
-  hsize_t dims[2];
-  hid_t order1_dset = H5Dopen(file, "shapes/order1", H5P_DEFAULT);
-  hid_t bf_dset = H5Dopen(file, "shapes/boundary faces", H5P_DEFAULT);
-  {
-    hid_t sp = H5Dget_space(order1_dset);
-    H5Sget_simple_extent_dims(sp, dims, nullptr);
-    H5Sclose(sp);
-  }
-  hid_t bb_dset = H5Dopen(file, "warping", H5P_DEFAULT);
-  std::vector<std::shared_ptr<next::Element_shape>> shapes;
-  for (Int i_shape = 0; i_shape < (Int)dims[0]; ++i_shape) {
-    Int i_bf = hdf5_utils::read<Int>(bf_dset, i_shape, 0);
-    Mat<3> nom_pos;
-    Mat<3> nom_shape;
-    for (int i_dim = 0; i_dim < 3; ++i_dim) {
-      nom_pos(i_dim) = hdf5_utils::read<double>(order1_dset, i_shape, i_dim);
-      nom_shape(i_dim) = hdf5_utils::read<double>(order1_dset, i_shape, 3 + i_dim);
+  if (_container.size()) {
+    _tree = _container.find_index(0); // make `_tree` the root iff we have it
+    HEXED_ASSERT(int(extremal_bcs.size()) == 2*params.n_dim, "Wrong number of `extremal_bcs`")
+    bound_conds = extremal_bcs;
+    HEXED_ASSERT(_tree->n_dim == params.n_dim, "dimensionality mismatch")
+    HEXED_ASSERT(bool(surface_bc) == bool(geometry.use_count()),
+                 "You must specify both surface geometry and surface boundary condition or neither.");
+    if (surface_bc) {
+      bound_conds.push_back(surface_bc);
+      surf_geom = geometry;
     }
-    shapes.push_back(std::make_shared<next::Element_shape>(_blocks.create_element(nom_pos, nom_shape, i_bf)));
-    auto& shape = *shapes.back();
-    for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-      Mat<3> vert_pos;
-      for (int i_dim = 0; i_dim < 3; ++i_dim) {
-        vert_pos(i_dim) = hdf5_utils::read<double>(order1_dset, i_shape, 6 + i_vert*3 + i_dim);
-      }
-      shape.vertex(i_vert).set_pos(vert_pos);
-    }
-    if (i_bf != next::Mesh_blocks::no_face) {
-      Int i_bb = hdf5_utils::read<Int>(bf_dset, i_shape, 1);
-      std::vector<Int> s(params.n_dim - 1, params.row_size);
-      s.insert(s.begin(), 3);
-      Array<double> points(s);
-      for (int i = 0; i < 3*params.n_face_qpoint(); ++i) {
-        points[i] = hdf5_utils::read<double>(bb_dset, i_bb, i);
-      }
-      shape.boundary_block()->set_points(points);
-    }
-  }
-  std::string names [2] {"cartesian", "deformed"};
-  hid_t corner_dset = H5Dopen(file, "elements/glued corners", H5P_DEFAULT);
-  for (bool is_def : {0, 1}) {
-    hid_t elem_dset = H5Dopen(file, ("elements/" + names[is_def]).c_str(), H5P_DEFAULT);
+    hid_t file = H5Fopen(str_cat(file_name, ".", world_rank(), ".mesh.h5").c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+    hsize_t dims[2];
+    hid_t order1_dset = H5Dopen(file, "shapes/order1", H5P_DEFAULT);
+    hid_t bf_dset = H5Dopen(file, "shapes/boundary faces", H5P_DEFAULT);
     {
-      hid_t sp = H5Dget_space(elem_dset);
+      hid_t sp = H5Dget_space(order1_dset);
       H5Sget_simple_extent_dims(sp, dims, nullptr);
       H5Sclose(sp);
     }
-    for (Int i_elem = 0; i_elem < (Int)dims[0]; ++i_elem) {
-      Int index = hdf5_utils::read<Int>(elem_dset, i_elem, 0);
-      Tree* t = _tree->find_index(index);
-      HEXED_ASSERT(t, "Tree index not found.")
-      Element& elem = _add_element(*t, is_def);
-      elem.create_shape(_blocks);
-      elem.record = 0;
-      for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-        elem.refinement_floor()[i_dim] = hdf5_utils::read<Int>(elem_dset, i_elem, 1 + i_dim);
+    hid_t bb_dset = H5Dopen(file, "warping", H5P_DEFAULT);
+    std::vector<std::shared_ptr<next::Element_shape>> shapes;
+    for (Int i_shape = 0; i_shape < (Int)dims[0]; ++i_shape) {
+      Int i_bf = hdf5_utils::read<Int>(bf_dset, i_shape, 0);
+      Mat<3> nom_pos;
+      Mat<3> nom_shape;
+      for (int i_dim = 0; i_dim < 3; ++i_dim) {
+        nom_pos(i_dim) = hdf5_utils::read<double>(order1_dset, i_shape, i_dim);
+        nom_shape(i_dim) = hdf5_utils::read<double>(order1_dset, i_shape, 3 + i_dim);
       }
-      if (is_def) {
-        Int fake_shape = hdf5_utils::read<Int>(elem_dset, i_elem, 1 + params.n_dim);
-        if (fake_shape >= 0) {
-          std::array<std::vector<double>, 2> corners;
-          for (int corner_sign : {0, 1}) {
-            for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-              double c = hdf5_utils::read<double>(corner_dset, i_elem, params.n_dim*corner_sign + i_dim);
-              corners[corner_sign].push_back(c);
-            }
-          }
-          elem.glue_shape(shapes[fake_shape], corners);
+      shapes.push_back(std::make_shared<next::Element_shape>(_blocks.create_element(nom_pos, nom_shape, i_bf)));
+      auto& shape = *shapes.back();
+      for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
+        Mat<3> vert_pos;
+        for (int i_dim = 0; i_dim < 3; ++i_dim) {
+          vert_pos(i_dim) = hdf5_utils::read<double>(order1_dset, i_shape, 6 + i_vert*3 + i_dim);
         }
+        shape.vertex(i_vert).set_pos(vert_pos);
+      }
+      if (i_bf != next::Mesh_blocks::no_face) {
+        Int i_bb = hdf5_utils::read<Int>(bf_dset, i_shape, 1);
+        std::vector<Int> s(params.n_dim - 1, params.row_size);
+        s.insert(s.begin(), 3);
+        Array<double> points(s);
+        for (int i = 0; i < 3*params.n_face_qpoint(); ++i) {
+          points[i] = hdf5_utils::read<double>(bb_dset, i_bb, i);
+        }
+        shape.boundary_block()->set_points(points);
       }
     }
-    H5Dclose(elem_dset);
+    std::string names [2] {"cartesian", "deformed"};
+    hid_t corner_dset = H5Dopen(file, "elements/glued corners", H5P_DEFAULT);
+    for (bool is_def : {0, 1}) {
+      hid_t elem_dset = H5Dopen(file, ("elements/" + names[is_def]).c_str(), H5P_DEFAULT);
+      {
+        hid_t sp = H5Dget_space(elem_dset);
+        H5Sget_simple_extent_dims(sp, dims, nullptr);
+        H5Sclose(sp);
+      }
+      for (Int i_elem = 0; i_elem < (Int)dims[0]; ++i_elem) {
+        Int index = hdf5_utils::read<Int>(elem_dset, i_elem, 0);
+        Tree* t = _container.find_index(index);
+        HEXED_ASSERT(t, "Tree index not found.")
+        Element& elem = _add_element(*t, is_def);
+        elem.create_shape(_blocks);
+        elem.record = 0;
+        for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+          elem.refinement_floor()[i_dim] = hdf5_utils::read<Int>(elem_dset, i_elem, 1 + i_dim);
+        }
+        if (is_def) {
+          Int fake_shape = hdf5_utils::read<Int>(elem_dset, i_elem, 1 + params.n_dim);
+          if (fake_shape >= 0) {
+            std::array<std::vector<double>, 2> corners;
+            for (int corner_sign : {0, 1}) {
+              for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+                double c = hdf5_utils::read<double>(corner_dset, i_elem, params.n_dim*corner_sign + i_dim);
+                corners[corner_sign].push_back(c);
+              }
+            }
+            elem.glue_shape(shapes[fake_shape], corners);
+          }
+        }
+      }
+      H5Dclose(elem_dset);
+    }
+    H5Dclose(corner_dset);
+    H5Dclose(order1_dset);
+    H5Dclose(bf_dset);
+    H5Dclose(bb_dset);
+    H5Fclose(file);
   }
-  H5Dclose(corner_dset);
-  H5Dclose(order1_dset);
-  H5Dclose(bf_dset);
-  H5Dclose(bb_dset);
-  H5Fclose(file);
   purge();
   _container.update_indices();
   connect_new();

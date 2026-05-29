@@ -1048,6 +1048,14 @@ Tree& Tree::Container::recv(int rank) {
   #endif
 }
 
+Tree* Tree::Container::find_index(Int index) {
+  for (auto& pair : _trees) {
+    Tree* tree = pair.second->find_index(index);
+    if (tree) return tree;
+  }
+  return nullptr;
+}
+
 Array<int> Tree::Reader::ref_level() const {
   Array<int> ref_level({_n_dim});
   std::memcpy(ref_level.data(), _data + start_int(_n_dim), _n_dim*sizeof(int));
