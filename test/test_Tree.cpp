@@ -1448,8 +1448,9 @@ TEST_CASE("Tree") {
   }
 
   SECTION("indexing and writing") {
+    hexed::Tree::Container container_orig(3);
+    hexed::Tree::Container container_copy(3);
     if (hexed::world_rank() == 0) {
-      hexed::Tree::Container container_orig(3);
       hexed::Tree& tree = container_orig.create(.6, hexed::Mat<3>{-.1, -.2, -.3});
       tree.update_indices();
       tree.refine();
@@ -1538,9 +1539,11 @@ TEST_CASE("Tree") {
       REQUIRE(tree.children()[2]->find_index(5) == nullptr);
       tree.children()[2]->set_status(3);
 
+      if (hexed::world_size() > 0) container_orig.send(*tree.children()[1], 1);
       container_orig.write("test");
       hexed::Tree::Container container_copy(3);
       container_copy.read("test");
+      if (hexed::world_size() > 0) container_copy.recv(1);
       hexed::Tree& tree_copy = container_copy.front();
       tree_copy.visualize("default", "reconstructed_tree");
       REQUIRE(tree_copy.n_dim == 3);
@@ -1595,6 +1598,14 @@ TEST_CASE("Tree") {
       REQUIRE(tree_copy.children()[7]->n_total() == 1);
       REQUIRE(tree_copy.children()[2]->get_status() == 3);
       REQUIRE(tree_copy.children()[3]->get_status() == hexed::Tree::unprocessed);
+    } else if (hexed::world_rank() == 1) {
+      container_orig.recv(0);
+      container_orig.write("test");
+      container_copy.read("test");
+      container_copy.send(container_copy.front(), 0);
+    } else {
+      container_orig.write("test");
+      container_copy.read("test");
     }
   }
 }

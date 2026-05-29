@@ -648,52 +648,54 @@ Tree& Tree::Container::front() {
 }
 
 void Tree::Container::write(std::string file_name) {
-  if (_trees.empty()) return;
-  // create file and write global data
-  hid_t file = H5Fcreate(str_cat(file_name, ".tree.", world_rank(), ".h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
-                         H5P_DEFAULT);
-  hdf5_utils::add_attr(file, "world_size", world_size());
-  Tree& reference_tree = front();
-  hdf5_utils::add_attr(file, "n_dim", _n_dim);
-  hdf5_utils::add_attr(file, "root_size", reference_tree._root_sz);
-  for (int i_dim = 0; i_dim < 3; ++i_dim) {
-    hdf5_utils::add_attr(file, str_cat("origin", i_dim), i_dim < _n_dim ? reference_tree._orig(i_dim) : 0.);
+  if (!_trees.empty()) {
+    // create file and write global data
+    hid_t file = H5Fcreate(str_cat(file_name, ".", world_rank(), ".tree.h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
+                           H5P_DEFAULT);
+    hdf5_utils::add_attr(file, "world_size", world_size());
+    Tree& reference_tree = front();
+    hdf5_utils::add_attr(file, "n_dim", _n_dim);
+    hdf5_utils::add_attr(file, "root_size", reference_tree._root_sz);
+    for (int i_dim = 0; i_dim < 3; ++i_dim) {
+      hdf5_utils::add_attr(file, str_cat("origin", i_dim), i_dim < _n_dim ? reference_tree._orig(i_dim) : 0.);
+    }
+    hsize_t n_trees = 0;
+    traverse([&n_trees](Tree&){++n_trees;}, [](Tree&){}, true);
+    hsize_t cols = sizeof(Mpi_ptr) + rma_size(_n_dim);
+    hsize_t dims [2] {n_trees, cols};
+    hid_t dsp = H5Screate_simple(2, dims, nullptr);
+    hid_t dset = H5Dcreate(file, "trees", H5T_NATIVE_B8, dsp, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+    // write data for individual tree
+    hsize_t space_dims [2] {1, cols};
+    hid_t memory_space = H5Screate_simple(2, space_dims, nullptr);
+    hid_t file_space = H5Dget_space(dset);
+    hsize_t stride[2] {1, 1};
+    hsize_t i_tree = 0;
+    std::vector<std::byte> buffer(cols);
+    auto write_tree = [&](Tree& tree) {
+      std::memcpy(buffer.data(), &tree._mpi_ptr, sizeof(Mpi_ptr));
+      std::memcpy(buffer.data() + sizeof(Mpi_ptr), tree._storage.data(), tree._storage.size());
+      hsize_t offset[2] {i_tree++, 0};
+      H5Sselect_hyperslab(file_space, H5S_SELECT_SET, offset, stride, space_dims, nullptr);
+      H5Dwrite(dset, H5T_NATIVE_B8, memory_space, file_space, H5P_DEFAULT, buffer.data());
+    };
+    traverse(write_tree, [](Tree&){}, true);
+    H5Sclose(dsp);
+    H5Sclose(file_space);
+    H5Sclose(memory_space);
+    H5Dclose(dset);
+    H5Fclose(file);
   }
-  hsize_t n_trees = 0;
-  traverse([&n_trees](Tree&){++n_trees;}, [](Tree&){}, true);
-  hsize_t cols = sizeof(Mpi_ptr) + rma_size(_n_dim);
-  hsize_t dims [2] {n_trees, cols};
-  hid_t dsp = H5Screate_simple(2, dims, nullptr);
-  hid_t dset = H5Dcreate(file, "trees", H5T_NATIVE_B8, dsp, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
-  // write data for individual tree
-  hsize_t space_dims [2] {1, cols};
-  hid_t memory_space = H5Screate_simple(2, space_dims, nullptr);
-  hid_t file_space = H5Dget_space(dset);
-  hsize_t stride[2] {1, 1};
-  hsize_t i_tree = 0;
-  std::vector<std::byte> buffer(cols);
-  auto write_tree = [&](Tree& tree) {
-    std::memcpy(buffer.data(), &tree._mpi_ptr, sizeof(Mpi_ptr));
-    std::memcpy(buffer.data() + sizeof(Mpi_ptr), tree._storage.data(), tree._storage.size());
-    printers::info(i_tree, " ", n_trees);
-    hsize_t offset[2] {i_tree++, 0};
-    H5Sselect_hyperslab(file_space, H5S_SELECT_SET, offset, stride, space_dims, nullptr);
-    H5Dwrite(dset, H5T_NATIVE_B8, memory_space, file_space, H5P_DEFAULT, buffer.data());
-    printers::info(" done\n");
-  };
-  traverse(write_tree, [](Tree&){}, true);
-  H5Sclose(dsp);
-  H5Sclose(file_space);
-  H5Sclose(memory_space);
-  H5Dclose(dset);
-  H5Fclose(file);
-  printers::info("done\n");
 }
 
 void Tree::Container::read(std::string file_name) {
-  printers::info("reading...\n");
-  file_name = str_cat(file_name, ".tree.", world_rank(), ".h5");
-  if (std::filesystem::exists(file_name)) {
+  file_name = str_cat(file_name, ".", world_rank(), ".tree.h5");
+  int exists = std::filesystem::exists(file_name);
+  int any_exists = 0;
+  MPI_Reduce(&exists, &any_exists, 1, MPI_INT, MPI_LOR, 0, MPI_COMM_WORLD);
+  if (world_rank() == 0) HEXED_ASSERT(any_exists, "Tree files not found.")
+  if (exists) {
+    // read global data
     HEXED_ASSERT(hdf5_utils::get_attr<int>(file_name, "n_dim") == _n_dim, "dimensionality mismatch")
     int ws = hdf5_utils::get_attr<int>(file_name, "world_size");
     HEXED_ASSERT(ws <= world_size(), str_cat("Not enough MPI ranks to read file (", ws, " required)."))
@@ -703,6 +705,8 @@ void Tree::Container::read(std::string file_name) {
       hdf5_utils::get_attr<double>(file_name, "origin1"),
       hdf5_utils::get_attr<double>(file_name, "origin2"),
     };
+    // read tree data as it was originally represented in memory
+    // (including addresses of trees when the file was written)
     hid_t file = H5Fopen((file_name).c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
     hid_t dset = H5Dopen(file, "/trees", H5P_DEFAULT);
     hid_t file_space = H5Dget_space(dset);
@@ -724,12 +728,43 @@ void Tree::Container::read(std::string file_name) {
       Int sz = tree._storage.size() - sizeof(Tree*);
       std::memcpy(tree._storage.data() + sizeof(Tree*), buffer.data() + sizeof(Mpi_ptr) + sizeof(Tree*), sz);
     }
+    // update addresses of old trees before write to point to newly created trees
+    auto process_query = [&address_update]()->bool {
+      int flag;
+      MPI_Status status;
+      MPI_Iprobe(MPI_ANY_SOURCE, tag::container_read_query, MPI_COMM_WORLD, &flag, &status);
+      if (flag) {
+        Mpi_ptr addr;
+        MPI_Recv(&addr, 1, MPI_AINT, status.MPI_SOURCE, tag::container_read_query, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        addr = address_update[addr];
+        MPI_Send(&addr, 1, MPI_AINT, status.MPI_SOURCE, tag::container_read_reply, MPI_COMM_WORLD);
+      }
+      return flag;
+    };
+    auto send_query = [&address_update, process_query](int rank, Mpi_ptr ptr)->Mpi_ptr {
+      MPI_Request req [2];
+      Mpi_ptr answer;
+      MPI_Isend(   &ptr, 1, MPI_AINT, rank, tag::container_read_query, MPI_COMM_WORLD, req);
+      MPI_Irecv(&answer, 1, MPI_AINT, rank, tag::container_read_reply, MPI_COMM_WORLD, req + 1);
+      while (process_query()) {}
+      for (int flag = 0; !flag; MPI_Testall(2, req, &flag, MPI_STATUSES_IGNORE)) process_query();
+      return answer;
+    };
     for (auto& pair : _trees) {
       Tree& tree = *pair.second;
+      // update `Address` objects
       for (int i_ptr = 0; i_ptr < n_Mpi_ptr(_n_dim); ++i_ptr) {
         Mpi_ptr ptr = get_packed_Mpi_ptr(tree._storage.data(), _n_dim, i_ptr);
-        put_packed_Mpi_ptr(tree._storage.data(), _n_dim, i_ptr, address_update[ptr]);
+        if (ptr == mpi_nullptr) continue;
+        int rank = get_packed_int(tree._storage.data(), _n_dim, _n_dim + i_ptr);
+        if (rank == world_rank()) {
+          ptr = address_update[ptr];
+        } else {
+          ptr = send_query(rank, ptr);
+        }
+        put_packed_Mpi_ptr(tree._storage.data(), _n_dim, i_ptr, ptr);
       }
+      // take ownership of `shared_ptr`s to children and grafts
       for (int i_child = 0; i_child < math::pow(2, _n_dim); ++i_child) {
         Address child_addr = tree._storage.reader().child_addr(i_child);
         if (child_addr.is_local()) {
@@ -740,16 +775,22 @@ void Tree::Container::read(std::string file_name) {
       Address graft_addr = tree._storage.reader().graft_child();
       if (graft_addr.is_local()) tree._storage.set_graft_child(_trees[graft_addr.remote()]);
     }
+    MPI_Request barrier_req;
+    MPI_Ibarrier(MPI_COMM_WORLD, &barrier_req);
+    for (int flag = 0; !flag; MPI_Test(&barrier_req, &flag, MPI_STATUS_IGNORE)) process_query();
+    // delete `shared_ptr`s to trees that are owned by their (graft) parents
     for (auto it = _trees.begin(); it != _trees.end();) {
       if (it->second.use_count() > 1) it = _trees.erase(it);
       else ++it;
     }
-    printers::info(_trees.size(), "\n");
     H5Sclose(file_space);
     H5Dclose(dset);
     H5Fclose(file);
+  } else {
+    MPI_Request barrier_req;
+    MPI_Ibarrier(MPI_COMM_WORLD, &barrier_req);
+    MPI_Wait(&barrier_req, MPI_STATUS_IGNORE);
   }
-  printers::info("done\n");
 }
 
 void Tree::Container::send(Tree::Address addr, int rank) {
@@ -1907,7 +1948,6 @@ void Tree::visualize(std::string format, std::string name) {
   std::vector<Int> shape(n_dim, 2);
   shape.insert(shape.begin(), n_dim);
   auto task = [&vis, &n_written, shape](Tree& t) {
-    printers::info(&t, "\n");
     ++n_written;
     Array<double> pos(shape);
     for (int i_point = 0; i_point < t._n_vert(); ++i_point) {
