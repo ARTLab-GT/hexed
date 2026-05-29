@@ -352,9 +352,7 @@ const Stopwatch_tree& Solver::stopwatch_tree() {return stopwatch;}
 
 void Solver::read_mesh(std::string file_name, std::vector<std::shared_ptr<Flow_bc>> extremal_bcs,
                        std::shared_ptr<Surface_geom> geom, std::shared_ptr<Flow_bc> surface_bc) {
-  acc_mesh = std::make_unique<Accessible_mesh>(file_name, extremal_bcs, turb, geom, surface_bc);
-  HEXED_ASSERT(acc_mesh->storage_params() == params,
-               str_cat("Storage parameters do not match (", acc_mesh->storage_params(), " vs ", params, ")"))
+  acc_mesh = std::make_unique<Accessible_mesh>(params, file_name, extremal_bcs, turb, geom, surface_bc);
   calc_jacobian();
 }
 

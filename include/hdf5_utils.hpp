@@ -76,5 +76,7 @@ T read(hid_t dset, Int row, Int col) {
   return data;
 }
 
+herr_t error_handler(hid_t estack, void* client_data);
+
 }
 #endif

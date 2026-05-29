@@ -3108,7 +3108,9 @@ Storage_params read_params(std::string file_name) {
 }
 
 void Accessible_mesh::write(std::string name) {
-  hid_t file = H5Fcreate((name + ".mesh.h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
+  _container.write(name);
+  hid_t file = H5Fcreate(str_cat(name, ".", world_rank(), ".mesh.h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
+                         H5P_DEFAULT);
   if (is_distributed()) return;
   hdf5_utils::add_attr(file, "version_major", config::version_major);
   hdf5_utils::add_attr(file, "version_minor", config::version_minor);
@@ -3213,7 +3215,6 @@ void Accessible_mesh::write(std::string name) {
   H5Dclose(bf_dset);
   H5Dclose(bb_dset);
   H5Fclose(file);
-  _tree->write(name);
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < all_elems.size(); ++i_elem) {
     all_elems[i_elem].active_shape().record = 0;
@@ -3221,12 +3222,14 @@ void Accessible_mesh::write(std::string name) {
   }
 }
 
-Accessible_mesh::Accessible_mesh(std::string file_name, std::vector<std::shared_ptr<Flow_bc>> extremal_bcs,
+Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
+                                 std::vector<std::shared_ptr<Flow_bc>> extremal_bcs,
                                  Turbulence_model turb, std::shared_ptr<Surface_geom> geometry,
                                  std::shared_ptr<Flow_bc> surface_bc)
-: Accessible_mesh(read_params(file_name), turb) {
-  // create the tree
-  _tree = &_container.create(file_name);
+: Accessible_mesh(par, turb) {
+  _container.read(file_name);
+  if (!_container.size()) return;
+  _tree = &_container.front();
   HEXED_ASSERT(int(extremal_bcs.size()) == 2*params.n_dim, "Wrong number of `extremal_bcs`")
   bound_conds = extremal_bcs;
   HEXED_ASSERT(_tree->n_dim == params.n_dim, "dimensionality mismatch")
@@ -3236,7 +3239,7 @@ Accessible_mesh::Accessible_mesh(std::string file_name, std::vector<std::shared_
     bound_conds.push_back(surface_bc);
     surf_geom = geometry;
   }
-  hid_t file = H5Fopen((file_name + ".mesh.h5").c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+  hid_t file = H5Fopen(str_cat(file_name, ".", world_rank(), ".mesh.h5").c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
   hsize_t dims[2];
   hid_t order1_dset = H5Dopen(file, "shapes/order1", H5P_DEFAULT);
   hid_t bf_dset = H5Dopen(file, "shapes/boundary faces", H5P_DEFAULT);
@@ -3427,9 +3430,12 @@ void Accessible_mesh::visualize_deformed(std::string format, std::string file_na
   int nd = params.n_dim;
   auto& elems = elements();
   Int n_def_blocks = 0;
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem)
+  file_name = str_cat(file_name, "_rank", world_rank());
+  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     if (elems[i_elem].deformed()) n_def_blocks += nd * params.n_vertices()/2;
-  auto vis_elems = Visualizer::create("default", nd, 1, file_name, {"last_improve_iters"}, time, Visualizer::block, false, n_def_blocks, 2, 0, 0);
+  }
+  auto vis_elems = Visualizer::create("default", nd, 1, file_name, {"last_improve_iters"}, time, Visualizer::block,
+                                      false, n_def_blocks, 2, 0, 0);
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
     if (!elem.deformed()) continue;
@@ -3453,6 +3459,7 @@ void Accessible_mesh::visualize_deformed(std::string format, std::string file_na
 }
 
 void Accessible_mesh::visualize(std::string format, std::string file_name, double time) {
+  file_name = str_cat(file_name, "_rank", world_rank());
   std::vector<next::Element_shape*> shapes;
   auto& elems = elements();
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {

@@ -297,12 +297,6 @@ class Tree : public Mortal {
   Tree(Dynamic_window& window, int n_dim, double root_size, Mat<> origin = Mat<>::Zero(3),
        Array<int> root_ref_level = Array<int>::make_uniform({3}, 0),
        Array<Int> root_coords = Array<Int>::make_uniform({3}, 0));
-  //! \brief Reads a tree from a file previously written with `write()`.
-  //! \details New trees will automatically `update_indices()`
-  //! (resulting in the same `leaf_index()` and `n_leaves()` as the original)
-  //! but will forget the `Tree::elem` and `Tree::misc_data`.
-  //! File extension (`.tree.h5`) is added automatically.
-  Tree(Dynamic_window&, int n_dim, std::string file_name);
   virtual ~Tree() = default;
   const int n_dim;
   //! \brief `Element` generated from this tree (to be managed by the user of this class)
@@ -497,9 +491,6 @@ class Tree : public Mortal {
   //
   //! \brief Converts between face indices and neighbor search directions.
   static Array<int> get_direction(int i_face, int n_dim);
-  //! \brief Writes the structure of this tree to a file.
-  //! \details File extension (`.tree.h5`) is added automatically.
-  void write(std::string file_name);
   //! \brief Calls `task` on every tree in index order.
   //! \details If `include_fake` is `true`, this will include certain "fake trees"
   //! which are automatically created to facilitate hanging-node graft connections
