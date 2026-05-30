@@ -358,49 +358,95 @@ void Solver::read_mesh(std::string file_name, std::vector<std::shared_ptr<Flow_b
 
 void Solver::read_state(std::string file_name) {
   auto& elems = acc_mesh->elements();
-  hid_t file = H5Fopen(str_cat(file_name, "_rank", world_rank(), ".state.h5").c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
-  hsize_t n_elem = elems.size();
-  hsize_t n_var = params.n_var_numeric();
-  hsize_t n_qpoint = params.n_qpoint();
-  hid_t dset = H5Dopen(file, "state", H5P_DEFAULT);
-  for (hsize_t i_elem = 0; i_elem < n_elem; ++i_elem) {
-    hsize_t elem_dims [3] {1, n_var, n_qpoint};
-    hid_t mspace = H5Screate_simple(3, elem_dims, nullptr);
-    hsize_t offset [3] {i_elem, 0, 0};
-    hsize_t stride [3] {1, 1, 1};
-    hid_t fspace = H5Dget_space(dset);
-    H5Sselect_hyperslab(fspace, H5S_SELECT_SET, offset, stride, elem_dims, nullptr);
-    H5Dread(dset, H5T_NATIVE_DOUBLE, mspace, fspace, H5P_DEFAULT, elems[i_elem].state());
-    H5Sclose(fspace); H5Sclose(mspace);
+  file_name = str_cat(file_name, ".rank", world_rank(), ".state.h5");
+  if (acc_mesh->elements().size()) {
+    HEXED_ASSERT(std::filesystem::exists(file_name), str_cat("State file `", file_name, "` not found."))
+    hid_t file = H5Fopen(file_name.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+    hsize_t n_elem = elems.size();
+    HEXED_ASSERT(Int(n_elem) == acc_mesh->elements().size(), "File contains wrong number of elements.")
+    hsize_t n_var_numeric = params.n_var_numeric();
+    hsize_t n_var = params.n_var;
+    hsize_t n_qpoint = params.n_qpoint();
+    hsize_t n_fqpoint = params.n_face_qpoint();
+    hid_t state_dset = H5Dopen(file, "state", H5P_DEFAULT);
+    hid_t flux_dset = H5Dopen(file, "face_flux", H5P_DEFAULT);
+    hsize_t state_dims [3] {1, n_var_numeric, n_qpoint};
+    hsize_t flux_dims [4] {1, hsize_t(2*params.n_dim), n_var, n_fqpoint};
+    for (hsize_t i_elem = 0; i_elem < n_elem; ++i_elem) {
+      auto& elem = elems[i_elem];
+      hid_t mspace = H5Screate_simple(3, state_dims, nullptr);
+      hsize_t offset [3] {i_elem, 0, 0};
+      hsize_t stride [3] {1, 1, 1};
+      hid_t dspace = H5Dget_space(state_dset);
+      H5Sselect_hyperslab(dspace, H5S_SELECT_SET, offset, stride, state_dims, nullptr);
+      H5Dread(state_dset, H5T_NATIVE_DOUBLE, mspace, dspace, H5P_DEFAULT, elem.state());
+      H5Sclose(dspace);
+      H5Sclose(mspace);
+      for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
+        hid_t mspace = H5Screate_simple(4, flux_dims, nullptr);
+        hsize_t offset [4] {i_elem, hsize_t(i_face), 0, 0};
+        hsize_t stride [4] {1, 1, 1, 1};
+        hid_t dspace = H5Dget_space(flux_dset);
+        H5Sselect_hyperslab(dspace, H5S_SELECT_SET, offset, stride, flux_dims, nullptr);
+        H5Dread(flux_dset, H5T_NATIVE_DOUBLE, mspace, dspace, H5P_DEFAULT, elem.face(i_face, 1));
+        H5Sclose(dspace);
+        H5Sclose(mspace);
+      }
+    }
+    H5Dclose(state_dset);
+    H5Dclose(flux_dset);
+    H5Fclose(file);
   }
-  H5Dclose(dset);
-  H5Fclose(file);
   _init_face_state();
 }
 
 void Solver::write_state(std::string file_name) {
   Stopwatch_tree::Starter starter(stopwatch["write restart"]);
   auto& elems = acc_mesh->elements();
-  hid_t file = H5Fcreate(str_cat(file_name, "_rank", world_rank(), ".state.h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
-  hsize_t n_elem = elems.size();
-  hsize_t n_var = params.n_var_numeric();
-  hsize_t n_qpoint = params.n_qpoint();
-  hsize_t dims [3] {n_elem, n_var, n_qpoint};
-  hid_t fspace = H5Screate_simple(3, dims, nullptr);
-  hid_t dset = H5Dcreate(file, "state", H5T_NATIVE_DOUBLE, fspace, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
-  H5Sclose(fspace);
-  for (hsize_t i_elem = 0; i_elem < n_elem; ++i_elem) {
-    hsize_t elem_dims [3] {1, n_var, n_qpoint};
-    hid_t mspace = H5Screate_simple(3, elem_dims, nullptr);
-    hsize_t offset [3] {i_elem, 0, 0};
-    hsize_t stride [3] {1, 1, 1};
-    hid_t dspace = H5Dget_space(dset);
-    H5Sselect_hyperslab(dspace, H5S_SELECT_SET, offset, stride, elem_dims, nullptr);
-    H5Dwrite(dset, H5T_NATIVE_DOUBLE, mspace, dspace, H5P_DEFAULT, elems[i_elem].state());
-    H5Sclose(dspace); H5Sclose(mspace);
+  if (elems.size()) {
+    file_name = str_cat(file_name, ".rank", world_rank(), ".state.h5");
+    hid_t file = H5Fcreate(file_name.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
+    hsize_t n_elem = elems.size();
+    hsize_t n_var_numeric = params.n_var_numeric();
+    hsize_t n_var = params.n_var;
+    hsize_t n_qpoint = params.n_qpoint();
+    hsize_t n_fqpoint = params.n_face_qpoint();
+    hsize_t state_dims [3] {n_elem, n_var_numeric, n_qpoint};
+    hsize_t flux_dims [4] {n_elem, hsize_t(2*params.n_dim), n_var, n_fqpoint};
+    hid_t fspace = H5Screate_simple(3, state_dims, nullptr);
+    hid_t state_dset = H5Dcreate(file, "state", H5T_NATIVE_DOUBLE, fspace, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+    H5Sclose(fspace);
+    fspace = H5Screate_simple(4, flux_dims, nullptr);
+    hid_t flux_dset = H5Dcreate(file, "face_flux", H5T_NATIVE_DOUBLE, fspace, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+    H5Sclose(fspace);
+    state_dims[0] = 1;
+    flux_dims[0] = 1;
+    flux_dims[1] = 1;
+    for (hsize_t i_elem = 0; i_elem < n_elem; ++i_elem) {
+      auto& elem = elems[i_elem];
+      hid_t mspace = H5Screate_simple(3, state_dims, nullptr);
+      hsize_t offset [3] {i_elem, 0, 0};
+      hsize_t stride [3] {1, 1, 1};
+      hid_t dspace = H5Dget_space(state_dset);
+      H5Sselect_hyperslab(dspace, H5S_SELECT_SET, offset, stride, state_dims, nullptr);
+      H5Dwrite(state_dset, H5T_NATIVE_DOUBLE, mspace, dspace, H5P_DEFAULT, elem.state());
+      H5Sclose(dspace);
+      H5Sclose(mspace);
+      for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
+        hid_t mspace = H5Screate_simple(4, flux_dims, nullptr);
+        hsize_t offset [4] {i_elem, hsize_t(i_face), 0, 0};
+        hsize_t stride [4] {1, 1, 1, 1};
+        hid_t dspace = H5Dget_space(flux_dset);
+        H5Sselect_hyperslab(dspace, H5S_SELECT_SET, offset, stride, flux_dims, nullptr);
+        H5Dwrite(flux_dset, H5T_NATIVE_DOUBLE, mspace, dspace, H5P_DEFAULT, elem.face(i_face, 1));
+        H5Sclose(dspace);
+        H5Sclose(mspace);
+      }
+    }
+    H5Dclose(state_dset);
+    H5Dclose(flux_dset);
+    H5Fclose(file);
   }
-  H5Dclose(dset);
-  H5Fclose(file);
   ++stopwatch["write restart"].work_units_completed;
 }
 

@@ -3097,19 +3097,9 @@ void Accessible_mesh::transfer_face_data(bool direction, Int start, Int stop) {
   for (Remote_face& rf : _remote_faces) rf.transfer(direction, start, stop);
 }
 
-Storage_params read_params(std::string file_name) {
-  Storage_params params {
-    hdf5_utils::get_attr<int>(file_name + ".mesh.h5", "n_stage"),
-    hdf5_utils::get_attr<int>(file_name + ".mesh.h5", "n_var"),
-    hdf5_utils::get_attr<int>(file_name + ".tree.h5", "n_dim"),
-    hdf5_utils::get_attr<int>(file_name + ".mesh.h5", "row_size"),
-  };
-  return params;
-}
-
 void Accessible_mesh::write(std::string name) {
   _container.write(name);
-  hid_t file = H5Fcreate(str_cat(name, ".", world_rank(), ".mesh.h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
+  hid_t file = H5Fcreate(str_cat(name, ".rank", world_rank(), ".mesh.h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
                          H5P_DEFAULT);
   hdf5_utils::add_attr(file, "version_major", config::version_major);
   hdf5_utils::add_attr(file, "version_minor", config::version_minor);
@@ -3238,7 +3228,7 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
       bound_conds.push_back(surface_bc);
       surf_geom = geometry;
     }
-    hid_t file = H5Fopen(str_cat(file_name, ".", world_rank(), ".mesh.h5").c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+    hid_t file = H5Fopen(str_cat(file_name, ".rank", world_rank(), ".mesh.h5").c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
     hsize_t dims[2];
     hid_t order1_dset = H5Dopen(file, "shapes/order1", H5P_DEFAULT);
     hid_t bf_dset = H5Dopen(file, "shapes/boundary faces", H5P_DEFAULT);

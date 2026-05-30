@@ -200,12 +200,15 @@ The variables `input_data` and `working_dir` are not read from the file---they w
 Before executing `$read_restart` you will most likely want to set \ref input_data.
 After executing `$read_restart`, you will most likely want to modify some parameters
 and then either call `$solve` to resume execution or `visualize`.
+\see \ref restart
 "}
 read_restart = {
-    println {reading restart data...}
-    $read(input_data + {.status.hil})
     $setup_io
+    println {Reading restart data...}
+    print {Reading status...}
+    $read(input_data + {.status.hil})
     synch_variables
+    println { done}
     create_solver
     read_mesh
     hexed_mesh_init = true

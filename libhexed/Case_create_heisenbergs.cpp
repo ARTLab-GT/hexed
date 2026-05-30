@@ -19,29 +19,12 @@ void hexed::Case::_create_heisenbergs() {
     }
     _log_file = std::make_unique<std::ofstream>(str_cat(_vars("working_dir"), "log_rank", world_rank(), ".txt"));
     printers::log.printers.push_back(std::make_shared<Stream_printer>(*_log_file));
-    if (world_rank()) return "";
-    char utc [100];
-    std::strftime(utc, 100, "%Y-%m-%d %H:%M:%S", std::gmtime(&_start_time));
-    printers::info("Commencing simulation with Hexed version ", config::version_major, ".",
-                   config::version_minor, ".", config::version_patch, " (commit ",
-                   config::commit, ") at ", utc, " UTC (", _start_time, " Unix Time).\n");
-    // setup storage parameters
-    int n_dim = _input.inter.variables->get<int, assert::User_error>("n_dim", "User must define `n_dim`.");
-    HEXED_ASSERT((n_dim > 0) && (n_dim <= 3), "`n_dim` must be an integer in [1, 3]", assert::User_error);
-    HEXED_ASSERT(_input.inter.variables->exists_recursive("row_size"), "no row size ??");
-    int row_size = _input.inter.variables->get<int, assert::User_error>(
-      "row_size",
-      "`row_size` is not defined as an integer (did you define it as a different type?)"
-    );
-    HEXED_ASSERT(row_size >= 2 && row_size <= config::max_row_size,
-                 str_cat("`row_size` must be between 2 and ", config::max_row_size), assert::User_error)
-    _input.inter.variables->assign("n_var", n_dim + 2 + 2*(_vars("turbulence_model") == "k-omega"));
-    _input.inter.variables->get<double, assert::User_error>("reference_length", "Must specify `reference_length`.");
-    if (n_dim == 3) {
-      _input.inter.variables->get<double, assert::User_error>("reference_area", "Must specify `reference_area`.");
-    } else {
-      HEXED_ASSERT(!_input.inter.variables->exists_recursive("reference_area"), "Cannot specify `reference_area` in 2D",
-                   assert::User_error)
+    if (world_rank() == 0) {
+      char utc [100];
+      std::strftime(utc, 100, "%Y-%m-%d %H:%M:%S", std::gmtime(&_start_time));
+      printers::info("Commencing simulation with Hexed version ", config::version_major, ".",
+                     config::version_minor, ".", config::version_patch, " (commit ",
+                     config::commit, ") at ", utc, " UTC (", _start_time, " Unix Time).\n");
     }
     return "";
   });
@@ -191,8 +174,24 @@ void hexed::Case::_create_heisenbergs() {
    * Mesh contains a single element and the flow is uninitialized.
   "*/
   _create_heisenberg<std::string>("create_solver", true, [this]() {
+    int n_dim = _input.inter.variables->get<int, assert::User_error>("n_dim", "User must define `n_dim`.");
+    HEXED_ASSERT((n_dim > 0) && (n_dim <= 3), "`n_dim` must be an integer in [1, 3]", assert::User_error);
+    HEXED_ASSERT(_input.inter.variables->exists_recursive("row_size"), "no row size ??");
+    int row_size = _input.inter.variables->get<int, assert::User_error>(
+      "row_size",
+      "`row_size` is not defined as an integer (did you define it as a different type?)"
+    );
+    HEXED_ASSERT(row_size >= 2 && row_size <= config::max_row_size,
+                 str_cat("`row_size` must be between 2 and ", config::max_row_size), assert::User_error)
+    _input.inter.variables->assign("n_var", n_dim + 2 + 2*(_vars("turbulence_model") == "k-omega"));
+    _input.inter.variables->get<double, assert::User_error>("reference_length", "Must specify `reference_length`.");
+    if (n_dim == 3) {
+      _input.inter.variables->get<double, assert::User_error>("reference_area", "Must specify `reference_area`.");
+    } else {
+      HEXED_ASSERT(!_input.inter.variables->exists_recursive("reference_area"), "Cannot specify `reference_area` in 2D",
+                   assert::User_error)
+    }
     _input.create_solver();
-    int n_dim = _input.inter.variables->get<int>("n_dim");
     double domain_size = _input.inter.variables->get<double>("domain_size");
     if (domain_size <= 0) {
       domain_size = _input.inter.variables->get<double>("domain_size_ratio")
@@ -467,20 +466,20 @@ void hexed::Case::_create_heisenbergs() {
    * This can be used in place of \ref mesh, but you will still have to call \ref init_state or \ref read_state to initialize the flow state.
    * The file name of the mesh file given by \ref input_data with `.mesh.h5` appended.
   "*/
-  _create_heisenberg<std::string>("read_mesh", false, [this]() {
-    printers::info("Reading mesh...\n");
+  _create_heisenberg<std::string>("read_mesh", true, [this]() {
+    if (world_rank() == 0) printers::info("Reading mesh...");
     auto geom = _make_geom();
     _solver().read_mesh(_vars("input_data"), _input.make_extremal_bcs(), geom,
                         geom.use_count() ? _input.make_bc(_vars("surface_bc")) : nullptr);
     _solver().update_preti_iters();
     _solver().print_preti_iters();
-    printers::info("done\n");
+    if (world_rank() == 0) printers::info(" done\n");
     return "";
   });
 
   /*"
    * Reads the flow state from a file created with the \ref write_state command.
-   * The file name is given by \ref input_data with `.state.h5` appended.
+   * The file name is given by \ref input_data with `P.state.h5` appended, where `P` is the MPI rank.
    * The state file __must__ have been created for the exact same mesh,
    * meaning that if the state file was not created during the same simulation you're currently running,
    * you need to first use \ref read_mesh to get the mesh.
@@ -489,74 +488,71 @@ void hexed::Case::_create_heisenbergs() {
    * even if the mesh is geometrically identical.
    * So, just play it safe and read the mesh first.
    * This command can be used instead of \ref init_state.
-   * `read_mesh` and `read_state` together can be used to restart a previous simulation from where it left off.
+   * \ref read_mesh, `read_state`, and \ref read_status together (after \ref create_solver) can be used
+   * to restart a previous simulation from where it left off, although \ref read_restart does this for you.
   "*/
-  _create_heisenberg<std::string>("read_state", false, [this]() {
-    Task_message(printers::info, "Reading state...\n");
+  _create_heisenberg<std::string>("read_state", true, [this]() {
+    if (world_rank() == 0) Task_message(printers::info, "Reading state...");
     _solver().read_state(_vars("input_data"));
-    printers::info("done\n");
+    if (world_rank() == 0) printers::info(" done\n");
     return "";
   });
 
   /*" Reads HIL variables from a file created with the \ref write_status command. "*/
-  _create_heisenberg<std::string>("read_status", false, [this]() {
-    printers::info("Reading status...\n");
-    auto sub = _input.inter.make_sub();
-    sub.exec("$read {" + _vars("input_data") + ".status.hil}");
-    printers::info("done\n");
+  _create_heisenberg<std::string>("read_status", true, [this]() {
+    if (world_rank() == 0) {
+      printers::info("Reading status...");
+      _input.inter.exec("$read {" + _vars("input_data") + ".status.hil}");
+    }
+    _input.synch_variables();
+    if (world_rank() == 0) printers::info(" done\n");
     return "";
   });
 
   /*"
    * Writes the mesh to a file in the Hexed mesh format,
-   * which can then be used again in a future simulation using \ref read_mesh, or, in theory, imported into another program.
-   * The file name will be `iterXXXXXXXXXX.mesh.h5` in the working directory, where the `X`s are replaced with the current iteration number.
-   * Also creates a symlink `latest.mesh.h5` pointing to this file for convenience.
+   * which can then be used again in a future simulation using \ref read_mesh, or, in theory,
+   * imported into another program.
+   * The file name will be `iterNNNNNNNNNN.P.mesh.h5` in the working directory,
+   * where the `N`s are replaced with the current iteration number and `P` is the MPI rank (0 if not using MPI).
+   * Also creates a symlink `latest.P.mesh.h5` pointing to this file for convenience.
   "*/
   _create_heisenberg<std::string>("write_mesh", false, [this]() {
-    #if 0
-    printers::info("writing mesh...");
+    if (world_rank() == 0) printers::info("Writing mesh...");
     std::string file_name = _vars("working_dir") + _input.iteration_suffix();
     _solver().mesh().write(file_name);
-    for (std::string suffix : {"mesh", "tree"}) {
-      force_symlink(_input.iteration_suffix() + "." + suffix + ".h5", _vars("working_dir")
-                    + "latest." + suffix + ".h5");
+    for (std::string suffix : {".mesh", ".tree"}) {
+      force_symlink(str_cat(_vars("working_dir"), _input.iteration_suffix(), ".rank", world_rank(), suffix, ".h5"),
+                    str_cat(_vars("working_dir"), "latest.rank", world_rank(), suffix, ".h5"));
     }
-    printers::info("done\n");
-    #endif
+    if (world_rank() == 0) printers::info("done\n");
     return "";
   });
 
   /*"
    * Writes the flow state to a file which can then be used in a future simulation using \ref read_state.
-   * The file name will be `iterXXXXXXXXXX.state.h5` in the working directory, where the `X`s are replaced with the current iteration number.
-   * Also creates a symlink `latest.state.h5` pointing to this file for convenience.
+   * The file name will be `iterNNNNNNNNNN.P.state.h5` in the working directory,
+   * where the `N`s are replaced with the current iteration number and `P` is the MPI rank.
+   * Also creates a symlink `latest.P.state.h5` pointing to this file for convenience.
   "*/
-  _create_heisenberg<std::string>("write_state", false, [this]() {
-    Task_message(printers::info, "writing state");
+  _create_heisenberg<std::string>("write_state", true, [this]() {
+    if (world_rank() == 0) printers::info("Writing state...");
     std::string file_name = _vars("working_dir") + _input.iteration_suffix();
     _solver().write_state(file_name);
-    force_symlink(str_cat(_vars("working_dir"), _input.iteration_suffix(), "_rank", world_rank(), ".state.h5"),
-                  str_cat(_vars("working_dir"), "latest_rank", world_rank(), ".state.h5"));
+    force_symlink(str_cat(_vars("working_dir"), _input.iteration_suffix(), ".rank", world_rank(), ".state.h5"),
+                  str_cat(_vars("working_dir"), "latest.rank", world_rank(), ".state.h5"));
+    if (world_rank() == 0) printers::info(" done\n");
     return "";
   });
 
   /*"
-   * Writes performance data to `performance_report.txt`.
-   * Previous performance data files will be overwritten.
-  "*/
-  _create_heisenberg<std::string>("write_performance", true, [this]() {
-    _input.write_performance();
-    return "";
-  });
-
-  /*"
-   * Writes the flow state to a file which can then be used in a future simulation using \ref read_state.
-   * The file name will be `iterXXXXXXXXXX.state.h5` in the working directory, where the `X`s are replaced with the current iteration number.
+   * Writes the \ref hil "HIL variables" to a file which can then be used in a future simulation using \ref read_status.
+   * The file name will be `iterNNNNNNNNNN.status.h5` in the working directory,
+   * where the `N`s are replaced with the current iteration number.
    * Also creates a symlink `latest.state.h5` pointing to this file for convenience.
   "*/
   _create_heisenberg<std::string>("write_status", false, [this]() {
-    Task_message(printers::info, "writing status");
+    printers::info("Writing status...");
     std::ofstream status_file(_vars("working_dir") + _input.iteration_suffix() + ".status.hil");
     std::vector<std::string> no_write {"working_dir", "input_data"};
     for (std::string name : _input.inter.variables->names()) {
@@ -568,6 +564,16 @@ void hexed::Case::_create_heisenbergs() {
     status_file.close();
     force_symlink(_vars("working_dir") + _input.iteration_suffix() + ".status.hil",
                   _vars("working_dir") + "latest.status.hil");
+    printers::info(" done\n");
+    return "";
+  });
+
+  /*"
+   * Writes performance data to `performance_report.txt`.
+   * Previous performance data files will be overwritten.
+  "*/
+  _create_heisenberg<std::string>("write_performance", true, [this]() {
+    _input.write_performance();
     return "";
   });
 

@@ -650,7 +650,7 @@ Tree& Tree::Container::front() {
 void Tree::Container::write(std::string file_name) {
   if (!_trees.empty()) {
     // create file and write global data
-    hid_t file = H5Fcreate(str_cat(file_name, ".", world_rank(), ".tree.h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
+    hid_t file = H5Fcreate(str_cat(file_name, ".rank", world_rank(), ".tree.h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
                            H5P_DEFAULT);
     hdf5_utils::add_attr(file, "world_size", world_size());
     Tree& reference_tree = front();
