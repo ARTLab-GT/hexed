@@ -48,6 +48,8 @@ start = {
     n_diffusion_limited = 0
     n_source_limited = 0
     total_iteration = 0
+    n_refined = huge_int
+    residuals_initialized = false
     case0 = {}
     case1 = {
         iteration_expr = iteration_expr + unsteady_iteration_expr
@@ -140,26 +142,30 @@ If you want those steps to be done automatically as well, use \ref simulate inst
 "}
 solve = {
     solution_start_time = steady_time
-    compute_residuals
-    {compute initial residual for normalization}
-    init_residual_momentum = l2_residual_momentum
-    init_residual_density = l2_residual_density
-    init_residual_energy = l2_residual_energy
-    case0 = {}
-    case1 = {
-        init_unsteady_residual_momentum = unsteady_residual_momentum
-        init_unsteady_residual_density = unsteady_residual_density
-        init_unsteady_residual_energy = unsteady_residual_energy
+    case0 = {
+        compute_residuals
+        {compute initial residual for normalization}
+        init_residual_momentum = l2_residual_momentum
+        init_residual_density = l2_residual_density
+        init_residual_energy = l2_residual_energy
+        case0 = {}
+        case1 = {
+            init_unsteady_residual_momentum = unsteady_residual_momentum
+            init_unsteady_residual_density = unsteady_residual_density
+            init_unsteady_residual_energy = unsteady_residual_energy
+        }
+        $$({case} + (!steady & implicit))
+        art_visc_residual = huge
+        residuals_initialized = true
     }
-    $$({case} + (!steady & implicit))
-    art_visc_residual = huge
+    case1 = {}
+    $$({case} + residuals_initialized)
     case0 = {}
     case1 = {
         $compute_force
         $compute_heating
     }
     $$({case} + has_geometry)
-    n_refined = huge_int
     hexed_time_step_done = true
     hexed_done = false
     time_stage = 0
