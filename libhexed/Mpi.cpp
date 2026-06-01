@@ -1,7 +1,30 @@
+#include <stacktrace>
 #include <hexed/Mpi.hpp>
 #include <hexed/assert.hpp>
+#include <hexed/Printer.hpp>
 
 namespace hexed {
+
+void terminate_handler() {
+  printers::log(std::stacktrace::current());
+  std::exception_ptr except = std::current_exception();
+  try {
+    std::rethrow_exception(except);
+  } catch (const assert::Exception& e) {
+    printers::error.print(true, false, "\n" + e.name() + ": ");
+    printers::error(e.message());
+  } catch (const std::exception& e) {
+    printers::error(e.what(), "\n");
+  } catch (...) {
+    printers::error.print(true, false, "Unrecognized exception.\n");
+  }
+  printers::error("  Stack trace written to log.\n");
+  #if HEXED_USE_MPI
+  MPI_Abort(MPI_COMM_WORLD, 1);
+  #else
+  std::abort();
+  #endif
+}
 
 Mpi::Mpi(int argc, char** argv) {
   HEXED_ASSERT(!_init, "Multiple instantiation of singleton `Mpi` class.")
@@ -16,6 +39,7 @@ Mpi::Mpi(int argc, char** argv) {
   #else
   _dyn_win = 0;
   #endif
+  std::set_terminate(terminate_handler);
 }
 
 Window_t Mpi::dynamic_window() {return _dyn_win;}

@@ -676,6 +676,7 @@ class Link(Subprocess):
             depends.append(builder.find_in("lib", f"lib{lib}.so") | builder.find_in("lib", f"lib{lib}.a") | self.builder.find_in("lib", f"lib{lib}.dylib"))
         if self.builder.rpath:
             args.append(f"-Wl,-rpath,{self.builder.rpath}")
+        args.append("-lstdc++_libbacktrace")
         super().__init__(builder, args, name, depends=depends)
 
 class Python_package(Buildable):
