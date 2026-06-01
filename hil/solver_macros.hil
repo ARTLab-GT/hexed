@@ -213,7 +213,6 @@ read_restart = {
     read_mesh
     hexed_mesh_init = true
     read_state
-    read_status
     println {done}
     println({    Monitor window: } + monitor_window)
 }

@@ -170,7 +170,7 @@ class Hexed(bu.C_project):
                 self.sdir + "python/hexedpy/_document_parameters.py",
                 args=[self.sdir, self.bdir],
                 extra_depends=[self.sdir + "hil/input_parameters.hil", self.sdir + "hil/output_parameters.hil",
-                               self.sdir + "hil/solver_macros.hil", self.sdir + "libhexed/Case.cpp"],
+                               self.sdir + "hil/solver_macros.hil", self.sdir + "libhexed/Case.cpp", self.sdir + "libhexed/Case_create_heisenbergs.cpp"],
             ).do
             self.builder.mkdir(self.bdir + "doc/html")
             self.builder.copy(

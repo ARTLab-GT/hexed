@@ -371,7 +371,7 @@ void Solver::read_state(std::string file_name) {
     hid_t state_dset = H5Dopen(file, "state", H5P_DEFAULT);
     hid_t flux_dset = H5Dopen(file, "face_flux", H5P_DEFAULT);
     hsize_t state_dims [3] {1, n_var_numeric, n_qpoint};
-    hsize_t flux_dims [4] {1, hsize_t(2*params.n_dim), n_var, n_fqpoint};
+    hsize_t flux_dims [4] {1, 1, n_var, n_fqpoint};
     for (hsize_t i_elem = 0; i_elem < n_elem; ++i_elem) {
       auto& elem = elems[i_elem];
       hid_t mspace = H5Screate_simple(3, state_dims, nullptr);

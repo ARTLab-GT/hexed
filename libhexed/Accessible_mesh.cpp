@@ -3217,7 +3217,8 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
                                  std::shared_ptr<Flow_bc> surface_bc)
 : Accessible_mesh(par, turb) {
   _container.read(file_name);
-  if (_container.size()) {
+  int has_elems = bool(_container.size());
+  if (has_elems) {
     _tree = _container.find_index(0); // make `_tree` the root iff we have it
     HEXED_ASSERT(int(extremal_bcs.size()) == 2*params.n_dim, "Wrong number of `extremal_bcs`")
     bound_conds = extremal_bcs;
@@ -3308,6 +3309,11 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
     H5Dclose(bb_dset);
     H5Fclose(file);
   }
+  #if HEXED_USE_MPI
+  int n_proc_with_elem = 0;
+  MPI_Allreduce(&has_elems, &n_proc_with_elem, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+  _is_distributed = n_proc_with_elem > 1;
+  #endif
   purge();
   _container.update_indices();
   connect_new();

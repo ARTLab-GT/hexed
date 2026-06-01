@@ -467,8 +467,8 @@ void hexed::Case::_create_heisenbergs() {
    * The file name of the mesh file given by \ref input_data with `.mesh.h5` appended.
   "*/
   _create_heisenberg<std::string>("read_mesh", true, [this]() {
-    if (world_rank() == 0) printers::info("Reading mesh...");
     auto geom = _make_geom();
+    if (world_rank() == 0) printers::info("Reading mesh...");
     _solver().read_mesh(_vars("input_data"), _input.make_extremal_bcs(), geom,
                         geom.use_count() ? _input.make_bc(_vars("surface_bc")) : nullptr);
     _solver().update_preti_iters();
@@ -488,23 +488,13 @@ void hexed::Case::_create_heisenbergs() {
    * even if the mesh is geometrically identical.
    * So, just play it safe and read the mesh first.
    * This command can be used instead of \ref init_state.
-   * \ref read_mesh, `read_state`, and \ref read_status together (after \ref create_solver) can be used
+   * \ref read_mesh, `read_state`, and \ref read "reading" the status file together
+   * (after \ref create_solver) can be used
    * to restart a previous simulation from where it left off, although \ref read_restart does this for you.
   "*/
   _create_heisenberg<std::string>("read_state", true, [this]() {
-    if (world_rank() == 0) Task_message(printers::info, "Reading state...");
+    if (world_rank() == 0) printers::info("Reading state...");
     _solver().read_state(_vars("input_data"));
-    if (world_rank() == 0) printers::info(" done\n");
-    return "";
-  });
-
-  /*" Reads HIL variables from a file created with the \ref write_status command. "*/
-  _create_heisenberg<std::string>("read_status", true, [this]() {
-    if (world_rank() == 0) {
-      printers::info("Reading status...");
-      _input.inter.exec("$read {" + _vars("input_data") + ".status.hil}");
-    }
-    _input.synch_variables();
     if (world_rank() == 0) printers::info(" done\n");
     return "";
   });
@@ -546,7 +536,8 @@ void hexed::Case::_create_heisenbergs() {
   });
 
   /*"
-   * Writes the \ref hil "HIL variables" to a file which can then be used in a future simulation using \ref read_status.
+   * Writes the \ref hil "HIL variables" to a file which can then be used in a future simulation
+   * by \ref read "reading" the status file.
    * The file name will be `iterNNNNNNNNNN.status.h5` in the working directory,
    * where the `N`s are replaced with the current iteration number.
    * Also creates a symlink `latest.state.h5` pointing to this file for convenience.
