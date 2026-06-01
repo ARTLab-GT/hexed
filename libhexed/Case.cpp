@@ -240,9 +240,12 @@ Case::Case()
 }
 
 Case::~Case() {
-  for (auto* printer : {&printers::info, &printers::warn, &printers::error, &printers::log}) {
-    printer->printers.pop_back();
+  if (_output_file) {
+    for (auto* printer : {&printers::info, &printers::warn, &printers::error}) {
+      printer->printers.pop_back();
+    }
   }
+  if (_log_file) printers::log.printers.pop_back();
 }
 
 }
