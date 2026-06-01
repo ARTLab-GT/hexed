@@ -689,13 +689,13 @@ void Tree::Container::write(std::string file_name) {
 }
 
 void Tree::Container::read(std::string file_name) {
-  file_name = str_cat(file_name, ".", world_rank(), ".tree.h5");
+  file_name = str_cat(file_name, ".rank", world_rank(), ".tree.h5");
   int exists = std::filesystem::exists(file_name);
   int any_exists = exists;
   #if HEXED_USE_MPI
   MPI_Reduce(&exists, &any_exists, 1, MPI_INT, MPI_LOR, 0, MPI_COMM_WORLD);
   #endif
-  if (world_rank() == 0) HEXED_ASSERT(any_exists, "Tree files not found.")
+  if (world_rank() == 0) HEXED_ASSERT(any_exists, str_cat("Tree files not found. (rank0 path = `", file_name, "`)"))
   if (exists) {
     // read global data
     HEXED_ASSERT(hdf5_utils::get_attr<int>(file_name, "n_dim") == _n_dim, "dimensionality mismatch")
@@ -738,21 +738,28 @@ void Tree::Container::read(std::string file_name) {
       MPI_Iprobe(MPI_ANY_SOURCE, tag::container_read_query, MPI_COMM_WORLD, &flag, &status);
       if (flag) {
         Mpi_ptr addr;
+        printers::log("waiting to receive query\n");
         MPI_Recv(&addr, 1, MPI_AINT, status.MPI_SOURCE, tag::container_read_query, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        printers::log("done\n");
         addr = address_update[addr];
+        printers::log("sending answer\n");
         MPI_Send(&addr, 1, MPI_AINT, status.MPI_SOURCE, tag::container_read_reply, MPI_COMM_WORLD);
+        printers::log("done\n");
       }
       #endif
       return flag;
     };
     auto send_query = [&address_update, process_query](int rank, Mpi_ptr ptr)->Mpi_ptr {
+      printers::log("query ", rank, " for ", ptr, "\n");
       Mpi_ptr answer = mpi_nullptr;
       #if HEXED_USE_MPI
       MPI_Request req [2];
       MPI_Isend(   &ptr, 1, MPI_AINT, rank, tag::container_read_query, MPI_COMM_WORLD, req);
       MPI_Irecv(&answer, 1, MPI_AINT, rank, tag::container_read_reply, MPI_COMM_WORLD, req + 1);
+      printers::log("processing queries\n");
       while (process_query()) {}
       for (int flag = 0; !flag; MPI_Testall(2, req, &flag, MPI_STATUSES_IGNORE)) process_query();
+      printers::log("done processing\n");
       #endif
       return answer;
     };
@@ -784,7 +791,9 @@ void Tree::Container::read(std::string file_name) {
     #if HEXED_USE_MPI
     MPI_Request barrier_req;
     MPI_Ibarrier(MPI_COMM_WORLD, &barrier_req);
+    printers::log("waiting for barrier\n");
     for (int flag = 0; !flag; MPI_Test(&barrier_req, &flag, MPI_STATUS_IGNORE)) process_query();
+    printers::log("done waiting\n");
     #endif
     // delete `shared_ptr`s to trees that are owned by their (graft) parents
     for (auto it = _trees.begin(); it != _trees.end();) {
@@ -798,9 +807,12 @@ void Tree::Container::read(std::string file_name) {
     #if HEXED_USE_MPI
     MPI_Request barrier_req;
     MPI_Ibarrier(MPI_COMM_WORLD, &barrier_req);
+    printers::log("alt barrier wait\n");
     MPI_Wait(&barrier_req, MPI_STATUS_IGNORE);
+    printers::log("done\n");
     #endif
   }
+  printers::log("read complete\n");
 }
 
 void Tree::Container::send(Tree::Address addr, int rank) {
@@ -1779,13 +1791,15 @@ Tree* Tree::find_index(Int index) {
   Int n = _storage.reader().n_total();
   if (index < i || index >= i + n) return nullptr;
   if (index == i) return this;
-  for (Tree* c : unique_children()) {
-    Tree* result = c->find_index(index);
-    if (result) return result;
+  for (Address c : info().unique_children()) {
+    if (c.is_local()) {
+      Tree* result = c.local().find_index(index);
+      if (result) return result;
+    }
   }
   Address graft_child = info().real_graft_child().address();
-  if (graft_child) return graft_child.local().find_index(index);
-  HEXED_THROW("corrupted index") throw;
+  if (graft_child.is_local()) return graft_child.local().find_index(index);
+  return nullptr;
 }
 
 void Tree::visualize(std::string format, std::string name) {

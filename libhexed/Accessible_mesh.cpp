@@ -3221,7 +3221,7 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
     _tree = _container.find_index(0); // make `_tree` the root iff we have it
     HEXED_ASSERT(int(extremal_bcs.size()) == 2*params.n_dim, "Wrong number of `extremal_bcs`")
     bound_conds = extremal_bcs;
-    HEXED_ASSERT(_tree->n_dim == params.n_dim, "dimensionality mismatch")
+    HEXED_ASSERT(_container.front().n_dim == params.n_dim, "dimensionality mismatch")
     HEXED_ASSERT(bool(surface_bc) == bool(geometry.use_count()),
                  "You must specify both surface geometry and surface boundary condition or neither.");
     if (surface_bc) {

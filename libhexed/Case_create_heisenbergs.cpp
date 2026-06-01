@@ -30,8 +30,24 @@ void hexed::Case::_create_heisenbergs() {
   });
 
   _create_heisenberg<std::string>("compute_freestream", false, [this]() {
-    int n_dim = _vari("n_dim");
-    int n_var = _vari("n_var");
+    int n_dim = _input.inter.variables->get<int, assert::User_error>("n_dim", "User must define `n_dim`.");
+    HEXED_ASSERT((n_dim > 0) && (n_dim <= 3), "`n_dim` must be an integer in [1, 3]", assert::User_error);
+    HEXED_ASSERT(_input.inter.variables->exists_recursive("row_size"), "no row size ??");
+    int row_size = _input.inter.variables->get<int, assert::User_error>(
+      "row_size",
+      "`row_size` is not defined as an integer (did you define it as a different type?)"
+    );
+    HEXED_ASSERT(row_size >= 2 && row_size <= config::max_row_size,
+                 str_cat("`row_size` must be between 2 and ", config::max_row_size), assert::User_error)
+    int n_var = n_dim + 2 + 2*(_vars("turbulence_model") == "k-omega");
+    _input.inter.variables->assign("n_var", n_var);
+    _input.inter.variables->get<double, assert::User_error>("reference_length", "Must specify `reference_length`.");
+    if (n_dim == 3) {
+      _input.inter.variables->get<double, assert::User_error>("reference_area", "Must specify `reference_area`.");
+    } else {
+      HEXED_ASSERT(!_input.inter.variables->exists_recursive("reference_area"), "Cannot specify `reference_area` in 2D",
+                   assert::User_error)
+    }
     Mat<> freestream(n_var);
     if (_input.inter.variables->lookup<double>("freestream0")) {
       freestream = _get_vector("freestream", n_dim + 2);
@@ -174,23 +190,6 @@ void hexed::Case::_create_heisenbergs() {
    * Mesh contains a single element and the flow is uninitialized.
   "*/
   _create_heisenberg<std::string>("create_solver", true, [this]() {
-    int n_dim = _input.inter.variables->get<int, assert::User_error>("n_dim", "User must define `n_dim`.");
-    HEXED_ASSERT((n_dim > 0) && (n_dim <= 3), "`n_dim` must be an integer in [1, 3]", assert::User_error);
-    HEXED_ASSERT(_input.inter.variables->exists_recursive("row_size"), "no row size ??");
-    int row_size = _input.inter.variables->get<int, assert::User_error>(
-      "row_size",
-      "`row_size` is not defined as an integer (did you define it as a different type?)"
-    );
-    HEXED_ASSERT(row_size >= 2 && row_size <= config::max_row_size,
-                 str_cat("`row_size` must be between 2 and ", config::max_row_size), assert::User_error)
-    _input.inter.variables->assign("n_var", n_dim + 2 + 2*(_vars("turbulence_model") == "k-omega"));
-    _input.inter.variables->get<double, assert::User_error>("reference_length", "Must specify `reference_length`.");
-    if (n_dim == 3) {
-      _input.inter.variables->get<double, assert::User_error>("reference_area", "Must specify `reference_area`.");
-    } else {
-      HEXED_ASSERT(!_input.inter.variables->exists_recursive("reference_area"), "Cannot specify `reference_area` in 2D",
-                   assert::User_error)
-    }
     _input.create_solver();
     double domain_size = _input.inter.variables->get<double>("domain_size");
     if (domain_size <= 0) {
@@ -198,6 +197,7 @@ void hexed::Case::_create_heisenbergs() {
                     *_input.inter.variables->get<double>("reference_length");
     }
     // evaluate dimensions
+    int n_dim = _vari("n_dim");
     Mat<dyn> origin(n_dim);
     for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
       origin(i_dim) = _input.inter.variables->get<double>(str_cat("domain_center", i_dim)) - domain_size/2;
@@ -517,7 +517,7 @@ void hexed::Case::_create_heisenbergs() {
    * where the `N`s are replaced with the current iteration number and `P` is the MPI rank (0 if not using MPI).
    * Also creates a symlink `latest.P.mesh.h5` pointing to this file for convenience.
   "*/
-  _create_heisenberg<std::string>("write_mesh", false, [this]() {
+  _create_heisenberg<std::string>("write_mesh", true, [this]() {
     if (world_rank() == 0) printers::info("Writing mesh...");
     std::string file_name = _vars("working_dir") + _input.iteration_suffix();
     _solver().mesh().write(file_name);

@@ -49,6 +49,8 @@ class Hexed(bu.C_project):
             "run_tests": bu.Option(not is_release, convert=bu.as_bool),
             "sanitize": bu.Option(not is_release, convert=bu.as_bool),
         })
+        self.builder.add_options({"debug_symbols": bu.Option(self.builder.options["profile"] or not is_release, convert=bu.as_bool)})
+        self.builder.add_options({"debug_level": bu.Option(3, convert=int)})
         # Get a list of all source files.
         # The entire build process can be bypassed if there are no changes to any of these files
         self._all_sources = bu.all_(bu.contents(self.sdir, ignore=lambda f:
@@ -81,8 +83,6 @@ class Hexed(bu.C_project):
             bu.Compiler.architecture = self.builder.options["architecture"]
         if self.builder.options["build_mode"] == "release":
             bu.Compiler.optimize = 3
-        elif self.builder.options["build_mode"] == "debug":
-            bu.Compiler.debug = 3
         if self.builder.options["threaded"]:
             bu.Compiler.openmp = True
         else:
@@ -90,10 +90,11 @@ class Hexed(bu.C_project):
         if self.builder.options["sanitize"]:
             bu.Compiler.sanitize = True
         if self.builder.options["profile"]:
-            bu.Compiler.debug = 3
             bu.Compiler.profile = True
         if self.builder.options["global_hacks"]:
             bu.Compiler.extra_flags.append("-DHEXED_USE_GLOBAL_HACKS");
+        if self.builder.options["debug_symbols"]:
+            bu.Compiler.debug = self.builder.options["debug_level"]
         #### compile and link
         self.builder.prefices["include"] = (self.bdir + "include/hexed",) + self.builder.prefices["include"]
         self.builder.mkdir(self.bdir + "libhexed")
