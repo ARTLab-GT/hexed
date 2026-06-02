@@ -512,8 +512,11 @@ void hexed::Case::_create_heisenbergs() {
     std::string file_name = _vars("working_dir") + _input.iteration_suffix();
     _solver().mesh().write(file_name);
     for (std::string suffix : {".mesh", ".tree"}) {
-      force_symlink(str_cat(_vars("working_dir"), _input.iteration_suffix(), ".rank", world_rank(), suffix, ".h5"),
-                    str_cat(_vars("working_dir"), "latest.rank", world_rank(), suffix, ".h5"));
+      std::string source_name = str_cat(_vars("working_dir"), _input.iteration_suffix(), ".rank", world_rank(),
+                                        suffix, ".h5");
+      if (std::filesystem::exists(source_name)) {
+        force_symlink(source_name, str_cat(_vars("working_dir"), "latest.rank", world_rank(), suffix, ".h5"));
+      }
     }
     if (world_rank() == 0) printers::info("done\n");
     return "";
@@ -529,8 +532,11 @@ void hexed::Case::_create_heisenbergs() {
     if (world_rank() == 0) printers::info("Writing state...");
     std::string file_name = _vars("working_dir") + _input.iteration_suffix();
     _solver().write_state(file_name);
-    force_symlink(str_cat(_vars("working_dir"), _input.iteration_suffix(), ".rank", world_rank(), ".state.h5"),
-                  str_cat(_vars("working_dir"), "latest.rank", world_rank(), ".state.h5"));
+    std::string source_name = str_cat(_vars("working_dir"), _input.iteration_suffix(), ".rank", world_rank(),
+                                      ".state.h5");
+    if (std::filesystem::exists(source_name)) {
+      force_symlink(source_name, str_cat(_vars("working_dir"), "latest.rank", world_rank(), ".state.h5"));
+    }
     if (world_rank() == 0) printers::info(" done\n");
     return "";
   });
