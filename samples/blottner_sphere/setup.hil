@@ -24,11 +24,11 @@ wall_temperature = 1.308*freestream_temperature
 thermal_bc = {temperature = wall_temperature}
 
 capture_shocks = true
-print_freq = 10
-vis_freq = write_freq = 1000
 monitor_vars = {heating_rate = heating_rate;}
 contour0 = {pos0 + 1e-8}
 contour1 = {pos1 - pos2}
 contour2 = {wall_distance - 1e-4}
 
-$simulate
+working_dir = {hexed_out_setup}
+
+$setup
