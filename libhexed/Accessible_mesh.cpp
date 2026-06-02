@@ -3465,9 +3465,12 @@ void Accessible_mesh::visualize(std::string format, std::string file_name, doubl
   next::Block::visualize(format, file_name, seq, time);
 }
 
-void Accessible_mesh::balance_load() {
+void Accessible_mesh::balance_load(int n_target_procs) {
   #if HEXED_USE_MPI
   printers::log("start balance_load\n");
+  int ws = world_size();
+  if (n_target_procs == 0) n_target_procs = ws;
+  HEXED_ASSERT(n_target_procs <= ws, "`n_target_procs` must not exceed `world_size()`");
   int vert_size = 3*params.n_vertices();
   _is_distributed = true;
   _container.update_indices();
@@ -3476,8 +3479,7 @@ void Accessible_mesh::balance_load() {
     Int send_buf = n_elem;
     MPI_Allreduce(&send_buf, &n_elem, 1, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
   }
-  int ws = world_size();
-  Int n_per_proc = (n_elem + ws - 1)/ws;
+  Int n_per_proc = (n_elem + n_target_procs - 1)/n_target_procs;
   printers::log("start set_elem_ranks\n");
   auto set_elem_ranks = [n_elem, n_per_proc](Tree& t) {
     Tree::Info info = t.info();
