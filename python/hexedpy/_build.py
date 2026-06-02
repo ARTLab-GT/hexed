@@ -41,6 +41,7 @@ class Hexed(bu.C_project):
             "version_minor": bu.Option(version_components[1], convert=int, force=True),
             "version_patch": bu.Option(version_components[2], convert=int, force=True),
             "mpi_command": bu.Option("mpirun -np 4"),
+            "enable_backtrace": bu.Option(False, convert=bu.as_bool),
         })
         is_release = self.builder.options["build_mode"] == "release"
         self.builder.add_options({
@@ -95,6 +96,8 @@ class Hexed(bu.C_project):
             bu.Compiler.extra_flags.append("-DHEXED_USE_GLOBAL_HACKS");
         if self.builder.options["debug_symbols"]:
             bu.Compiler.debug = self.builder.options["debug_level"]
+        if self.builder.options["enable_backtrace"]:
+            bu.Compiler.extra_linker_flags.append("-lstdc++_libbacktrace")
         #### compile and link
         self.builder.prefices["include"] = (self.bdir + "include/hexed",) + self.builder.prefices["include"]
         self.builder.mkdir(self.bdir + "libhexed")

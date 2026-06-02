@@ -597,6 +597,7 @@ class Compiler:
     architecture = None
     profile = False
     extra_flags = []
+    extra_linker_flags = []
     def __init__(self, builder):
         self.collection = builder.options["compiler"]
         if (self.collection == "gcc"):
@@ -676,7 +677,7 @@ class Link(Subprocess):
             depends.append(builder.find_in("lib", f"lib{lib}.so") | builder.find_in("lib", f"lib{lib}.a") | self.builder.find_in("lib", f"lib{lib}.dylib"))
         if self.builder.rpath:
             args.append(f"-Wl,-rpath,{self.builder.rpath}")
-        args.append("-lstdc++_libbacktrace")
+        args = args + compiler.extra_linker_flags
         super().__init__(builder, args, name, depends=depends)
 
 class Python_package(Buildable):

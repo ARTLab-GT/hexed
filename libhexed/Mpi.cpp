@@ -1,12 +1,13 @@
-#include <stacktrace>
 #include <hexed/Mpi.hpp>
 #include <hexed/assert.hpp>
 #include <hexed/Printer.hpp>
+#if HEXED_ENABLE_BACKTRACE
+#include <stacktrace>
+#endif
 
 namespace hexed {
 
 void terminate_handler() {
-  printers::log(std::stacktrace::current());
   std::exception_ptr except = std::current_exception();
   try {
     std::rethrow_exception(except);
@@ -18,7 +19,10 @@ void terminate_handler() {
   } catch (...) {
     printers::error.print(true, false, "Unrecognized exception.\n");
   }
+  #if HEXED_ENABLE_BACKTRACE
+  printers::log(std::stacktrace::current());
   printers::error("  Stack trace written to log.\n");
+  #endif
   #if HEXED_USE_MPI
   MPI_Abort(MPI_COMM_WORLD, 1);
   #else
