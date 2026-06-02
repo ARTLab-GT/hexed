@@ -3216,19 +3216,19 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
                                  Turbulence_model turb, std::shared_ptr<Surface_geom> geometry,
                                  std::shared_ptr<Flow_bc> surface_bc)
 : Accessible_mesh(par, turb) {
+  HEXED_ASSERT(int(extremal_bcs.size()) == 2*params.n_dim, "Wrong number of `extremal_bcs`")
+  bound_conds = extremal_bcs;
+  HEXED_ASSERT(bool(surface_bc) == bool(geometry.use_count()),
+               "You must specify both surface geometry and surface boundary condition or neither.");
+  if (surface_bc) {
+    bound_conds.push_back(surface_bc);
+    surf_geom = geometry;
+  }
   _container.read(file_name);
   int has_elems = bool(_container.size());
   if (has_elems) {
     _tree = _container.find_index(0); // make `_tree` the root iff we have it
-    HEXED_ASSERT(int(extremal_bcs.size()) == 2*params.n_dim, "Wrong number of `extremal_bcs`")
-    bound_conds = extremal_bcs;
     HEXED_ASSERT(_container.front().n_dim == params.n_dim, "dimensionality mismatch")
-    HEXED_ASSERT(bool(surface_bc) == bool(geometry.use_count()),
-                 "You must specify both surface geometry and surface boundary condition or neither.");
-    if (surface_bc) {
-      bound_conds.push_back(surface_bc);
-      surf_geom = geometry;
-    }
     hid_t file = H5Fopen(str_cat(file_name, ".rank", world_rank(), ".mesh.h5").c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
     hsize_t dims[2];
     hid_t order1_dset = H5Dopen(file, "shapes/order1", H5P_DEFAULT);
