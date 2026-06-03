@@ -10,6 +10,14 @@ void copy_state(Boundary_connection& con) {
   con.ghost().full_state() = con.inside().full_state();
 }
 
+void Flow_bc::apply_state_smear(Boundary_connection& con) {
+  con.ghost().flow_state()(0) = con.inside().flow_state()(0);
+}
+
+void Flow_bc::apply_flux_smear(Boundary_connection& con) {
+  con.ghost().flow_state()(1) = -con.inside().flow_state()(1);
+}
+
 void Flow_bc::apply_advection(Boundary_connection& con) {
   int nd = con.ghost().storage_params().n_dim;
   Array<double> inside_state = con.inside().advection_state();
@@ -210,6 +218,9 @@ void Nonpenetration::apply_flux(Boundary_connection& con) {
   reflect_normal(ghost_state.data(), con.normal().data(), params.n_qpoint()/params.row_size, params.n_dim);
 }
 
+void Nonpenetration::apply_state_smear(Boundary_connection& con) {apply_state(con);}
+void Nonpenetration::apply_flux_smear(Boundary_connection& con) {apply_flux(con);}
+
 void Nonpenetration::apply_advection(Boundary_connection& con) {
   auto params = con.ghost().storage_params();
   const int nfq = params.n_qpoint()/params.row_size;
@@ -321,6 +332,9 @@ void No_slip::apply_flux(Boundary_connection& con) {
   // set turbulence variables
   ghost_state(params.n_dim + 2, end) = inside_state(params.n_dim + 2, end);
 }
+
+void No_slip::apply_state_smear(Boundary_connection& con) {apply_state(con);}
+void No_slip::apply_flux_smear(Boundary_connection& con) {apply_flux(con);}
 
 void No_slip::apply_advection(Boundary_connection& con) {
   auto params = con.ghost().storage_params();
