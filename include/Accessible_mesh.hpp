@@ -108,8 +108,8 @@ class Accessible_mesh : public Mesh {
    * The surface boundary condition and geometry arguments must be specified
    * iff the original mesh had a surface geometry (else exception).
    */
-  Accessible_mesh(std::string file_name, std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, Turbulence_model,
-                  std::shared_ptr<Surface_geom> = {}, std::shared_ptr<Flow_bc> surface_bc = {});
+  Accessible_mesh(Storage_params, std::string file_name, std::vector<std::shared_ptr<Flow_bc>> extremal_bcs,
+                  Turbulence_model, std::shared_ptr<Surface_geom> = {}, std::shared_ptr<Flow_bc> surface_bc = {});
   virtual ~Accessible_mesh();
   double root_size() const override;
   inline Storage_params storage_params() {return params;}
@@ -194,7 +194,7 @@ class Accessible_mesh : public Mesh {
   void visualize_deformed(std::string format, std::string file_name, double time = 0);
   void visualize(std::string format, std::string file_name, double time = 0) override;
   inline const Stopwatch_tree& stopwatch_tree() const override {return _stopwatch;}
-  void balance_load() override;
+  void balance_load(int n_target_procs = 0) override;
   void gather_load() override;
 };
 

@@ -206,14 +206,6 @@ void Case::_exec_orders() {
   #endif
 }
 
-void Case::_handle_exception(const assert::Exception& except) {
-  printers::error.print(true, false, "\n" + except.name() + ": ");
-  printers::error(except.message() + "\n");
-  #if HEXED_USE_MPI
-  MPI_Abort(MPI_COMM_WORLD, 1);
-  #endif
-}
-
 Case::Case(std::string input_script)
 : _start_time{std::chrono::system_clock::to_time_t(std::chrono::system_clock::now())}
 , _log_residual_hist{.4}
@@ -225,19 +217,15 @@ Case::Case(std::string input_script)
   _input.subspace();
   // execute input file
   try {
-    try {
-      _input.inter.exec(format_str(1000, "$read {%s}", input_script.c_str()));
-      _send_orders("hexed_mpi_done");
-      _input.write_performance();
-    } catch (const assert::Numerical_exception& except) {
-      printers::error.print(true, false, "\nTerminating simulation due to numerical exception.\n");
-      _input.inter.exec("write_mesh; write_state; write_status; visualize;");
-      _input.write_performance();
-      _input.inter.variables->assign("hexed_failed", 1);
-      throw except;
-    }
-  } catch (const assert::Exception& except) {
-    _handle_exception(except);
+    _input.inter.exec(format_str(1000, "$read {%s}", input_script.c_str()));
+    _send_orders("hexed_mpi_done");
+    _input.write_performance();
+  } catch (const assert::Numerical_exception& except) {
+    printers::error.print(true, false, "\nTerminating simulation due to numerical exception.\n");
+    _input.inter.exec("write_mesh; write_state; write_status; visualize;");
+    _input.write_performance();
+    _input.inter.variables->assign("hexed_failed", 1);
+    throw except;
   }
 }
 
@@ -247,18 +235,17 @@ Case::Case()
 {
   HEXED_ASSERT(world_rank() > 0, "This constructor is for non-root processes.")
   _create_heisenbergs();
-  try {
-    _exec_orders();
-    _input.write_performance();
-  } catch (const assert::Exception& except) {
-    _handle_exception(except);
-  }
+  _exec_orders();
+  _input.write_performance();
 }
 
 Case::~Case() {
-  for (auto* printer : {&printers::info, &printers::warn, &printers::error, &printers::log}) {
-    printer->printers.pop_back();
+  if (_output_file) {
+    for (auto* printer : {&printers::info, &printers::warn, &printers::error}) {
+      printer->printers.pop_back();
+    }
   }
+  if (_log_file) printers::log.printers.pop_back();
 }
 
 }

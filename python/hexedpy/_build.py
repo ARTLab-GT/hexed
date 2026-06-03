@@ -41,6 +41,7 @@ class Hexed(bu.C_project):
             "version_minor": bu.Option(version_components[1], convert=int, force=True),
             "version_patch": bu.Option(version_components[2], convert=int, force=True),
             "mpi_command": bu.Option("mpirun -np 4"),
+            "enable_backtrace": bu.Option(False, convert=bu.as_bool),
         })
         is_release = self.builder.options["build_mode"] == "release"
         self.builder.add_options({
@@ -49,6 +50,8 @@ class Hexed(bu.C_project):
             "run_tests": bu.Option(not is_release, convert=bu.as_bool),
             "sanitize": bu.Option(not is_release, convert=bu.as_bool),
         })
+        self.builder.add_options({"debug_symbols": bu.Option(self.builder.options["profile"] or not is_release, convert=bu.as_bool)})
+        self.builder.add_options({"debug_level": bu.Option(3, convert=int)})
         # Get a list of all source files.
         # The entire build process can be bypassed if there are no changes to any of these files
         self._all_sources = bu.all_(bu.contents(self.sdir, ignore=lambda f:
@@ -81,8 +84,6 @@ class Hexed(bu.C_project):
             bu.Compiler.architecture = self.builder.options["architecture"]
         if self.builder.options["build_mode"] == "release":
             bu.Compiler.optimize = 3
-        elif self.builder.options["build_mode"] == "debug":
-            bu.Compiler.debug = 3
         if self.builder.options["threaded"]:
             bu.Compiler.openmp = True
         else:
@@ -90,10 +91,13 @@ class Hexed(bu.C_project):
         if self.builder.options["sanitize"]:
             bu.Compiler.sanitize = True
         if self.builder.options["profile"]:
-            bu.Compiler.debug = 3
             bu.Compiler.profile = True
         if self.builder.options["global_hacks"]:
             bu.Compiler.extra_flags.append("-DHEXED_USE_GLOBAL_HACKS");
+        if self.builder.options["debug_symbols"]:
+            bu.Compiler.debug = self.builder.options["debug_level"]
+        if self.builder.options["enable_backtrace"]:
+            bu.Compiler.extra_linker_flags.append("-lstdc++_libbacktrace")
         #### compile and link
         self.builder.prefices["include"] = (self.bdir + "include/hexed",) + self.builder.prefices["include"]
         self.builder.mkdir(self.bdir + "libhexed")
@@ -124,10 +128,10 @@ class Hexed(bu.C_project):
 
         self[bu.Link]("libhexed.so", bu.contents(self.bdir + "object/libhexed"), libs=libs).do
         self[bu.Link]("hil", ["execs/hil.o"], libs=["hexed"]).do
-        self[bu.Link]("hexecute", ["execs/hexecute.o"], libs=["hexed"]).do
+        self[bu.Link]("hexecute", ["execs/hexecute.o"], libs=["hexed"]+libs).do
         if self.builder.options["build_tests"]:
             self[bu.Link]("hexed_test", ["execs/test.o"] + bu.contents(self.bdir + "object/test"),
-                          libs=["hexed", "Catch2", "hdf5"]).do
+                          libs=["hexed", "Catch2"]+libs).do
 
         ### build python package
         package_dir = self.bdir + "python_package/"
@@ -169,7 +173,7 @@ class Hexed(bu.C_project):
                 self.sdir + "python/hexedpy/_document_parameters.py",
                 args=[self.sdir, self.bdir],
                 extra_depends=[self.sdir + "hil/input_parameters.hil", self.sdir + "hil/output_parameters.hil",
-                               self.sdir + "hil/solver_macros.hil", self.sdir + "libhexed/Case.cpp"],
+                               self.sdir + "hil/solver_macros.hil", self.sdir + "libhexed/Case.cpp", self.sdir + "libhexed/Case_create_heisenbergs.cpp"],
             ).do
             self.builder.mkdir(self.bdir + "doc/html")
             self.builder.copy(

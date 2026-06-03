@@ -105,19 +105,20 @@ TEST_CASE("Tree meshing", "[.slow]") {
 
 TEST_CASE("mesh I/O") {
   hexed::world_barrier();
+  int row_size = hexed::config::max_row_size - 1;
+  hexed::Storage_params params {1, 4, 2, row_size};
+  std::shared_ptr<hexed::Surface_geom> geom = std::make_shared<hexed::brep::Geom_2d>("../test_assets/arc.iges", 1024);
   if (hexed::world_rank() == 0) {
     hexed::printers::info.printers.clear();
     hexed::Mat<3> correct_sum_vertices = hexed::Mat<3>::Zero();
     int correct_n_car_after = 0;
     int correct_n_def_after = 0;
-    int row_size = hexed::config::max_row_size - 1;
     hexed::Gauss_legendre basis(row_size);
     hexed::Mat<> weights = hexed::math::pow_outer(basis.node_weights(), 2);
-    std::shared_ptr<hexed::Surface_geom> geom = std::make_shared<hexed::brep::Geom_2d>("../test_assets/arc.iges", 1024);
     { // create a mesh and write it to a file
-      hexed::Accessible_mesh mesh({1, 4, 2, hexed::config::max_row_size - 1}, hexed::laminar);
+      hexed::Accessible_mesh mesh(params, hexed::laminar);
       std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
-      for (int i = 0; i < 4; ++i) bcs.emplace_back(new hexed::Copy);
+      for (int i = 0; i < 4; ++i) bcs.push_back(std::make_shared<hexed::Copy>());
       mesh.add_tree(bcs, .8, hexed::Mat<2>{0.1, 0.2});
       mesh.update();
       mesh.update([](hexed::Element& elem){return elem.nominal_position()[0] != elem.nominal_position()[1];});
@@ -156,8 +157,9 @@ TEST_CASE("mesh I/O") {
     }
     { // read the above mesh from the file and check that it's the same
       std::vector<std::shared_ptr<hexed::Flow_bc>> extr_bcs;
-      for (int i = 0; i < 4; ++i) extr_bcs.emplace_back(new hexed::Copy);
-      hexed::Accessible_mesh mesh("io_test", extr_bcs, hexed::laminar, geom, std::make_shared<hexed::Nonpenetration>());
+      for (int i = 0; i < 4; ++i) extr_bcs.push_back(std::make_shared<hexed::Copy>());
+      auto surf_bc = std::make_shared<hexed::Nonpenetration>();
+      hexed::Accessible_mesh mesh(params, "io_test", extr_bcs, hexed::laminar, geom, surf_bc);
       mesh.visualize("default", "io_test_reconstructed");
       REQUIRE(mesh.root_size() == Catch::Approx(0.8));
       REQUIRE(mesh.categorized_elements(0).size() == 6);
@@ -199,6 +201,11 @@ TEST_CASE("mesh I/O") {
       REQUIRE(n_car_after == correct_n_car_after);
       REQUIRE(n_def_after == correct_n_def_after);
     }
+  } else {
+    std::vector<std::shared_ptr<hexed::Flow_bc>> extr_bcs;
+    for (int i = 0; i < 4; ++i) extr_bcs.push_back(std::make_shared<hexed::Copy>());
+    auto surf_bc = std::make_shared<hexed::Nonpenetration>();
+    hexed::Accessible_mesh mesh(params, "io_test", extr_bcs, hexed::laminar, geom, surf_bc);
   }
   hexed::world_barrier();
 }

@@ -426,7 +426,8 @@ void Interpreter::exec(std::string comms) {
       break;
     } catch (const Hil_exception& e) {
       std::string except = variables->get<std::string>("except");
-      std::string message = "Hexed Interface Language exception (in `hexed::Interpreter`):\n    " + std::string(e.what()) + "\n" + _debug_info();
+      std::string message = "Hexed Interface Language exception (in `hexed::Interpreter`):\n    "
+                            + std::string(e.what()) + "\n" + _debug_info();
       if (!except.empty()) {
         variables->assign<std::string>("exception", message);
         _skip_spaces();

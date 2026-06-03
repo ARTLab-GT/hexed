@@ -50,12 +50,14 @@ namespace tag {
   const int update_inds_data /******************/ =  2;
   const int update_inds_result /****************/ =  3;
   const int container_send /********************/ =  4;
-  const int send_elem /*************************/ =  5;
-  const int send_shape /************************/ =  6;
-  const int rf_construct /**********************/ =  7;
-  const int n_cons /****************************/ =  8;
-  const int remote_face_plan /******************/ =  9;
-  const int send_face_data /********************/ = 10;
+  const int container_read_query /**************/ =  5;
+  const int container_read_reply /**************/ =  6;
+  const int send_elem /*************************/ =  7;
+  const int send_shape /************************/ =  8;
+  const int rf_construct /**********************/ =  9;
+  const int n_cons /****************************/ = 10;
+  const int remote_face_plan /******************/ = 11;
+  const int send_face_data /********************/ = 12;
 }
 
 }

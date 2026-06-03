@@ -48,6 +48,7 @@ start = {
     n_diffusion_limited = 0
     n_source_limited = 0
     total_iteration = 0
+    n_refined = huge_int
     case0 = {}
     case1 = {
         iteration_expr = iteration_expr + unsteady_iteration_expr
@@ -133,13 +134,9 @@ iterate = {
     synch_variables
 }
 
-{"
-Runs the solver.
-Assumes that the mesh has already been generated and the flow state initialized.
-If you want those steps to be done automatically as well, use \ref simulate instead.
-"}
-solve = {
-    solution_start_time = steady_time
+initialize = {
+    synch_variables
+    init_state
     compute_residuals
     {compute initial residual for normalization}
     init_residual_momentum = l2_residual_momentum
@@ -159,15 +156,23 @@ solve = {
         $compute_heating
     }
     $$({case} + has_geometry)
-    n_refined = huge_int
-    hexed_time_step_done = true
-    hexed_done = false
     time_stage = 0
     init_monitors
     $write_init
+}
+
+{"
+Runs the solver.
+Assumes that the mesh has already been generated and the flow state initialized.
+If you want those steps to be done automatically as well, use \ref simulate instead.
+"}
+solve = {
+    solution_start_time = steady_time
     $vis_init
     $print_init
     shell({echo > } + working_dir + {runtime_cmd.hil})
+    hexed_time_step_done = true
+    hexed_done = false
     while = {!hexed_done}
     do = {$iterate}
     $loop
@@ -181,15 +186,19 @@ solve = {
     println({total wall clock time = } + wall_time + {s = } + format_time(wall_time))
 }
 
+{" Performs all the setup that has to be done before \ref solve (notably meshing and flowfield initialization) "}
+setup = {
+    $start
+    mesh
+    $initialize
+}
+
 {"
 Runs the simulation.
 If you call this after defining your input parameters, you don't need to call any other macros.
 "}
 simulate = {
-    $start
-    mesh
-    init_state
-    synch_variables
+    $setup
     $solve
 }
 
@@ -200,17 +209,20 @@ The variables `input_data` and `working_dir` are not read from the file---they w
 Before executing `$read_restart` you will most likely want to set \ref input_data.
 After executing `$read_restart`, you will most likely want to modify some parameters
 and then either call `$solve` to resume execution or `visualize`.
+\see \ref restart
 "}
 read_restart = {
-    println {reading restart data...}
-    $read(input_data + {.status.hil})
     $setup_io
+    println {Reading restart data...}
+    print {Reading status...}
+    $read(input_data + {.status.hil})
     synch_variables
+    println { done}
     create_solver
     read_mesh
     hexed_mesh_init = true
     read_state
-    read_status
+    synch_variables
     println {done}
     println({    Monitor window: } + monitor_window)
 }
@@ -233,7 +245,7 @@ restart = {
     $solve
 }
 
-write_init = {write_mesh}
+write_init = {write_mesh; write_state; write_status; write_performance}
 write_final = {write_mesh; write_state; write_status}
 vis_init = {visualize}
 vis_final = {visualize}
@@ -261,14 +273,17 @@ terminate = {
     hexed_failed = true
 }
 
+{"Writes restart data."}
+write = {
+    write_mesh
+    write_state
+    write_status
+    write_performance
+}
+
 write_iter = {
     case0 = {}
-    case1 = {
-        write_mesh
-        write_state
-        write_status
-        write_performance
-    }
+    case1 = {write}
     $$({case} + (iteration%write_freq == 0 & hexed_time_step_done))
 }
 
@@ -306,8 +321,8 @@ setup_io = {
     $$({case} + (input_data == {auto}))
 }
 
-hexed_ramped = false
 set_ramping = {
+    ramped = false
     final_shock_adapt_freq = shock_adapt_freq
     max_safety = ramping_initial_safety
     shock_adapt_freq = round(final_shock_adapt_freq*ramping_final_safety/max_safety)
@@ -319,13 +334,13 @@ set_ramping = {
             case1 = {
                 max_safety = ramping_final_safety
                 shock_adapt_freq = final_shock_adapt_freq
-                hexed_ramped = true
+                ramped = true
                 print {Time step ramping complete. }
             }
             $$({case} + (max_safety >= ramping_final_safety))
             println({Increasing `max_safety` to } + max_safety)
         }
-        $$({case} + (!hexed_ramped & ($ramp_if) != 0))
+        $$({case} + (!ramped & ($ramp_if) != 0))
     }
 }
 

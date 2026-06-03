@@ -212,6 +212,9 @@ class Tree : public Mortal {
       _trees[tree->_mpi_ptr] = tree;
       return *tree;
     }
+    Tree& front();
+    void write(std::string file_name);
+    void read(std::string file_name);
     void send(Address, int rank);
     Tree& recv(int rank);
     Int size() const;
@@ -220,6 +223,7 @@ class Tree : public Mortal {
                   bool include_fake = false);
     void traverse(Tree&, std::function<void(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
                   bool include_fake = false);
+    Tree* find_index(Int index);
     private:
     int _n_dim;
     Dynamic_window _dyn_win;
@@ -294,12 +298,6 @@ class Tree : public Mortal {
   Tree(Dynamic_window& window, int n_dim, double root_size, Mat<> origin = Mat<>::Zero(3),
        Array<int> root_ref_level = Array<int>::make_uniform({3}, 0),
        Array<Int> root_coords = Array<Int>::make_uniform({3}, 0));
-  //! \brief Reads a tree from a file previously written with `write()`.
-  //! \details New trees will automatically `update_indices()`
-  //! (resulting in the same `leaf_index()` and `n_leaves()` as the original)
-  //! but will forget the `Tree::elem` and `Tree::misc_data`.
-  //! File extension (`.tree.h5`) is added automatically.
-  Tree(Dynamic_window&, int n_dim, std::string file_name);
   virtual ~Tree() = default;
   const int n_dim;
   //! \brief `Element` generated from this tree (to be managed by the user of this class)
@@ -453,9 +451,7 @@ class Tree : public Mortal {
    */
   Tree* find_leaf(Mat<> nominal_position);
   //! \brief Finds a `Tree` instance with a specific total or leaf index.
-  //! \details If `leaf` is true, finds a tree with the specified leaf index.
-  //! Otherwise, finds a tree with the specified total index.
-  //! If there is not tree with the specified index descended from `this`, returns `nullptr`.
+  //! \details If there is not tree with the specified index descended from `this`, returns `nullptr`.
   Tree* find_index(Int index);
   void visualize(std::string format, std::string name);
   //!\}
@@ -494,9 +490,6 @@ class Tree : public Mortal {
   //
   //! \brief Converts between face indices and neighbor search directions.
   static Array<int> get_direction(int i_face, int n_dim);
-  //! \brief Writes the structure of this tree to a file.
-  //! \details File extension (`.tree.h5`) is added automatically.
-  void write(std::string file_name);
   //! \brief Calls `task` on every tree in index order.
   //! \details If `include_fake` is `true`, this will include certain "fake trees"
   //! which are automatically created to facilitate hanging-node graft connections

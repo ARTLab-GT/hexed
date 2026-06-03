@@ -984,3 +984,11 @@ ramp_if = {(iteration%ramp_freq == 0)}
 
 vortex_nondim_veloc = 0.3
 vortex_argmax_radius = 0.1
+
+{"
+Number of MPI ranks to distribute the mesh across when \ref balance_load is executed.
+When 0 (the default), all available MPI ranks are used.
+Must not be negative or greater than the current number of MPI ranks.
+\warning See \ref balance_load for potential pitfalls.
+"}
+n_target_procs = 0

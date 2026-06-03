@@ -36,6 +36,7 @@ constexpr int n_threads = {[options["n_threads"]]};
 #define HEXED_OBSESSIVE_TIMING {[int(options["obsessive_timing"])]}
 constexpr int debug_variables = 1;
 #define HEXED_VIS_MESH_OPT 0
+#define HEXED_ENABLE_BACKTRACE {[int(options["enable_backtrace"])]}
 
 }
 #endif
