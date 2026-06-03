@@ -262,7 +262,7 @@ struct Scalar_state_calc {
   Scalar_state_calc(Array<double> qpoint_state, int n_dim) {
     scalar_state(0) = std::abs(qpoint_state[n_dim]);
     kin_ener = .5*qpoint_state(0, n_dim).norm_squared()/scalar_state(0);
-    kin_ener = std::isfinite(kin_ener) ? std::min(kin_ener, std::max(0., qpoint_state[n_dim + 1])) : 0.;
+    kin_ener = std::isfinite(kin_ener) ? kin_ener : 0.;
     scalar_state(1) = qpoint_state[n_dim + 1] - kin_ener;
   }
   Mat<2> scalar_state;
@@ -287,8 +287,8 @@ void No_slip::apply_state(Boundary_connection& con) {
   // energy
   for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
     Scalar_state_calc ssc(inside_state.column(i_qpoint), nd);
-    double ghost_energy = _thermal->ghost_energy(ssc.scalar_state);
-    if (ghost_energy < ssc.scalar_state(1) && ghost_energy > 0) ghost_energy *= ghost_energy/ssc.scalar_state(1);
+    double ghost_energy = std::max(0., _thermal->ghost_energy(ssc.scalar_state));
+    if (ghost_energy < ssc.scalar_state(1)) ghost_energy *= ghost_energy/ssc.scalar_state(1);
     else ghost_energy += ghost_energy - ssc.scalar_state(1);
     ghost_state(nd + 1)[i_qpoint] = ghost_energy + ssc.kin_ener;
     if (_turb == k_omega) {
