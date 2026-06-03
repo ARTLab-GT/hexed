@@ -273,14 +273,17 @@ terminate = {
     hexed_failed = true
 }
 
+{"Writes restart data."}
+write = {
+    write_mesh
+    write_state
+    write_status
+    write_performance
+}
+
 write_iter = {
     case0 = {}
-    case1 = {
-        write_mesh
-        write_state
-        write_status
-        write_performance
-    }
+    case1 = {write}
     $$({case} + (iteration%write_freq == 0 & hexed_time_step_done))
 }
 

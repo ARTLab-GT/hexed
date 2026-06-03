@@ -3467,7 +3467,7 @@ void Accessible_mesh::visualize(std::string format, std::string file_name, doubl
 
 void Accessible_mesh::balance_load(int n_target_procs) {
   #if HEXED_USE_MPI
-  printers::log("start balance_load\n");
+  printers::log("start balance_load for ", n_target_procs, " procs\n");
   int ws = world_size();
   if (n_target_procs == 0) n_target_procs = ws;
   HEXED_ASSERT(n_target_procs <= ws, "`n_target_procs` must not exceed `world_size()`");

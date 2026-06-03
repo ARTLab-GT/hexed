@@ -328,6 +328,9 @@ void hexed::Case::_create_heisenbergs() {
     return "";
   });
 
+  /*"
+   * Performs a solution-based mesh adaptation sweep.
+  "*/
   _create_heisenberg<std::string>("adapt", true, [this]() {
     int iter = _vari("iteration");
     if (iter < _vari("adapt_start_iter") || iter > _vari("adapt_stop_iter")) return "";
@@ -514,11 +517,36 @@ void hexed::Case::_create_heisenbergs() {
     for (std::string suffix : {".mesh", ".tree"}) {
       std::string source_name = str_cat(_vars("working_dir"), _input.iteration_suffix(), ".rank", world_rank(),
                                         suffix, ".h5");
-      if (std::filesystem::exists(source_name)) {
-        force_symlink(source_name, str_cat(_vars("working_dir"), "latest.rank", world_rank(), suffix, ".h5"));
+      std::string link_name = str_cat(_vars("working_dir"), "latest.rank", world_rank(), suffix, ".h5");
+      if (_solver().mesh().n_elements() > 0) {
+        force_symlink(source_name, link_name);
+      } else {
+        std::filesystem::remove(link_name);
       }
     }
     if (world_rank() == 0) printers::info("done\n");
+    return "";
+  });
+
+  /*"
+   * Redistributes the element load equally across the first \ref n_target_procs MPI ranks.
+   * Note that \ref mesh and \ref adapt automatically rebalance the load accross all ranks,
+   * so usually you do not need to call this yourself.
+   * The use case that motivated `balance_load` is to downsize to a smaller number of ranks before calling \ref write
+   * so that you can then restart the simulation with fewer compute nodes.
+   * Note that the value of `n_target_procs` will persist accross multiple calls to `balance_load` or restarts,
+   * but it will only affect the behavior in explicit evaluations of `balance_load`,
+   * not the automatic rebalancing that happens after adaptation sweeps.
+   * Must not be called before \ref mesh or \ref read_mesh.
+   * Note that if your goal is to run iterations with some ranks idle,
+   * you will have to explicitly call `balance_load` after every adaptation sweep.
+  "*/
+  _create_heisenberg<std::string>("balance_load", true, [this]() {
+    #if HEXED_USE_MPI
+    int n_target = _vari("n_target_procs");
+    MPI_Bcast(&n_target, 1, MPI_INT, 0, MPI_COMM_WORLD);
+    _solver().mesh().balance_load(n_target);
+    #endif
     return "";
   });
 
@@ -534,8 +562,11 @@ void hexed::Case::_create_heisenbergs() {
     _solver().write_state(file_name);
     std::string source_name = str_cat(_vars("working_dir"), _input.iteration_suffix(), ".rank", world_rank(),
                                       ".state.h5");
-    if (std::filesystem::exists(source_name)) {
-      force_symlink(source_name, str_cat(_vars("working_dir"), "latest.rank", world_rank(), ".state.h5"));
+    std::string link_name = str_cat(_vars("working_dir"), "latest.rank", world_rank(), ".state.h5");
+    if (_solver().mesh().n_elements() > 0) {
+      force_symlink(source_name, link_name);
+    } else {
+      std::filesystem::remove(link_name);
     }
     if (world_rank() == 0) printers::info(" done\n");
     return "";

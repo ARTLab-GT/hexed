@@ -648,11 +648,15 @@ Tree& Tree::Container::front() {
 }
 
 void Tree::Container::write(std::string file_name) {
+  int max_rank = _trees.empty() ? -1 : world_rank();
+  #if HEXED_USE_MPI
+  MPI_Allreduce(MPI_IN_PLACE, &max_rank, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  #endif
   if (!_trees.empty()) {
     // create file and write global data
     hid_t file = H5Fcreate(str_cat(file_name, ".rank", world_rank(), ".tree.h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
                            H5P_DEFAULT);
-    hdf5_utils::add_attr(file, "world_size", world_size());
+    hdf5_utils::add_attr(file, "world_size", max_rank + 1);
     Tree& reference_tree = front();
     hdf5_utils::add_attr(file, "n_dim", _n_dim);
     hdf5_utils::add_attr(file, "root_size", reference_tree._root_sz);
