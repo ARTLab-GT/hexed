@@ -1,3 +1,0 @@
-input_data = {hexed_out/latest}
-working_dir = {hexed_out_restart}
-$restart
