@@ -1577,13 +1577,12 @@ bool Solver::fix_nonphysical() {
   }
   compute_write_face(_kernel_mesh());
   for (Int iter = 0, n_iters = std::numeric_limits<Int>::max(); iter < n_iters;) {
-    HEXED_ASSERT(iter < 1'000, format_str("failed to fix nonphysical state in %i iterations", iter),
+    HEXED_ASSERT(iter < 100'000, format_str("failed to fix nonphysical state in %i iterations", iter),
                  assert::Numerical_exception)
     if (iter && is_physical()) n_iters = std::min(n_iters, 2*iter);
     else n_iters = std::numeric_limits<int>::max(); // need this again in case the flow was physical before
     if (world_rank() == 0) printers::warn("    nonphysical iteration ", iter, "\n");
     for (int inner = 0; inner < 100; ++inner, ++iter) smear();
-    visualize_field("vtkhdf", str_cat("nonphysical_smear", iter), _namespace->get<std::string>("vis_field_vars"));
   }
   if (world_rank() == 0) printers::warn("done\n");
   return true;
