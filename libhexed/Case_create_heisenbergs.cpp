@@ -393,7 +393,7 @@ void hexed::Case::_create_heisenbergs() {
   });
 
   _create_heisenberg<std::string>("adapt_shock", true, [this]() {
-    if (world_rank() == 0) printers::info("Performing quick-response adaptation (artificial viscosity-based)...\n");
+    if (world_rank() == 0) printers::info("Performing quick-response adaptation (artificial viscosity-based)...");
     double shock_refinement_floor = _vard("shock_refinement_floor");
     double wall_shock_width = _vard("wall_shock_width");
     double shock_width_growth = _vard("shock_width_growth");
@@ -407,28 +407,16 @@ void hexed::Case::_create_heisenbergs() {
                          > shock_refinement_floor*(wall_shock_width + shock_width_growth*elem.wall_distance());
       return result;
     };
-    Mesh::Adaptation_result result {0, 0, _vari("n_elements"), false};
-    for (Int sweep = 0; sweep < _vari("shock_refine_iters"); ++sweep) {
-      if (world_rank() == 0) printers::info("  sweep ", sweep, ":");
-      auto result = _solver().mesh().plan_adaptation(refine_if, [](Element& elem, int){return !elem.has_shock;}, false);
-      if (result.n_elements > _vard("max_n_elements")) {
-        if (world_rank() == 0) {
-          printers::error.print(true, false, " aborting refinement to avoid exceeding maximum number of elements!");
-        }
-        break;
-      }
-      if (result.changed) _solver().mesh().execute_adaptation();
-      if (world_rank() == 0) printers::info(" ", result.n_elements, " elements\n");
-      if (!result.changed) {
-        if (sweep) _solver().calc_jacobian();
-        break;
-      }
+    auto result = _solver().mesh().plan_adaptation(refine_if, [](Element& elem, int){return !elem.has_shock;}, false);
+    if (result.changed) {
+      _solver().mesh().execute_adaptation();
+      _solver().calc_jacobian();
     }
     _solver().compute_residual(false);
     _solver().update_preti_iters();
     _solver().print_preti_iters();
     _input.inter.variables->assign<int>("n_elements", result.n_elements);
-    if (world_rank() == 0) printers::info("done\n");
+    if (world_rank() == 0) printers::info("done. ", result.n_elements, " elements\n");
     return "";
   });
 
