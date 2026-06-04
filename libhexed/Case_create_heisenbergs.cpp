@@ -333,7 +333,8 @@ void hexed::Case::_create_heisenbergs() {
   "*/
   _create_heisenberg<std::string>("adapt", true, [this]() {
     int iter = _vari("iteration");
-    if (iter < _vari("adapt_start_iter") || iter > _vari("adapt_stop_iter")) return "";
+    if (iter < _vari("adapt_start_iter") || iter > _vari("adapt_stop_iter")
+        || iter < _vari("last_fix_nonphysical_iter") + _vari("adapt_freq")) return "";
     bool allow_ref = _vari("allow_refinement");
     if (world_rank() == 0) {
       printers::info("Performing uncertainty-based mesh adaptation (");
@@ -402,7 +403,6 @@ void hexed::Case::_create_heisenbergs() {
     auto refine_if = [shock_refinement_floor, wall_shock_width, shock_width_growth, spectral_tol, &basis]
                      (Element& elem, int i_dim) {
       bool result = elem.has_shock;
-      result = result && elem.spectral_uncert()[i_dim] > spectral_tol;
       result = result && elem.mean_shape(basis)[i_dim]
                          > shock_refinement_floor*(wall_shock_width + shock_width_growth*elem.wall_distance());
       return result;
