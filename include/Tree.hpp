@@ -213,7 +213,7 @@ class Tree : public Mortal {
       return *tree;
     }
     Tree& front();
-    void write(std::string file_name);
+    void write(std::string file_name, bool parallel = false);
     void read(std::string file_name);
     void send(Address, int rank);
     Tree& recv(int rank);

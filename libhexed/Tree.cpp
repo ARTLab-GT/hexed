@@ -647,10 +647,12 @@ Tree& Tree::Container::front() {
   return *_trees.begin()->second;
 }
 
-void Tree::Container::write(std::string file_name) {
+void Tree::Container::write(std::string file_name, bool parallel) {
   int max_rank = _trees.empty() ? -1 : world_rank();
   #if HEXED_USE_MPI
-  MPI_Allreduce(MPI_IN_PLACE, &max_rank, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  if (parallel) {
+    MPI_Allreduce(MPI_IN_PLACE, &max_rank, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  }
   #endif
   if (!_trees.empty()) {
     // create file and write global data
