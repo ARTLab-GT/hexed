@@ -18,8 +18,14 @@ class Flow_bc {
   //! \brief applies boundary condition to state variables (Dirichlet BCs)
   //! \details writes to the first `n_var()*size()` entries of `ghost_state()` (called on the provided `Boundary_face`.)
   virtual void apply_state(Boundary_connection&) = 0;
-  //! applies boundary condition to viscous fluxes (if applicable)
+  //! \brief applies boundary condition to viscous fluxes (if applicable)
   virtual void apply_flux(Boundary_connection&) = 0;
+  //! \brief State boundary condition for smearing to fix nonphysical state.
+  //! \details Be default, does not constrain any variable values, but can be overriden.
+  virtual void apply_state_smear(Boundary_connection&);
+  //! \brief Flux boundary condition for smearing to fix nonphysical state.
+  //! \details Be default, sets all fluxes to 0, but can be overriden.
+  virtual void apply_flux_smear(Boundary_connection&);
   //! applies boundary condition to linear advection equation used to compute nonsmoothness indicator
   virtual void apply_advection(Boundary_connection&);
   virtual void apply_diffusion(Boundary_connection&);
@@ -94,6 +100,8 @@ class Nonpenetration : public Flow_bc {
   public:
   void apply_state(Boundary_connection&) override;
   void apply_flux(Boundary_connection&) override;
+  void apply_state_smear(Boundary_connection&) override;
+  void apply_flux_smear(Boundary_connection&) override;
   void apply_advection(Boundary_connection&) override;
   bool smooth() const override {return true;}
 };
@@ -163,6 +171,8 @@ class No_slip : public Flow_bc {
   //! \note `apply_state` must be called before `apply_flux` to prime `state_cache`
   void apply_state(Boundary_connection&) override;
   void apply_flux(Boundary_connection&) override;
+  void apply_state_smear(Boundary_connection&) override;
+  void apply_flux_smear(Boundary_connection&) override;
   inline int n_prescribed(int n_dim) const override {return n_dim + 1;}
   void set_prescribed(Interpreter&, Boundary_connection&) override;
   bool smooth() const override {return true;}

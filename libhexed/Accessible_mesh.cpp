@@ -3098,7 +3098,8 @@ void Accessible_mesh::transfer_face_data(bool direction, Int start, Int stop) {
 }
 
 void Accessible_mesh::write(std::string name) {
-  _container.write(name);
+  printers::log("start Accessible_mesh::write\n");
+  _container.write(name, _is_distributed);
   hid_t file = H5Fcreate(str_cat(name, ".rank", world_rank(), ".mesh.h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
                          H5P_DEFAULT);
   hdf5_utils::add_attr(file, "version_major", config::version_major);
@@ -3209,6 +3210,7 @@ void Accessible_mesh::write(std::string name) {
     all_elems[i_elem].active_shape().record = 0;
     all_elems[i_elem].active_shape().is_new = false;
   }
+  printers::log("end Accessible_mesh::write\n");
 }
 
 Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,

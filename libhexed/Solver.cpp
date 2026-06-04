@@ -161,6 +161,51 @@ void Solver::apply_flux_bcs() {
   }
 }
 
+void Solver::apply_state_smear_bcs() {
+  auto& bc_cons {_preti_masks[_preti_level]->bound_cons};
+  #if HEXED_OBSESSIVE_TIMING
+  Stopwatch_tree::Starter starter(stopwatch["fix nonphysical"]["boundary conditions"]);
+  stopwatch["fix nonphysical"]["boundary conditions"].work_units_completed += bc_cons.size();
+  #endif
+  #if !HEXED_USE_MPI
+  #pragma omp parallel for
+  #endif
+  for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
+    int bc_sn = bc_cons[i_con]->boundary_condition();
+    acc_mesh->boundary_condition(bc_sn).apply_state_smear(*bc_cons[i_con]);
+    Array<double> ghost = bc_cons[i_con]->ghost().flow_state()(0);
+    Array<double> inside = bc_cons[i_con]->inside().flow_state()(0);
+    for (int i_var = 0; i_var < params.n_var; ++i_var) {
+      for (int i_qpoint = 0; i_qpoint < params.n_face_qpoint(); ++i_qpoint) {
+        if (!std::isfinite(ghost(i_var)[i_qpoint])) ghost(i_var)[i_qpoint] = inside(i_var)[i_qpoint];
+      }
+    }
+  }
+}
+
+void Solver::apply_flux_smear_bcs() {
+  auto& bc_cons {_preti_masks[_preti_level]->bound_cons};
+  #if HEXED_OBSESSIVE_TIMING
+  Stopwatch_tree::Starter starter(stopwatch["fix nonphysical"]["boundary conditions"]);
+  stopwatch["fix nonphysical"]["boundary conditions"].work_units_completed += bc_cons.size();
+  #endif
+  #if !HEXED_USE_MPI
+  #pragma omp parallel for
+  #endif
+  for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
+    Boundary_connection* con = bc_cons[i_con];
+    con->flux_cache() = con->inside().flow_state()(1);
+    int bc_sn = con->boundary_condition();
+    acc_mesh->boundary_condition(bc_sn).apply_flux_smear(*con);
+    Array<double> ghost = bc_cons[i_con]->ghost().flow_state()(1);
+    for (int i_var = 0; i_var < params.n_var; ++i_var) {
+      for (int i_qpoint = 0; i_qpoint < params.n_face_qpoint(); ++i_qpoint) {
+        if (!std::isfinite(ghost(i_var)[i_qpoint])) ghost(i_var)[i_qpoint] = 0.;
+      }
+    }
+  }
+}
+
 void Solver::apply_avc_diff_bcs() {
   auto bc_cons {acc_mesh->boundary_connections()};
   #if HEXED_OBSESSIVE_TIMING
@@ -1551,22 +1596,9 @@ void Solver::smear() {
   };
   double max_safety = _namespace->get<double>("fix_nonphysical_max_safety");
   max_dt_fix_nonphysical(_kernel_mesh(), opts, max_safety, max_safety, true);
-  #if HEXED_OBSESSIVE_TIMING
-  stopwatch["fix nonphysical"]["boundary conditions"].start();
-  #endif
-  auto bc_cons {acc_mesh->boundary_connections()};
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for
-  #endif
-  for (int i_con = 0; i_con < bc_cons.size(); ++i_con) {
-    bc_cons[i_con].ghost().flow_state()(0) = bc_cons[i_con].inside().flow_state()(0);
-  }
+  apply_state_smear_bcs();
   opts.dt = 1.;
-  #if HEXED_OBSESSIVE_TIMING
-  stopwatch["fix nonphysical"]["boundary conditions"].pause();
-  stopwatch["fix nonphysical"]["boundary conditions"].work_units_completed += bc_cons.size();
-  #endif
-  compute_fix_nonphysical(_kernel_mesh(), opts, [this](){apply_fta_flux_bcs();});
+  compute_fix_nonphysical(_kernel_mesh(), opts, [this](){apply_flux_smear_bcs();});
   stopwatch["fix nonphysical"].work_units_completed += acc_mesh->elements().size();
 }
 

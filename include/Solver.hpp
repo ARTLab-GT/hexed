@@ -54,6 +54,8 @@ class Solver {
   bool fix_nonphysical();
   void apply_state_bcs();
   void apply_flux_bcs();
+  void apply_state_smear_bcs();
+  void apply_flux_smear_bcs();
   void apply_avc_diff_bcs();
   void apply_avc_diff_flux_bcs();
   void apply_fta_flux_bcs();
