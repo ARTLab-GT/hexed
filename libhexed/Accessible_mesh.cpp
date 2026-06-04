@@ -2488,7 +2488,11 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     if (!recv_buf[0]) return {0, 0, recv_buf[1], !!recv_buf[0]};
   }
   _stopwatch["adapt"]["plan"]["smooth"].start();
+  Int sweeps = 0;
+  Tree::Info::fetches = 0;
+  Tree::Info::misses = 0;
   for (changed = true; changed;) {
+    ++sweeps;
     changed = false;
     for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
@@ -2541,6 +2545,7 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     #endif
     ++_stopwatch["adapt"]["plan"]["smooth"].work_units_completed;
   }
+  printers::log("sweeps: ", sweeps, "; fetches: ", Tree::Info::fetches, "; misses: ", Tree::Info::misses, "\n");
   _stopwatch["adapt"]["plan"]["smooth"].pause();
   double n_refine = 0;
   double n_coarsen = 0;

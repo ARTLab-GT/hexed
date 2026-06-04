@@ -182,6 +182,9 @@ class Tree : public Mortal {
     const Reader* operator->() const {return &_reader;}
     void visualize(std::string format, std::string name); //!< \note not recursive
 
+    static Int fetches;
+    static Int misses;
+
     private:
     Info() = default;
     // finds leaves of this element and adds them to `add_to`.
