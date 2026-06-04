@@ -283,7 +283,7 @@ write = {
 
 write_iter = {
     case0 = {}
-    case1 = {write}
+    case1 = {$write}
     $$({case} + (iteration%write_freq == 0 & hexed_time_step_done))
 }
 
