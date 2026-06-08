@@ -3557,6 +3557,7 @@ void Accessible_mesh::balance_load(int n_target_procs) {
   _container.traverse(assign_elems);
   for (int send_rank = 0; send_rank < ws; ++send_rank) {
     if (world_rank() == send_rank) {
+      printers::log("start send leaves\n");
       for (Int i_elem = 0; i_elem < Int(elem_ptrs.size()); ++i_elem) {
         Element& elem = *elem_ptrs[i_elem];
         Tree& t = *elem.tree;
@@ -3604,7 +3605,7 @@ void Accessible_mesh::balance_load(int n_target_procs) {
         std::vector<int> data_light(params.n_dim + 4, -1);
         MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, tag::send_elem, MPI_COMM_WORLD);
       }
-      printers::log("start send parents\n");
+      printers::log("end send leaves. start send parents\n");
       auto after = [ws, this](Tree& t) {
         if (t.get_target_rank() != world_rank()) _container.send(t, t.get_target_rank());
       };
@@ -3622,6 +3623,7 @@ void Accessible_mesh::balance_load(int n_target_procs) {
         std::sort(elem_vector.begin(), elem_vector.end(), comp);
       }
     } else {
+      printers::info("start receive leaves\n");
       while (true) {
         Array<int> data_light({params.n_dim + 4});
         MPI_Recv(data_light.data(), data_light.size(), MPI_INT, send_rank, tag::send_elem, MPI_COMM_WORLD,
@@ -3664,7 +3666,7 @@ void Accessible_mesh::balance_load(int n_target_procs) {
           elem.glue_shape(shape, glued_corners);
         }
       }
-      printers::log("start receiving parents\n");
+      printers::log("end receive leaves. start receiving parents\n");
       MPI_Request request;
       MPI_Ibarrier(MPI_COMM_WORLD, &request);
       while (true) {
