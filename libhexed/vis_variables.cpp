@@ -40,6 +40,7 @@ void element(Namespace& space, Element& elem) {
     space.assign("flux_uncertainty", elem.flux_uncert);
     space.assign<int>(str_cat("sharp", i_dim), elem.is_sharp(i_dim));
     space.assign(str_cat("mean_shape", i_dim), i_dim < params.n_dim ? mean_shape[i_dim] : 0.);
+    space.assign(str_cat("floor", i_dim), elem.refinement_floor()[i_dim]);
   }
   space.assign("max_bulk_art_visc", Array<double>({params.n_qpoint()}, elem.bulk_av_coef()).extreme(1));
   Array<double> flow_state = elem.flow_state().copy();
@@ -87,6 +88,22 @@ void element(Namespace& space, Element& elem) {
   space.assign<int>("has_shock", elem.has_shock);
   space.assign<int>("time_step_ratio_diffusion", elem.ts_ratio_diffusion);
   space.assign<int>("time_step_ratio_decay", elem.ts_ratio_decay);
+  int has_sharp_boundary = 0;
+  for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
+    Face& face = elem.face(i_face);
+    Neighbor_connection* neighb = face.neighbor_connection();
+    if (neighb) {
+      Boundary_connection* bound_con = neighb->opposite_face(face).boundary_connection();
+      if (bound_con) {
+        int bc = bound_con->boundary_condition();
+        if (bc < 2*params.n_dim) {
+          int is_smooth = space.get<int>(str_cat("extremal_bc_is_smooth", bc/2, bc%2));
+          has_sharp_boundary = has_sharp_boundary || !is_smooth;
+        }
+      }
+    }
+  }
+  space.assign("has_sharp_extremal_bc", has_sharp_boundary);
 }
 
 void position(Namespace& space, Element& elem, const Basis& basis) {

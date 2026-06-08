@@ -105,3 +105,10 @@ has_geometry = false
 n_elements = 0
 
 allow_refinement = false
+extremal_bc_is_smooth00 = 0
+extremal_bc_is_smooth01 = 0
+extremal_bc_is_smooth10 = 0
+extremal_bc_is_smooth11 = 0
+extremal_bc_is_smooth20 = 0
+extremal_bc_is_smooth21 = 0
+last_fix_nonphysical_iter = 0

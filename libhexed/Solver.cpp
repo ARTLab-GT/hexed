@@ -282,6 +282,10 @@ void Solver::_init_face_state() {
     acc_mesh->boundary_condition(bc_sn).init_cache(bc_cons[i_con]);
   }
   update_bound_conds();
+  for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
+    std::string var_name = str_cat("extremal_bc_is_smooth", i_face/2, i_face%2);
+    _namespace->assign<int>(var_name, acc_mesh->boundary_condition(i_face).smooth());
+  }
 }
 
 Interpreter Solver::_interpreter() {
@@ -1584,6 +1588,7 @@ bool Solver::fix_nonphysical() {
     if (world_rank() == 0) printers::warn("    nonphysical iteration ", iter, "\n");
     for (int inner = 0; inner < 100; ++inner, ++iter) smear();
   }
+  _namespace->assign<int>("last_fix_nonphysical_iter", total_iter);
   if (world_rank() == 0) printers::warn("done\n");
   return true;
 }

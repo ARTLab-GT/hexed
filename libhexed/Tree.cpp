@@ -10,7 +10,7 @@ typedef Tree* Treestar;
 typedef signed char Schar;
 typedef unsigned char Uchar;
 
-auto lock_maybe_shared = MPI_LOCK_EXCLUSIVE;
+auto lock_maybe_shared = MPI_LOCK_SHARED;
 
 int rma_size(int n_dim) {
   return sizeof(Treestar) // local address
@@ -113,14 +113,21 @@ Tree::Address::Address(int n_dim, int rank, Mpi_ptr ptr) : _n_dim{n_dim}, _rank{
   }
 }
 
+Int Tree::Info::fetches = 0;
+Int Tree::Info::misses = 0;
+
 Tree::Info Tree::Address::info() {
   Info i;
   i._address = *this;
   if (_remote == mpi_nullptr) return i;
+  #pragma omp atomic update
+  ++Info::fetches;
   if (_rank == world_rank()) {
     HEXED_ASSERT(_local, "Local pointer should be available.")
     i._reader = Reader(_n_dim, _local->_storage.data());
   } else {
+    #pragma omp atomic update
+    ++Info::misses;
     #if HEXED_USE_MPI
     int sz = rma_size(_n_dim);
     i._reader = Reader(_n_dim, new std::byte [sz]);

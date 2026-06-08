@@ -611,7 +611,7 @@ To adjust the behavior of AMR, you should consider changing the following parame
 - \ref flux_tol
 - \ref min_cell_reynolds
 "}
-adapt_refine_if = {(($({spectral_uncertainty} + i_dim) > spectral_tol*hexed_tol_factor*general_tolerance | (has_wall & i_dim == wall_dimension & flux_uncertainty > flux_tol*hexed_tol_factor*general_tolerance)) & $({mean_shape} + i_dim) > ($min_elem_size)*($size_tolerance) & (viscosity_model == {} | $({mean_shape} + i_dim)*reynolds_per_length > 2*min_cell_reynolds*$size_tolerance))}
+adapt_refine_if = {(!has_sharp_extremal_bc & (($({spectral_uncertainty} + i_dim) > spectral_tol*hexed_tol_factor*general_tolerance | (has_wall & i_dim == wall_dimension & flux_uncertainty > flux_tol*hexed_tol_factor*general_tolerance)) & $({mean_shape} + i_dim) > ($min_elem_size)*($size_tolerance) & (viscosity_model == {} | $({mean_shape} + i_dim)*reynolds_per_length > 2*min_cell_reynolds*$size_tolerance)))}
 
 spectral_unref_criterion = {($({spectral_uncertainty} + i_dim) < spectral_tol*general_tolerance*.5^(row_size - 1))}
 flux_unref_criterion = {(!(has_wall & i_dim == wall_dimension & flux_uncertainty > flux_tol*general_tolerance*.5^(row_size - 2)))}
@@ -621,7 +621,7 @@ Adaptive coarsening criterion.
 The default value is designed to coarsen elements
 if the resulting agglomerated element will not then satisfy \ref adapt_refine_if .
 "}
-adapt_unrefine_if = {((($spectral_unref_criterion & $flux_unref_criterion) | $shape_unref_criterion) & $({aniso_ref_level} + i_dim) > init_ref_level)}
+adapt_unrefine_if = {((($spectral_unref_criterion & $flux_unref_criterion) | $shape_unref_criterion | has_sharp_extremal_bc) & $({aniso_ref_level} + i_dim) > init_ref_level)}
 
 adapt_residual_factor = .5
 residual_stagnation_tol = 1e-2
