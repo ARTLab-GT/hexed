@@ -1035,7 +1035,9 @@ Tree& Tree::Container::recv(int rank) {
     for (int i_child = 0; i_child < int(children.size()); ++i_child) {
       if (children[i_child].rank() == rank && children[i_child].remote() == old_addr) {
         if (parent_addr.rank() == world_rank()) {
-          parent_addr.local()._storage.set_child(i_child, _trees[tree._mpi_ptr]);
+          auto& p = parent_addr.local();
+          p._storage.allocate_children();
+          p._storage.set_child(i_child, _trees[tree._mpi_ptr]);
         } else {
           #pragma omp critical(hexed_tree)
           {
