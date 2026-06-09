@@ -3623,7 +3623,7 @@ void Accessible_mesh::balance_load(int n_target_procs) {
         std::sort(elem_vector.begin(), elem_vector.end(), comp);
       }
     } else {
-      printers::info("start receive leaves\n");
+      printers::log("start receive leaves\n");
       while (true) {
         Array<int> data_light({params.n_dim + 4});
         MPI_Recv(data_light.data(), data_light.size(), MPI_INT, send_rank, tag::send_elem, MPI_COMM_WORLD,
