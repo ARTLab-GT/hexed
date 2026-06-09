@@ -400,11 +400,19 @@ void hexed::Case::_create_heisenbergs() {
     double shock_width_growth = _vard("shock_width_growth");
     double spectral_tol = _vard("spectral_tol")*_vard("hexed_tol_factor")*_vard("general_tolerance");
     const Basis& basis = _solver().get_basis();
-    auto refine_if = [shock_refinement_floor, wall_shock_width, shock_width_growth, spectral_tol, &basis]
+    _solver().compute_spectral_uncertainty();
+    auto refine_if = [shock_refinement_floor, wall_shock_width, shock_width_growth, spectral_tol, &basis, this]
                      (Element& elem, int i_dim) {
       bool result = elem.has_shock;
       result = result && elem.mean_shape(basis)[i_dim]
                          > shock_refinement_floor*(wall_shock_width + shock_width_growth*elem.wall_distance());
+      if (result) {
+        auto sub = _input.inter.make_sub();
+        vis_variables::element(*sub.variables, elem);
+        sub.variables->assign("i_dim", i_dim);
+        sub.exec("return = $adapt_refine_if");
+        result = result && sub.variables->get<int>("return");
+      }
       return result;
     };
     auto result = _solver().mesh().plan_adaptation(refine_if, [](Element& elem, int){return !elem.has_shock;}, false);
