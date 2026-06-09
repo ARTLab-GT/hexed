@@ -1042,7 +1042,7 @@ void Solver::_update_recursive(int preti_level, double safety) {
       }
       // note that function call must come first to ensure it is evaluated despite short-circuiting
       stopwatch["flow equations"].pause();
-      fixed = fix_nonphysical() || fixed;
+      fixed = fix_nonphysical(0) || fixed;
       stopwatch["flow equations"].start();
       stopwatch.work_units_completed += km.elems.size();
       #if HEXED_OBSESSIVE_TIMING
@@ -1179,7 +1179,7 @@ void Solver::update() {
         if (changed) compute_write_face(km);
       }
       stopwatch["flow equations"].pause();
-      fix_nonphysical();
+      fix_nonphysical(i_flow);
       stopwatch["flow equations"].start();
       stopwatch.work_units_completed += km.elems.size();
       stopwatch["flow equations"].work_units_completed += km.elems.size();
@@ -1564,21 +1564,21 @@ bool Solver::is_physical() {
   return is_phys;
 }
 
-bool Solver::fix_nonphysical() {
+bool Solver::fix_nonphysical(int flow_iter) {
   if (!fix_nonphys) return false;
   Stopwatch_tree::Starter starter(stopwatch["fix nonphysical"]);
   if (is_physical()) return false;
+  int total_iter = _namespace->get<int>("total_iteration") + flow_iter;
   if (world_rank() == 0) {
     printers::warn.print(true, false, "Warning: ");
-    printers::warn("Nonphysical flow state detected. Attempting to fix...\n");
+    printers::warn("Nonphysical flow state detected (solver iteration ", total_iter, "). Attempting to fix...\n");
   }
-  int total_iter = _namespace->get<int>("total_iteration");
   if (_namespace->get<int>("vis_field")) {
     std::string wd = _namespace->get<std::string>("working_dir");
     std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
     stopwatch["fix nonphysical"].pause();
     visualize_field("vtkhdf", str_cat(wd, "nonphysical"), vis_expr);
-    if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
+    if (/*total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")*/ true) {
       visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter), vis_expr);
       _last_fix_vis_iter = total_iter;
     }
@@ -1593,6 +1593,12 @@ bool Solver::fix_nonphysical() {
     else n_iters = std::numeric_limits<int>::max(); // need this again in case the flow was physical before
     if (world_rank() == 0) printers::warn("    nonphysical iteration ", iter, "\n");
     for (int inner = 0; inner < 100; ++inner, ++iter) smear();
+  }
+  if (/*total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")*/ true) {
+    std::string wd = _namespace->get<std::string>("working_dir");
+    std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
+    visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter, "_after"), vis_expr);
+    _last_fix_vis_iter = total_iter;
   }
   _namespace->assign<int>("last_fix_nonphysical_iter", total_iter);
   if (world_rank() == 0) printers::warn("done\n");
