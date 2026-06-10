@@ -1538,6 +1538,7 @@ void Tree::traverse(std::function<void(Tree&)> before, std::function<void(Tree&)
 }
 
 void Tree::Container::update_indices() {
+  printers::log("start update indices\n");
   Int n_recv = 0;
   Int i_elem = 0;
   for (auto& entry : _trees) {
@@ -1551,12 +1552,14 @@ void Tree::Container::update_indices() {
     }
   }
   #if HEXED_USE_MPI
+  printers::log("at while loop in update indices\n");
   while (n_recv > 0) {
     Mpi_ptr addr;
     MPI_Recv(&addr, 1, MPI_AINT, MPI_ANY_SOURCE, tag::update_inds_next, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
     --n_recv;
     _trees[addr]->_update_inds(n_recv, i_elem);
   }
+  printers::log("end update indices\n");
   #endif
 }
 
