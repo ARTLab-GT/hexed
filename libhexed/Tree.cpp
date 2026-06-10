@@ -1547,6 +1547,7 @@ void Tree::Container::update_indices() {
                  "Fake tree has remote children.")
     if (par) {
       n_recv += !par.is_local();
+      if (!par.is_local()) printers::log(entry.second._mpi_ptr, " ", par.remote(), " ", par.rank(), "\n");
     } else {
       entry.second->_update_inds(n_recv, i_elem);
     }
