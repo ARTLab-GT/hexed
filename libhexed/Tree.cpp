@@ -1554,13 +1554,15 @@ void Tree::Container::update_indices() {
   #if HEXED_USE_MPI
   printers::log("at while loop in update indices\n");
   while (n_recv > 0) {
+    printers::log(n_recv, "\n");
     Mpi_ptr addr;
     MPI_Recv(&addr, 1, MPI_AINT, MPI_ANY_SOURCE, tag::update_inds_next, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
     --n_recv;
+    printers::log(addr, "\n");
     _trees[addr]->_update_inds(n_recv, i_elem);
   }
-  printers::log("end update indices\n");
   #endif
+  printers::log("end update indices\n");
 }
 
 void Tree::_update_inds(Int& n_recv, Int& i_elem) {
