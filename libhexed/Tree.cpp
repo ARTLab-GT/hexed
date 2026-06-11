@@ -752,7 +752,7 @@ void Tree::Container::read(std::string file_name) {
       if (flag) {
         Mpi_ptr addr;
         MPI_Recv(&addr, 1, MPI_AINT, status.MPI_SOURCE, tag::container_read_query, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-        addr = address_update[addr];
+        addr = address_update.at(addr);
         MPI_Send(&addr, 1, MPI_AINT, status.MPI_SOURCE, tag::container_read_reply, MPI_COMM_WORLD);
       }
       #endif
@@ -777,7 +777,7 @@ void Tree::Container::read(std::string file_name) {
         if (ptr == mpi_nullptr) continue;
         int rank = get_packed_int(tree._storage.data(), _n_dim, _n_dim + i_ptr);
         if (rank == world_rank()) {
-          ptr = address_update[ptr];
+          ptr = address_update.at(ptr);
         } else {
           ptr = send_query(rank, ptr);
         }
