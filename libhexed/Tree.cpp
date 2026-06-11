@@ -1546,28 +1546,15 @@ void Tree::Container::update_indices() {
                  "Fake tree has remote children.")
     if (par) {
       n_recv += !par.is_local();
-      if (!par.is_local()) {
-        printers::log(entry.second->_mpi_ptr, " ", par.remote(), " ", par.rank(), " ", entry.second->info()->is_fake(), " ", entry.second->info()->is_graft_root(), "\n    ");
-        auto i = par.info();
-        for (int i_child = 0; i_child < entry.second->_n_vert(); ++i_child) {
-          auto addr = i->child_addr(i_child);
-          printers::log(addr.rank(), " ", addr.remote(), ", ");
-        }
-        auto addr = i->graft_child();
-        printers::log("[", addr.rank(), " ", addr.remote(), "]\n");
-      }
     } else {
       entry.second->_update_inds(n_recv, i_elem);
     }
   }
   #if HEXED_USE_MPI
-  printers::log("at while loop in update indices\n");
   while (n_recv > 0) {
-    printers::log(n_recv, "\n");
     Mpi_ptr addr;
     MPI_Recv(&addr, 1, MPI_AINT, MPI_ANY_SOURCE, tag::update_inds_next, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
     --n_recv;
-    printers::log(addr, "\n");
     _trees[addr]->_update_inds(n_recv, i_elem);
   }
   #endif
@@ -1582,11 +1569,9 @@ void Tree::_update_inds(Int& n_recv, Int& i_elem) {
     while (true) {
       MPI_Probe(MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
       if (status.MPI_TAG == tag::update_inds_next) {
-        printers::log(n_recv, "\n");
         Mpi_ptr addr;
         MPI_Recv(&addr, 1, MPI_AINT, status.MPI_SOURCE, tag::update_inds_next, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         --n_recv;
-        printers::log(addr, "\n");
         Address(n_dim, world_rank(), addr).local()._update_inds(n_recv, i_elem);
       } else {
         break;

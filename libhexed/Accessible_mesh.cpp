@@ -2005,7 +2005,6 @@ void Accessible_mesh::connect_new() {
                 faces.emplace_back(&elem.face(neighbs.direction.i_face(i_side)));
                 HEXED_ASSERT(!faces.back()->connected(), "Face already connected.")
               } else {
-                printers::log("start send remote face request\n");
                 int data0 [2] {neighbs.direction.i_face(i_side), world_rank()};
                 Mpi_ptr data1 = neighbs.trees[i_side][i].address().remote();
                 MPI_Send(data0, 2, MPI_INT, rank, tag::remote_face_plan, MPI_COMM_WORLD);
@@ -2017,7 +2016,6 @@ void Accessible_mesh::connect_new() {
                 HEXED_ASSERT(!faces.back()->connected(), "Remote face already connected.")
                 ++_kernel_remote_face_data[0][rank].n_faces;
                 ++n_cons[rank];
-                printers::log("end send remote face request\n");
               }
             }
           }
@@ -3104,7 +3102,6 @@ void Accessible_mesh::transfer_face_data(bool direction, Int start, Int stop) {
 
 void Accessible_mesh::write(std::string name) {
   printers::log("start Accessible_mesh::write\n");
-  _container.update_indices();
   _container.write(name, _is_distributed);
   hid_t file = H5Fcreate(str_cat(name, ".rank", world_rank(), ".mesh.h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
                          H5P_DEFAULT);
@@ -3233,8 +3230,6 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
     surf_geom = geometry;
   }
   _container.read(file_name);
-  printers::log("first update inds:\n");
-  _container.update_indices();
   int has_elems = bool(_container.size());
   if (has_elems) {
     _tree = _container.find_index(0); // make `_tree` the root iff we have it
@@ -3325,7 +3320,6 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
   _is_distributed = n_proc_with_elem > 1;
   #endif
   purge();
-  printers::log("second update indices\n");
   _container.update_indices();
   connect_new();
 }
