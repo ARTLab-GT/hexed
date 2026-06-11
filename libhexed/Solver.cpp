@@ -1161,14 +1161,27 @@ void Solver::update() {
           double* data = elems[i_elem].state();
           int offset = Storage_params::residual_cache_offset(n_var, row_size)*n_qpoint
                        + (2 + elems[i_elem].deformed())*n_dof;
+          double max_diff = 0;
+          bool finite = true;
           for (int i_var = 0; i_var < n_var; ++i_var) {
             double n = normalization[i_var];
             for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
               double& state = data[i_var*n_qpoint + i_qpoint];
               double old = data[offset + i_var*n_qpoint + i_qpoint];
-              changed = changed || !(std::abs(state - old) < n);
-              double diff = std::isfinite(state) ? std::max(-n, std::min(n, state - old)) : 0.;
-              state = old + diff;
+              double diff = (state - old)/n;
+              finite = finite && std::isfinite(diff);
+              max_diff = std::max(max_diff, diff);
+            }
+          }
+          if (max_diff > 1. || !finite) {
+            changed = true;
+            if (finite) {
+              double scale = 1./max_diff;
+              for (int i_dof = 0; i_dof < n_var*n_qpoint; ++i_dof) {
+                data[i_dof] = data[offset + i_dof] + scale*(data[i_dof] - data[offset + i_dof]);
+              }
+            } else {
+              for (int i_dof = 0; i_dof < n_var*n_qpoint; ++i_dof) data[i_dof] = data[offset + i_dof];
             }
           }
         }
@@ -1578,8 +1591,8 @@ bool Solver::fix_nonphysical(int flow_iter) {
     std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
     stopwatch["fix nonphysical"].pause();
     visualize_field("vtkhdf", str_cat(wd, "nonphysical"), vis_expr);
-    //if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
-    {
+    if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
+    //{
       visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter), vis_expr);
       _last_fix_vis_iter = total_iter;
     }
@@ -1595,8 +1608,8 @@ bool Solver::fix_nonphysical(int flow_iter) {
     if (world_rank() == 0) printers::warn("    nonphysical iteration ", iter, "\n");
     for (int inner = 0; inner < 100; ++inner, ++iter) smear();
   }
-  //if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
-  {
+  if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
+  //{
     std::string wd = _namespace->get<std::string>("working_dir");
     std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
     visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter, "_after"), vis_expr);
