@@ -3104,6 +3104,7 @@ void Accessible_mesh::transfer_face_data(bool direction, Int start, Int stop) {
 
 void Accessible_mesh::write(std::string name) {
   printers::log("start Accessible_mesh::write\n");
+  _container.update_indices();
   _container.write(name, _is_distributed);
   hid_t file = H5Fcreate(str_cat(name, ".rank", world_rank(), ".mesh.h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
                          H5P_DEFAULT);

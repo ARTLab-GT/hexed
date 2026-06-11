@@ -1547,7 +1547,7 @@ void Tree::Container::update_indices() {
                  "Fake tree has remote children.")
     if (par) {
       n_recv += !par.is_local();
-      if (!par.is_local()) printers::log(entry.second._mpi_ptr, " ", par.remote(), " ", par.rank(), "\n");
+      if (!par.is_local()) printers::log(entry.second->_mpi_ptr, " ", par.remote(), " ", par.rank(), "\n");
     } else {
       entry.second->_update_inds(n_recv, i_elem);
     }
@@ -1574,9 +1574,11 @@ void Tree::_update_inds(Int& n_recv, Int& i_elem) {
     while (true) {
       MPI_Probe(MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
       if (status.MPI_TAG == tag::update_inds_next) {
+        printers::log(n_recv, "\n");
         Mpi_ptr addr;
         MPI_Recv(&addr, 1, MPI_AINT, status.MPI_SOURCE, tag::update_inds_next, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         --n_recv;
+        printers::log(addr, "\n");
         Address(n_dim, world_rank(), addr).local()._update_inds(n_recv, i_elem);
       } else {
         break;
@@ -1945,6 +1947,8 @@ void Tree::_interchange_aniso_ref() {
     for (int j_child = 0; j_child < _n_vert(); ++j_child) {
       if (!_storage.child_ptr(i_child)->_storage.reader().child_addr(j_child).is_local()) return;
       grandchildren[i_child].push_back(_storage.child_ptr(i_child)->_storage.child_ptr(j_child));
+      // make sure there are no dangling parent pointers
+      grandchildren[i_child].back()->_storage.set_parent(Address());
     }
   }
   force_unrefine();
@@ -1962,6 +1966,11 @@ void Tree::_interchange_aniso_ref() {
         child->_storage.set_child(j_child, grandchildren[i_child][j_child]);
         grandchildren[i_child][j_child]->_storage.set_parent(*child);
       }
+    }
+  }
+  for (int i_child = 0; i_child < _n_vert(); ++i_child) {
+    for (int j_child = 0; j_child < _n_vert(); ++j_child) {
+      HEXED_ASSERT(grandchildren[i_child][j_child]->info().parent(), "Grandchild parent was not assigned.")
     }
   }
 }
