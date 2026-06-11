@@ -2846,7 +2846,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
               parent = elem.tree->parent();
               // only unrefine if all the existing siblings agree and have the same ref level
               for (Tree* child : parent->children()) {
-                if (!child->is_leaf() && has_existent_children(child)) unref = false;
+                if (!child->info().is_leaf() && has_existent_children(child)) unref = false;
                 else if (child->elem) if (child->elem->record != 2) {
                   unref = unref && child->elem->record == -1;
                   is_def = is_def || child->elem->deformed();
@@ -2955,7 +2955,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
     do {
       changed = false;
       auto task = [this, &elems, &changed](Tree& t) {
-        if (!t.is_leaf()) return;
+        if (!t.info().is_leaf()) return;
         if (exists(&t)) {
           auto& elem = *t.elem;
           if (elem.record != 2) {
@@ -3233,6 +3233,8 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
     surf_geom = geometry;
   }
   _container.read(file_name);
+  printers::log("first update inds:\n");
+  _container.update_indices();
   int has_elems = bool(_container.size());
   if (has_elems) {
     _tree = _container.find_index(0); // make `_tree` the root iff we have it
@@ -3323,6 +3325,7 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
   _is_distributed = n_proc_with_elem > 1;
   #endif
   purge();
+  printers::log("second update indices\n");
   _container.update_indices();
   connect_new();
 }

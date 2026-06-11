@@ -1443,10 +1443,9 @@ std::vector<Tree*> Tree::unique_children() {
 
 bool Tree::is_root(bool graft) {return (graft && _storage.reader().is_graft_root()) || !_storage.reader().any_parent();}
 bool Tree::is_graft() {return info().is_graft();}
-bool Tree::is_leaf() const {return !_storage.has_children();}
 
 bool Tree::is_refined(int i_dim) {
-  if (is_leaf()) return false;
+  if (info().is_leaf()) return false;
   return _storage.reader().child_addr(0) != _storage.reader().child_addr(math::stride(n_dim, 2, i_dim));
 }
 
@@ -1547,7 +1546,16 @@ void Tree::Container::update_indices() {
                  "Fake tree has remote children.")
     if (par) {
       n_recv += !par.is_local();
-      if (!par.is_local()) printers::log(entry.second->_mpi_ptr, " ", par.remote(), " ", par.rank(), "\n");
+      if (!par.is_local()) {
+        printers::log(entry.second->_mpi_ptr, " ", par.remote(), " ", par.rank(), " ", entry.second->info()->is_fake(), " ", entry.second->info()->is_graft_root(), "\n    ");
+        auto i = par.info();
+        for (int i_child = 0; i_child < entry.second->_n_vert(); ++i_child) {
+          auto addr = i->child_addr(i_child);
+          printers::log(addr.rank(), " ", addr.remote(), ", ");
+        }
+        auto addr = i->graft_child();
+        printers::log("[", addr.rank(), " ", addr.remote(), "]\n");
+      }
     } else {
       entry.second->_update_inds(n_recv, i_elem);
     }
@@ -1622,7 +1630,7 @@ void Tree::_update_inds(Int& n_recv, Int& i_elem) {
       #endif
     }
   };
-  if (!is_leaf()) {
+  if (!info().is_leaf()) {
     for (int i_child = 0; i_child < _n_vert(); ++i_child) {
       Address child = _storage.reader().child_addr(i_child);
       bool call = true;
@@ -1845,7 +1853,7 @@ void Tree::set_status(int new_status) {
 
 void Tree::flood_fill(int new_status) {
   HEXED_ASSERT(new_status != unprocessed, "`flood_fill` may not be used to set status to `unprocessed`")
-  if (!is_leaf()) _storage.reader().child_addr(0).local().flood_fill(new_status); // find a leaf element to start
+  if (!info().is_leaf()) _storage.reader().child_addr(0).local().flood_fill(new_status); // find a leaf element to start
   std::queue<Tree*> to_process;
   to_process.push(this);
   while (!to_process.empty()) {
@@ -1873,13 +1881,13 @@ void Tree::flood_fill(int new_status) {
 
 void Tree::clear_status() {
   set_status(unprocessed);
-  if (!is_leaf()) {
+  if (!info().is_leaf()) {
     for (int i_child = 0; i_child < _n_vert(); ++i_child) _storage.reader().child_addr(i_child).local().clear_status();
   }
 }
 
 std::vector<Tree*> Tree::_refine(std::vector<bool> dims) {
-  HEXED_ASSERT(is_leaf(), "can only refine leaf")
+  HEXED_ASSERT(info().is_leaf(), "can only refine leaf")
   HEXED_ASSERT((Int)dims.size() == n_dim, "`refine_dims` has wrong number of entries")
   int n_child = math::pow(2, n_dim);
   if (std::none_of(dims.begin(), dims.end(), [](bool b){return b;})) return std::vector<Tree*>(n_child, this);
@@ -1913,7 +1921,7 @@ std::vector<Tree*> Tree::_refine(std::vector<bool> dims) {
 }
 
 void Tree::_interchange_aniso_ref() {
-  if (is_leaf()) return;
+  if (info().is_leaf()) return;
   int n_child = math::pow(2, n_dim);
   std::vector<bool> any_refined(n_dim, false);
   std::vector<bool> all_refined(n_dim, true);
@@ -1976,12 +1984,12 @@ void Tree::_interchange_aniso_ref() {
 }
 
 void Tree::_collapse_aniso_ref() {
-  if (is_leaf()) return;
+  if (info().is_leaf()) return;
   while (true) {
     for (int i_child = 0; i_child < _n_vert(); ++i_child) {
       if (!_storage.reader().child_addr(i_child).is_local()) return;
       auto child = _storage.child_ptr(i_child);
-      if (child->is_leaf()) return;
+      if (child->info().is_leaf()) return;
       // be sure we don't delete the root of a deformed element shape tree
       if (child->get_status() != unprocessed) return;
       for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
