@@ -752,7 +752,7 @@ void Tree::Container::read(std::string file_name) {
       if (flag) {
         Mpi_ptr addr;
         MPI_Recv(&addr, 1, MPI_AINT, status.MPI_SOURCE, tag::container_read_query, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-        addr = address_update[addr];
+        addr = address_update.at(addr);
         MPI_Send(&addr, 1, MPI_AINT, status.MPI_SOURCE, tag::container_read_reply, MPI_COMM_WORLD);
       }
       #endif
@@ -777,7 +777,7 @@ void Tree::Container::read(std::string file_name) {
         if (ptr == mpi_nullptr) continue;
         int rank = get_packed_int(tree._storage.data(), _n_dim, _n_dim + i_ptr);
         if (rank == world_rank()) {
-          ptr = address_update[ptr];
+          ptr = address_update.at(ptr);
         } else {
           ptr = send_query(rank, ptr);
         }
@@ -1035,7 +1035,9 @@ Tree& Tree::Container::recv(int rank) {
     for (int i_child = 0; i_child < int(children.size()); ++i_child) {
       if (children[i_child].rank() == rank && children[i_child].remote() == old_addr) {
         if (parent_addr.rank() == world_rank()) {
-          parent_addr.local()._storage.set_child(i_child, _trees[tree._mpi_ptr]);
+          auto& p = parent_addr.local();
+          p._storage.allocate_children();
+          p._storage.set_child(i_child, _trees[tree._mpi_ptr]);
         } else {
           #pragma omp critical(hexed_tree)
           {
@@ -1441,10 +1443,9 @@ std::vector<Tree*> Tree::unique_children() {
 
 bool Tree::is_root(bool graft) {return (graft && _storage.reader().is_graft_root()) || !_storage.reader().any_parent();}
 bool Tree::is_graft() {return info().is_graft();}
-bool Tree::is_leaf() const {return !_storage.has_children();}
 
 bool Tree::is_refined(int i_dim) {
-  if (is_leaf()) return false;
+  if (info().is_leaf()) return false;
   return _storage.reader().child_addr(0) != _storage.reader().child_addr(math::stride(n_dim, 2, i_dim));
 }
 
@@ -1536,6 +1537,7 @@ void Tree::traverse(std::function<void(Tree&)> before, std::function<void(Tree&)
 }
 
 void Tree::Container::update_indices() {
+  printers::log("start update indices\n");
   Int n_recv = 0;
   Int i_elem = 0;
   for (auto& entry : _trees) {
@@ -1556,6 +1558,7 @@ void Tree::Container::update_indices() {
     _trees[addr]->_update_inds(n_recv, i_elem);
   }
   #endif
+  printers::log("end update indices\n");
 }
 
 void Tree::_update_inds(Int& n_recv, Int& i_elem) {
@@ -1612,7 +1615,7 @@ void Tree::_update_inds(Int& n_recv, Int& i_elem) {
       #endif
     }
   };
-  if (!is_leaf()) {
+  if (!info().is_leaf()) {
     for (int i_child = 0; i_child < _n_vert(); ++i_child) {
       Address child = _storage.reader().child_addr(i_child);
       bool call = true;
@@ -1835,7 +1838,7 @@ void Tree::set_status(int new_status) {
 
 void Tree::flood_fill(int new_status) {
   HEXED_ASSERT(new_status != unprocessed, "`flood_fill` may not be used to set status to `unprocessed`")
-  if (!is_leaf()) _storage.reader().child_addr(0).local().flood_fill(new_status); // find a leaf element to start
+  if (!info().is_leaf()) _storage.reader().child_addr(0).local().flood_fill(new_status); // find a leaf element to start
   std::queue<Tree*> to_process;
   to_process.push(this);
   while (!to_process.empty()) {
@@ -1863,13 +1866,13 @@ void Tree::flood_fill(int new_status) {
 
 void Tree::clear_status() {
   set_status(unprocessed);
-  if (!is_leaf()) {
+  if (!info().is_leaf()) {
     for (int i_child = 0; i_child < _n_vert(); ++i_child) _storage.reader().child_addr(i_child).local().clear_status();
   }
 }
 
 std::vector<Tree*> Tree::_refine(std::vector<bool> dims) {
-  HEXED_ASSERT(is_leaf(), "can only refine leaf")
+  HEXED_ASSERT(info().is_leaf(), "can only refine leaf")
   HEXED_ASSERT((Int)dims.size() == n_dim, "`refine_dims` has wrong number of entries")
   int n_child = math::pow(2, n_dim);
   if (std::none_of(dims.begin(), dims.end(), [](bool b){return b;})) return std::vector<Tree*>(n_child, this);
@@ -1903,7 +1906,7 @@ std::vector<Tree*> Tree::_refine(std::vector<bool> dims) {
 }
 
 void Tree::_interchange_aniso_ref() {
-  if (is_leaf()) return;
+  if (info().is_leaf()) return;
   int n_child = math::pow(2, n_dim);
   std::vector<bool> any_refined(n_dim, false);
   std::vector<bool> all_refined(n_dim, true);
@@ -1937,6 +1940,8 @@ void Tree::_interchange_aniso_ref() {
     for (int j_child = 0; j_child < _n_vert(); ++j_child) {
       if (!_storage.child_ptr(i_child)->_storage.reader().child_addr(j_child).is_local()) return;
       grandchildren[i_child].push_back(_storage.child_ptr(i_child)->_storage.child_ptr(j_child));
+      // make sure there are no dangling parent pointers
+      grandchildren[i_child].back()->_storage.set_parent(Address());
     }
   }
   force_unrefine();
@@ -1956,15 +1961,20 @@ void Tree::_interchange_aniso_ref() {
       }
     }
   }
+  for (int i_child = 0; i_child < _n_vert(); ++i_child) {
+    for (int j_child = 0; j_child < _n_vert(); ++j_child) {
+      HEXED_ASSERT(grandchildren[i_child][j_child]->info().parent(), "Grandchild parent was not assigned.")
+    }
+  }
 }
 
 void Tree::_collapse_aniso_ref() {
-  if (is_leaf()) return;
+  if (info().is_leaf()) return;
   while (true) {
     for (int i_child = 0; i_child < _n_vert(); ++i_child) {
       if (!_storage.reader().child_addr(i_child).is_local()) return;
       auto child = _storage.child_ptr(i_child);
-      if (child->is_leaf()) return;
+      if (child->info().is_leaf()) return;
       // be sure we don't delete the root of a deformed element shape tree
       if (child->get_status() != unprocessed) return;
       for (int i_face = 0; i_face < 2*n_dim; ++i_face) {

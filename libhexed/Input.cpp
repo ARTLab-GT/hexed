@@ -351,7 +351,6 @@ void Input::update() {
     _solver->update();
   }
   inter.variables->assign(be ? "pseudotime_iteration" : "iteration", iter + n*flow_iters);
-  inter.variables->assign("total_iteration", inter.variables->get<int>("total_iteration") + n*flow_iters);
 }
 
 void Input::write_performance() {

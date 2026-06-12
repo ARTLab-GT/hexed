@@ -57,14 +57,14 @@ TEST_CASE("Tree") {
   REQUIRE(tree2.parent() == nullptr);
   REQUIRE(tree2.children().empty());
   REQUIRE(tree2.is_root());
-  REQUIRE(tree2.is_leaf());
+  REQUIRE(tree2.info().is_leaf());
   tree2.refine();
-  REQUIRE(!tree2.is_leaf());
+  REQUIRE(!tree2.info().is_leaf());
   auto children = tree2.children();
   REQUIRE_THAT(tree2.unique_children(), Catch::Matchers::RangeEquals(children));
   REQUIRE(children.size() == 4);
   REQUIRE(!children[0]->is_root());
-  REQUIRE(children[0]->is_leaf());
+  REQUIRE(children[0]->info().is_leaf());
   REQUIRE(children[0]->parent() == &tree2);
   REQUIRE(children[0]->refinement_level() == 1);
   REQUIRE_THAT(children[0]->anisotropic_refinement_level(), Catch::Matchers::RangeEquals(std::vector<int>{1, 1}));
@@ -77,14 +77,14 @@ TEST_CASE("Tree") {
                                                                              hexed::math::Approx_equal()));
   children[1]->refine();
   children[1]->parent()->simplify_aniso_refinement();
-  REQUIRE(!children[1]->is_leaf());
+  REQUIRE(!children[1]->info().is_leaf());
   REQUIRE(children[1]->children()[3]->refinement_level() == 2);
   REQUIRE_THAT(children[1]->children()[3]->anisotropic_refinement_level(),
                Catch::Matchers::RangeEquals(std::vector<int>{2, 2}));
   REQUIRE_THAT(children[1]->children()[3]->coordinates(), Catch::Matchers::RangeEquals(std::vector<hexed::Int>{1, 3}));
   children[1]->unrefine();
   children[1]->parent()->simplify_aniso_refinement();
-  REQUIRE(children[1]->is_leaf());
+  REQUIRE(children[1]->info().is_leaf());
   REQUIRE(children[1]->children().empty());
 
   SECTION("Storage") {
@@ -501,7 +501,7 @@ TEST_CASE("Tree") {
     SECTION("leaf unrefinement") {
       child->unrefine(1);
       child->parent()->simplify_aniso_refinement();
-      REQUIRE(child->is_leaf());
+      REQUIRE(child->info().is_leaf());
       tree.unrefine(0);
       auto children = tree.unique_children();
       REQUIRE(children.size() == 2);
@@ -516,7 +516,7 @@ TEST_CASE("Tree") {
       REQUIRE(!tree.is_refined(0));
       REQUIRE( tree.is_refined(1));
       REQUIRE(!tree.is_refined(2));
-      for (int i_child = 0; i_child < 2; ++i_child) REQUIRE(tree.unique_children()[i_child]->is_leaf());
+      for (int i_child = 0; i_child < 2; ++i_child) REQUIRE(tree.unique_children()[i_child]->info().is_leaf());
     }
     SECTION("aniso collapsing") {
       uc[1]->refine(1);
@@ -562,7 +562,7 @@ TEST_CASE("Tree") {
         for (int j_child = 0; j_child < 2; ++j_child) child0->unique_children()[j_child]->unrefine(1);
         child0->simplify_aniso_refinement();
         REQUIRE(child0->unique_children().size() == 4);
-        for (int j_child = 0; j_child < 4; ++j_child) REQUIRE(child0->unique_children()[j_child]->is_leaf());
+        for (int j_child = 0; j_child < 4; ++j_child) REQUIRE(child0->unique_children()[j_child]->info().is_leaf());
       }
     }
     SECTION("anisotropic neighbors") {

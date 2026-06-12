@@ -2005,7 +2005,6 @@ void Accessible_mesh::connect_new() {
                 faces.emplace_back(&elem.face(neighbs.direction.i_face(i_side)));
                 HEXED_ASSERT(!faces.back()->connected(), "Face already connected.")
               } else {
-                printers::log("start send remote face request\n");
                 int data0 [2] {neighbs.direction.i_face(i_side), world_rank()};
                 Mpi_ptr data1 = neighbs.trees[i_side][i].address().remote();
                 MPI_Send(data0, 2, MPI_INT, rank, tag::remote_face_plan, MPI_COMM_WORLD);
@@ -2017,7 +2016,6 @@ void Accessible_mesh::connect_new() {
                 HEXED_ASSERT(!faces.back()->connected(), "Remote face already connected.")
                 ++_kernel_remote_face_data[0][rank].n_faces;
                 ++n_cons[rank];
-                printers::log("end send remote face request\n");
               }
             }
           }
@@ -2846,7 +2844,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
               parent = elem.tree->parent();
               // only unrefine if all the existing siblings agree and have the same ref level
               for (Tree* child : parent->children()) {
-                if (!child->is_leaf() && has_existent_children(child)) unref = false;
+                if (!child->info().is_leaf() && has_existent_children(child)) unref = false;
                 else if (child->elem) if (child->elem->record != 2) {
                   unref = unref && child->elem->record == -1;
                   is_def = is_def || child->elem->deformed();
@@ -2955,7 +2953,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
     do {
       changed = false;
       auto task = [this, &elems, &changed](Tree& t) {
-        if (!t.is_leaf()) return;
+        if (!t.info().is_leaf()) return;
         if (exists(&t)) {
           auto& elem = *t.elem;
           if (elem.record != 2) {
@@ -3557,6 +3555,7 @@ void Accessible_mesh::balance_load(int n_target_procs) {
   _container.traverse(assign_elems);
   for (int send_rank = 0; send_rank < ws; ++send_rank) {
     if (world_rank() == send_rank) {
+      printers::log("start send leaves\n");
       for (Int i_elem = 0; i_elem < Int(elem_ptrs.size()); ++i_elem) {
         Element& elem = *elem_ptrs[i_elem];
         Tree& t = *elem.tree;
@@ -3604,7 +3603,7 @@ void Accessible_mesh::balance_load(int n_target_procs) {
         std::vector<int> data_light(params.n_dim + 4, -1);
         MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, tag::send_elem, MPI_COMM_WORLD);
       }
-      printers::log("start send parents\n");
+      printers::log("end send leaves. start send parents\n");
       auto after = [ws, this](Tree& t) {
         if (t.get_target_rank() != world_rank()) _container.send(t, t.get_target_rank());
       };
@@ -3622,6 +3621,7 @@ void Accessible_mesh::balance_load(int n_target_procs) {
         std::sort(elem_vector.begin(), elem_vector.end(), comp);
       }
     } else {
+      printers::log("start receive leaves\n");
       while (true) {
         Array<int> data_light({params.n_dim + 4});
         MPI_Recv(data_light.data(), data_light.size(), MPI_INT, send_rank, tag::send_elem, MPI_COMM_WORLD,
@@ -3664,7 +3664,7 @@ void Accessible_mesh::balance_load(int n_target_procs) {
           elem.glue_shape(shape, glued_corners);
         }
       }
-      printers::log("start receiving parents\n");
+      printers::log("end receive leaves. start receiving parents\n");
       MPI_Request request;
       MPI_Ibarrier(MPI_COMM_WORLD, &request);
       while (true) {

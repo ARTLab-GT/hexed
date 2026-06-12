@@ -5,7 +5,7 @@ import numpy as np
 axes = [plt.gca()]
 plt.figure()
 axes.append(plt.gca())
-dir_names = ["_converged", "_coarse_spectral", "_fine_flux"]
+dir_names = [""]
 colors = ["blue", "orange", "green", "red"]
 
 for i in range(len(dir_names)):

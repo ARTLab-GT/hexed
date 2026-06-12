@@ -381,7 +381,6 @@ class Tree : public Mortal {
   //! See `root()` for more details.
   bool is_root(bool graft = true);
   bool is_graft(); //!< \brief `true` iff `this` was created by grafting.
-  bool is_leaf() const; //!< \brief gives the same result as `children().empty()`
   bool is_refined(int i_dim);
   bool has_graft_connection();
   inline Info info() {return Address(*this).info();}
