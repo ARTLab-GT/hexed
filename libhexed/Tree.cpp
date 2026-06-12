@@ -1198,10 +1198,8 @@ void Tree::Storage::allocate_children() {
 }
 
 void Tree::Storage::clear_children() {
-  if (_children.size()) {
-    for (int i_child = 0; i_child < int(_children.size()); ++i_child) {
-      set_child(i_child, Address());
-    }
+  for (int i_child = 0; i_child < int(_children.size()); ++i_child) {
+    set_child(i_child, Address());
   }
   _children.clear();
 }
