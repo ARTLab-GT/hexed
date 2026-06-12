@@ -752,6 +752,7 @@ void Tree::Container::read(std::string file_name) {
       if (flag) {
         Mpi_ptr addr;
         MPI_Recv(&addr, 1, MPI_AINT, status.MPI_SOURCE, tag::container_read_query, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        HEXED_ASSERT(address_update.count(addr), str_cat("MPI pointer ", addr, " requested by ", status.MPI_SOURCE, " is not in the map."))
         addr = address_update.at(addr);
         MPI_Send(&addr, 1, MPI_AINT, status.MPI_SOURCE, tag::container_read_reply, MPI_COMM_WORLD);
       }
@@ -777,6 +778,7 @@ void Tree::Container::read(std::string file_name) {
         if (ptr == mpi_nullptr) continue;
         int rank = get_packed_int(tree._storage.data(), _n_dim, _n_dim + i_ptr);
         if (rank == world_rank()) {
+          HEXED_ASSERT(address_update.count(ptr), str_cat("MPI pointer ", ptr, " is not in the local map."))
           ptr = address_update.at(ptr);
         } else {
           ptr = send_query(rank, ptr);
