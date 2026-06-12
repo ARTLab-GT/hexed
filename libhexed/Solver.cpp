@@ -1042,7 +1042,7 @@ void Solver::_update_recursive(int preti_level, double safety) {
       }
       // note that function call must come first to ensure it is evaluated despite short-circuiting
       stopwatch["flow equations"].pause();
-      fixed = fix_nonphysical(0) || fixed;
+      fixed = fix_nonphysical() || fixed;
       stopwatch["flow equations"].start();
       stopwatch.work_units_completed += km.elems.size();
       #if HEXED_OBSESSIVE_TIMING
@@ -1192,7 +1192,7 @@ void Solver::update() {
         if (changed) compute_write_face(km);
       }
       stopwatch["flow equations"].pause();
-      fix_nonphysical(i_flow);
+      fix_nonphysical();
       stopwatch["flow equations"].start();
       stopwatch.work_units_completed += km.elems.size();
       stopwatch["flow equations"].work_units_completed += km.elems.size();
@@ -1201,6 +1201,7 @@ void Solver::update() {
       stopwatch["flow equations"]["deformed" ].work_units_completed += km.def_elems.size();
       #endif
     }
+    _namespace->assign("total_iteration", _namespace->get<int>("total_iteration") + 1);
   }
   if (!is_implicit(_time_scheme)) {
     _namespace->assign("flow_time", _namespace->get<double>("flow_time") + total_dt);
@@ -1577,11 +1578,11 @@ bool Solver::is_physical() {
   return is_phys;
 }
 
-bool Solver::fix_nonphysical(int flow_iter) {
+bool Solver::fix_nonphysical() {
   if (!fix_nonphys) return false;
   Stopwatch_tree::Starter starter(stopwatch["fix nonphysical"]);
   if (is_physical()) return false;
-  int total_iter = _namespace->get<int>("total_iteration") + flow_iter;
+  int total_iter = _namespace->get<int>("total_iteration");
   if (world_rank() == 0) {
     printers::warn.print(true, false, "Warning: ");
     printers::warn("Nonphysical flow state detected (solver iteration ", total_iter, "). Attempting to fix...\n");

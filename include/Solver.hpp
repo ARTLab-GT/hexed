@@ -51,7 +51,7 @@ class Solver {
   void share_vertex_data(std::function<double(Element&, int i_vertex)> get,
                          std::function<double&(Element&, int i_vertex)> set, bool minmax);
 
-  bool fix_nonphysical(int flow_iter);
+  bool fix_nonphysical();
   void apply_state_bcs();
   void apply_flux_bcs();
   void apply_state_smear_bcs();
