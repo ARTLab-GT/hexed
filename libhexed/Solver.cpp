@@ -897,9 +897,8 @@ bool Solver::update_art_visc_smoothness() {
       double new_av = std::abs(l*us_max*f/(l*us_max + f));
       resid += math::pow(av[i_qpoint] - new_av, 2)*qpoint_weights(i_qpoint)*volume;
       av[i_qpoint] = new_av < 1e3*us_max ? new_av : l*us_max;
-      is_ok = is_ok && std::isfinite(new_av);
+      is_ok = is_ok && new_av < 1e3*us_max;
       avg_av += av[i_qpoint]*qpoint_weights(i_qpoint);
-      // put the flow state back how we found it
       double scale = std::sqrt(2*state[nd*nq + i_qpoint]*state[(nd + 1)*nq + i_qpoint]);
       double mmtm_sq = 0;
       for (int i_dim = 0; i_dim < nd; ++i_dim) {
