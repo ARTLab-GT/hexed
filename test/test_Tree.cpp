@@ -88,11 +88,27 @@ TEST_CASE("Tree") {
       hexed::Tree::Container copy(2);
       copy.read(base_name);
       if (hexed::world_rank() == 2) {
-        REQUIRE(copy.size() == 1);
-        hexed::Tree& fake_parent = copy.front();
-        REQUIRE(fake_parent.info()->is_fake());
+        REQUIRE(copy.size() == 2);
+        hexed::Tree* fake_parent = nullptr;
+        copy.traverse([&fake_parent](hexed::Tree& tree) {if (tree.info()->is_fake()) fake_parent = &tree;},
+                      [](hexed::Tree&){}, true);
+        REQUIRE(fake_parent);
         bool has_local_child = false;
-        for (hexed::Tree::Address child : fake_parent.info().unique_children()) has_local_child |= child.is_local();
+        for (hexed::Tree::Address child : fake_parent->info().unique_children()) has_local_child |= child.is_local();
+        REQUIRE(has_local_child);
+      }
+      hexed::world_barrier();
+      copy.write(base_name, true);
+      hexed::Tree::Container copy2(2);
+      copy2.read(base_name);
+      if (hexed::world_rank() == 2) {
+        REQUIRE(copy2.size() == 2);
+        hexed::Tree* fake_parent = nullptr;
+        copy2.traverse([&fake_parent](hexed::Tree& tree) {if (tree.info()->is_fake()) fake_parent = &tree;},
+                       [](hexed::Tree&){}, true);
+        REQUIRE(fake_parent);
+        bool has_local_child = false;
+        for (hexed::Tree::Address child : fake_parent->info().unique_children()) has_local_child |= child.is_local();
         REQUIRE(has_local_child);
       }
       hexed::world_barrier();
