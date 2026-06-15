@@ -106,10 +106,15 @@ void state(Namespace& space, Element& elem) {
     Array<double> data({nq}, elem.debug_variables() + i_var*params.n_qpoint());
     space.assign("debug_var" + std::to_string(i_var), data());
   }
-  int n_adv = params.n_offset*params.n_advection(params.row_size);
+  int n_adv = params.n_advection(params.row_size);
   Array<double> advection({n_adv, nq}, elem.advection_state());
-  for (int i_adv = 0; i_adv < n_adv; ++i_adv) {
-    space.assign("av_advection" + to_string(i_adv), advection(i_adv).copy());
+  for (int i_offset = 0; i_offset < params.n_offset; ++i_offset) {
+    for (int i_adv = 0; i_adv < n_adv; ++i_adv) {
+      space.assign(str_cat("av_advection", i_offset, i_adv), advection(i_adv).copy());
+    }
+    for (int i_adv = n_adv; i_adv < params.n_advection(config::max_row_size); ++i_adv) {
+      space.assign(str_cat("av_advection", i_offset, i_adv), 0.);
+    }
   }
   Array<double> forcing({params.n_forcing, nq}, elem.art_visc_forcing());
   for (int i_force = 0; i_force < params.n_forcing; ++i_force) {

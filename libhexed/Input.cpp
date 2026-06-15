@@ -30,6 +30,7 @@ Input::Input()
   inter.variables->assign("version_patch", config::version_patch);
   inter.variables->assign<std::string>("commit", config::commit);
   inter.variables->assign("vis_default_format", Visualizer::default_format);
+  inter.variables->assign("max_row_size", config::max_row_size);
   // load Hexed-specific HIL code
   inter.exec("$read {hexed.hil}");
 }
