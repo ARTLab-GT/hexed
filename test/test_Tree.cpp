@@ -81,6 +81,7 @@ TEST_CASE("Tree") {
         bool has_local_child = false;
         for (hexed::Tree::Address child : fake_parent.info().unique_children()) has_local_child |= child.is_local();
         REQUIRE(has_local_child);
+        REQUIRE(container.size() == 2);
       }
       hexed::world_barrier();
       container.write(base_name, true);

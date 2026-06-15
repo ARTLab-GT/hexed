@@ -1,5 +1,4 @@
 #include <queue>
-#include <set>
 #include <hexed/Tree.hpp>
 #include <hexed/Row_index.hpp>
 #include <hexed/Printer.hpp>
@@ -664,19 +663,6 @@ void Tree::Container::write(std::string file_name, bool parallel) {
   }
   #endif
   if (!_trees.empty()) {
-    std::vector<Tree*> trees_to_write;
-    std::set<Mpi_ptr> visited;
-    std::function<void(Tree&)> collect_tree = [&](Tree& tree) {
-      if (!visited.insert(tree._mpi_ptr).second) return;
-      trees_to_write.push_back(&tree);
-      for (int i_ptr = 0; i_ptr < n_Mpi_ptr(_n_dim); ++i_ptr) {
-        Mpi_ptr ptr = get_packed_Mpi_ptr(tree._storage.data(), _n_dim, i_ptr);
-        if (ptr == mpi_nullptr) continue;
-        int rank = get_packed_int(tree._storage.data(), _n_dim, _n_dim + i_ptr);
-        if (rank == world_rank()) collect_tree(Address(_n_dim, rank, ptr).local());
-      }
-    };
-    for (auto& pair : _trees) collect_tree(*pair.second);
     // create file and write global data
     hid_t file = H5Fcreate(rank_file.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
     hdf5_utils::add_attr(file, "world_size", max_rank + 1);
@@ -686,7 +672,8 @@ void Tree::Container::write(std::string file_name, bool parallel) {
     for (int i_dim = 0; i_dim < 3; ++i_dim) {
       hdf5_utils::add_attr(file, str_cat("origin", i_dim), i_dim < _n_dim ? reference_tree._orig(i_dim) : 0.);
     }
-    hsize_t n_trees = trees_to_write.size();
+    hsize_t n_trees = 0;
+    traverse([&n_trees](Tree&){++n_trees;}, [](Tree&){}, true);
     hsize_t cols = sizeof(Mpi_ptr) + rma_size(_n_dim);
     hsize_t dims [2] {n_trees, cols};
     hid_t dsp = H5Screate_simple(2, dims, nullptr);
@@ -705,7 +692,7 @@ void Tree::Container::write(std::string file_name, bool parallel) {
       H5Sselect_hyperslab(file_space, H5S_SELECT_SET, offset, stride, space_dims, nullptr);
       H5Dwrite(dset, H5T_NATIVE_B8, memory_space, file_space, H5P_DEFAULT, buffer.data());
     };
-    for (Tree* tree : trees_to_write) write_tree(*tree);
+    traverse(write_tree, [](Tree&){}, true);
     H5Sclose(dsp);
     H5Sclose(file_space);
     H5Sclose(memory_space);
@@ -920,7 +907,7 @@ Tree& Tree::Container::recv(int rank) {
         std::shared_ptr<Tree> child_ptr;
         if (_trees.count(child.remote())) {
           child_ptr = _trees[child.remote()];
-          to_erase.push_back(child.remote());
+          if (!tree._storage.reader().is_fake()) to_erase.push_back(child.remote());
         } else {
           auto& child_par = child.info()->any_parent().local();
           if (child_par._storage.reader().graft_child() == child) {
@@ -1020,7 +1007,8 @@ Tree& Tree::Container::recv(int rank) {
           Mpi_ptr target_addr = parent.remote() + start_int(n_dim) + (n_dim + 1)*sizeof(int);
           MPI_Put(&r, sizeof(int), MPI_BYTE, parent.rank(), target_addr, sizeof(int), MPI_BYTE, win);
           target_addr = parent.remote() + start_Mpi_ptr(n_dim) + 1*sizeof(Mpi_ptr);
-          MPI_Put(&tree._mpi_ptr, sizeof(Mpi_ptr), MPI_BYTE, parent.rank(), target_addr, sizeof(Mpi_ptr), MPI_BYTE, win);
+          MPI_Put(&tree._mpi_ptr, sizeof(Mpi_ptr), MPI_BYTE, parent.rank(), target_addr, sizeof(Mpi_ptr), MPI_BYTE,
+                  win);
           MPI_Win_unlock(parent.rank(), win);
         }
       }
@@ -1047,29 +1035,31 @@ Tree& Tree::Container::recv(int rank) {
   }
   std::vector<Address> parent_addrs {parent};
   for (int i_face = 0; i_face < 2*n_dim; ++i_face) parent_addrs.push_back(tree._storage.reader().fake_parent(i_face));
-  for (Address parent_addr : parent_addrs) if (parent_addr) {
-    auto children = parent_addr.info().children();
-    for (int i_child = 0; i_child < int(children.size()); ++i_child) {
-      if (children[i_child].rank() == rank && children[i_child].remote() == old_addr) {
-        if (parent_addr.rank() == world_rank()) {
-          auto& p = parent_addr.local();
-          p._storage.allocate_children();
-          p._storage.set_child(i_child, _trees[tree._mpi_ptr]);
-        } else {
-          #pragma omp critical(hexed_tree)
-          {
-            MPI_Win_lock(MPI_LOCK_EXCLUSIVE, parent_addr.rank(), 0, win);
-            Mpi_ptr target_addr = parent_addr.remote() + start_int(n_dim) + (n_dim + 2 + i_child)*sizeof(int);
-            MPI_Put(&r, sizeof(int), MPI_BYTE, parent_addr.rank(), target_addr, sizeof(int), MPI_BYTE, win);
-            target_addr = parent_addr.remote() + start_Mpi_ptr(n_dim) + (2 + i_child)*sizeof(Mpi_ptr);
-            MPI_Put(&tree._mpi_ptr, sizeof(Mpi_ptr), MPI_BYTE, parent_addr.rank(), target_addr, sizeof(Mpi_ptr), MPI_BYTE,
-                    win);
-            MPI_Win_unlock(parent_addr.rank(), win);
+  for (int i_parent = 0; i_parent < int(parent_addrs.size()); ++i_parent) {
+    if (Address parent_addr = parent_addrs[i_parent]) {
+      auto children = parent_addr.info().children();
+      for (int i_child = 0; i_child < int(children.size()); ++i_child) {
+        if (children[i_child].rank() == rank && children[i_child].remote() == old_addr) {
+          if (parent_addr.rank() == world_rank()) {
+            auto& p = parent_addr.local();
+            p._storage.allocate_children();
+            p._storage.set_child(i_child, _trees[tree._mpi_ptr]);
+          } else {
+            #pragma omp critical(hexed_tree)
+            {
+              MPI_Win_lock(MPI_LOCK_EXCLUSIVE, parent_addr.rank(), 0, win);
+              Mpi_ptr target_addr = parent_addr.remote() + start_int(n_dim) + (n_dim + 2 + i_child)*sizeof(int);
+              MPI_Put(&r, sizeof(int), MPI_BYTE, parent_addr.rank(), target_addr, sizeof(int), MPI_BYTE, win);
+              target_addr = parent_addr.remote() + start_Mpi_ptr(n_dim) + (2 + i_child)*sizeof(Mpi_ptr);
+              MPI_Put(&tree._mpi_ptr, sizeof(Mpi_ptr), MPI_BYTE, parent_addr.rank(), target_addr, sizeof(Mpi_ptr),
+                      MPI_BYTE, win);
+              MPI_Win_unlock(parent_addr.rank(), win);
+            }
           }
         }
       }
+      if (i_parent == 0 && parent_addr.is_local()) to_erase.push_back(tree._mpi_ptr);
     }
-    if (parent_addr.is_local()) to_erase.push_back(tree._mpi_ptr);
   }
   for (Mpi_ptr ptr : to_erase) _trees.erase(ptr);
   #pragma omp critical(hexed_tree)
