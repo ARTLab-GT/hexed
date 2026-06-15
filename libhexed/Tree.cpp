@@ -655,6 +655,7 @@ Tree& Tree::Container::front() {
 }
 
 void Tree::Container::write(std::string file_name, bool parallel) {
+  std::string rank_file = str_cat(file_name, ".rank", world_rank(), ".tree.h5");
   int max_rank = _trees.empty() ? -1 : world_rank();
   #if HEXED_USE_MPI
   if (parallel) {
@@ -663,8 +664,7 @@ void Tree::Container::write(std::string file_name, bool parallel) {
   #endif
   if (!_trees.empty()) {
     // create file and write global data
-    hid_t file = H5Fcreate(str_cat(file_name, ".rank", world_rank(), ".tree.h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
-                           H5P_DEFAULT);
+    hid_t file = H5Fcreate(rank_file.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
     hdf5_utils::add_attr(file, "world_size", max_rank + 1);
     Tree& reference_tree = front();
     hdf5_utils::add_attr(file, "n_dim", _n_dim);
@@ -698,6 +698,8 @@ void Tree::Container::write(std::string file_name, bool parallel) {
     H5Sclose(memory_space);
     H5Dclose(dset);
     H5Fclose(file);
+  } else if (std::filesystem::exists(rank_file)) {
+    std::filesystem::remove(rank_file);
   }
 }
 

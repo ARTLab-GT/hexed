@@ -1,3 +1,4 @@
+#include <filesystem>
 #include <thread>
 #include <catch2/catch_all.hpp>
 #include <hexed/Tree.hpp>
@@ -31,6 +32,23 @@ TEST_CASE("Tree") {
     REQUIRE_THAT(t.anisotropic_refinement_level(), Catch::Matchers::RangeEquals(std::vector<int>{3, 4}));
     REQUIRE_THAT(t.nominal_shape(), Catch::Matchers::RangeEquals(std::vector<double>{.3/8., .3/16.},
                                                                  hexed::math::Approx_equal()));
+  }
+
+  SECTION("empty container write removes old tree file") {
+    std::filesystem::path test_dir = "empty_container_write_test_rank" + std::to_string(hexed::world_rank());
+    std::filesystem::remove_all(test_dir);
+    std::filesystem::create_directory(test_dir);
+    std::string base_name = (test_dir/"restart").string();
+    hexed::Tree::Container populated(2);
+    populated.create(1.);
+    populated.write(base_name, true);
+    std::vector<std::filesystem::path> created_files;
+    for (auto const& entry : std::filesystem::directory_iterator(test_dir)) created_files.push_back(entry.path());
+    REQUIRE_FALSE(created_files.empty());
+    hexed::Tree::Container empty(2);
+    empty.write(base_name, true);
+    for (auto const& file : created_files) REQUIRE_FALSE(std::filesystem::exists(file));
+    std::filesystem::remove_all(test_dir);
   }
 
   SECTION("desired refinement level") {
