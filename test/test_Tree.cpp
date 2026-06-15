@@ -51,6 +51,55 @@ TEST_CASE("Tree") {
     std::filesystem::remove_all(test_dir);
   }
 
+  SECTION("write includes local children of fake trees") {
+    if (hexed::world_size() >= 3) {
+      std::filesystem::path test_dir = "fake_tree_local_child_write_test";
+      if (hexed::world_rank() == 0) {
+        std::filesystem::remove_all(test_dir);
+        std::filesystem::create_directory(test_dir);
+      }
+      hexed::world_barrier();
+      std::string base_name = (test_dir/"restart").string();
+      hexed::Tree::Container container(2);
+      if (hexed::world_rank() == 0) {
+        hexed::Tree& tree = container.create(1.);
+        tree.refine();
+        hexed::Tree* graft = tree.graft(hexed::Array<int>::make(0, 0), hexed::Array<hexed::Int>::make(-1, -1));
+        std::array<std::vector<hexed::Tree*>, 2> to_connect;
+        to_connect[0] = {graft, graft};
+        to_connect[1] = {tree.children()[0], tree.children()[2]};
+        tree.connect(to_connect, {{0, 1}, {1, 0}});
+        hexed::Tree::Address fake_parent = tree.children()[0]->info()->fake_parent(2);
+        REQUIRE(fake_parent);
+        REQUIRE(fake_parent.info()->is_fake());
+        container.send(*tree.children()[0], 2);
+        container.send(fake_parent, 2);
+      } else if (hexed::world_rank() == 2) {
+        container.recv(0);
+        hexed::Tree& fake_parent = container.recv(0);
+        REQUIRE(fake_parent.info()->is_fake());
+        bool has_local_child = false;
+        for (hexed::Tree::Address child : fake_parent.info().unique_children()) has_local_child |= child.is_local();
+        REQUIRE(has_local_child);
+      }
+      hexed::world_barrier();
+      container.write(base_name, true);
+      hexed::Tree::Container copy(2);
+      copy.read(base_name);
+      if (hexed::world_rank() == 2) {
+        REQUIRE(copy.size() == 1);
+        hexed::Tree& fake_parent = copy.front();
+        REQUIRE(fake_parent.info()->is_fake());
+        bool has_local_child = false;
+        for (hexed::Tree::Address child : fake_parent.info().unique_children()) has_local_child |= child.is_local();
+        REQUIRE(has_local_child);
+      }
+      hexed::world_barrier();
+      if (hexed::world_rank() == 0) std::filesystem::remove_all(test_dir);
+      hexed::world_barrier();
+    }
+  }
+
   SECTION("desired refinement level") {
     REQUIRE(tree3.info()->desired_refinement(0) == 0);
     REQUIRE(tree3.info()->desired_refinement(1) == 0);

@@ -1,4 +1,5 @@
 #include <queue>
+#include <set>
 #include <hexed/Tree.hpp>
 #include <hexed/Row_index.hpp>
 #include <hexed/Printer.hpp>
@@ -663,6 +664,19 @@ void Tree::Container::write(std::string file_name, bool parallel) {
   }
   #endif
   if (!_trees.empty()) {
+    std::vector<Tree*> trees_to_write;
+    std::set<Mpi_ptr> visited;
+    std::function<void(Tree&)> collect_tree = [&](Tree& tree) {
+      if (!visited.insert(tree._mpi_ptr).second) return;
+      trees_to_write.push_back(&tree);
+      for (int i_ptr = 0; i_ptr < n_Mpi_ptr(_n_dim); ++i_ptr) {
+        Mpi_ptr ptr = get_packed_Mpi_ptr(tree._storage.data(), _n_dim, i_ptr);
+        if (ptr == mpi_nullptr) continue;
+        int rank = get_packed_int(tree._storage.data(), _n_dim, _n_dim + i_ptr);
+        if (rank == world_rank()) collect_tree(Address(_n_dim, rank, ptr).local());
+      }
+    };
+    for (auto& pair : _trees) collect_tree(*pair.second);
     // create file and write global data
     hid_t file = H5Fcreate(rank_file.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
     hdf5_utils::add_attr(file, "world_size", max_rank + 1);
@@ -672,8 +686,7 @@ void Tree::Container::write(std::string file_name, bool parallel) {
     for (int i_dim = 0; i_dim < 3; ++i_dim) {
       hdf5_utils::add_attr(file, str_cat("origin", i_dim), i_dim < _n_dim ? reference_tree._orig(i_dim) : 0.);
     }
-    hsize_t n_trees = 0;
-    traverse([&n_trees](Tree&){++n_trees;}, [](Tree&){}, true);
+    hsize_t n_trees = trees_to_write.size();
     hsize_t cols = sizeof(Mpi_ptr) + rma_size(_n_dim);
     hsize_t dims [2] {n_trees, cols};
     hid_t dsp = H5Screate_simple(2, dims, nullptr);
@@ -692,7 +705,7 @@ void Tree::Container::write(std::string file_name, bool parallel) {
       H5Sselect_hyperslab(file_space, H5S_SELECT_SET, offset, stride, space_dims, nullptr);
       H5Dwrite(dset, H5T_NATIVE_B8, memory_space, file_space, H5P_DEFAULT, buffer.data());
     };
-    traverse(write_tree, [](Tree&){}, true);
+    for (Tree* tree : trees_to_write) write_tree(*tree);
     H5Sclose(dsp);
     H5Sclose(file_space);
     H5Sclose(memory_space);
