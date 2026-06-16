@@ -31,11 +31,11 @@ class Element : public Kernel_element, public Mortal {
   private:
   int n_dof;
   int n_vert;
-  int _data_size;
-  int face_size;
+  int _interior_size;
+  int _face_size;
+  int _adjoint_size;
   Eigen::VectorXd data;
   Array<double> _vertex_data;
-  std::array<double*, 6> faces; //!< layout: [2*i_dim + face_sign][i_var][i_qpoint]
   int _mask;
   bool _is_def;
   bool _is_extruded;
@@ -88,6 +88,7 @@ class Element : public Kernel_element, public Mortal {
   double* stage(int i_stage); //!< layout: [i_var][i_qpoint]
   Array<double> flow_state(); //!< layout: [i_var][i_qpoint]
   Array<double> numeric_state(); //!< layout: [i_var][i_qpoint]
+  Array<double> adjoint(); //!< layout: [i_var]
   double* advection_state(); //!< layout: [i_node][i_qpoint] \note `0 <= i_node < row_size`
   //! pointer to scaling factor for local time step.
   double* time_step_scale() override; //!< layout: [i_qpoint]
@@ -137,6 +138,7 @@ class Element : public Kernel_element, public Mortal {
 
   double* state() override;
   double* residual_cache() override;
+  double* adjoint_data() override;
   double* face(int i_face, bool is_ldg) override;
   bool deformed() const override;
   double* reference_level_normals() override;
