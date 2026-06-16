@@ -27,6 +27,21 @@ int n_Mpi_ptr(int n_dim) {
   return (2 + math::pow(2, n_dim) + 6*n_dim);
 }
 
+std::string Mpi_ptr_role(int n_dim, int i_ptr) {
+  if (i_ptr == 0) return "parent";
+  if (i_ptr == 1) return "graft child";
+  int n_child = math::pow(2, n_dim);
+  int child_start = 2;
+  int connection_start = child_start + n_child;
+  int fake_parent_start = connection_start + 4*n_dim;
+  if (i_ptr < connection_start) return str_cat("child ", i_ptr - child_start);
+  if (i_ptr < fake_parent_start) {
+    int i_con = i_ptr - connection_start;
+    return str_cat("connection face ", i_con/2, " side ", i_con%2);
+  }
+  return str_cat("fake parent face ", i_ptr - fake_parent_start);
+}
+
 int start_Treestar(int n_dim) {
   return 0;
 }
@@ -680,7 +695,9 @@ void Tree::Container::write(std::string file_name, bool parallel) {
         Mpi_ptr ptr = get_packed_Mpi_ptr(tree._storage.data(), _n_dim, i_ptr);
         int rank = get_packed_int(tree._storage.data(), _n_dim, _n_dim + i_ptr);
         HEXED_ASSERT(ptr == mpi_nullptr || rank != world_rank() || written.count(ptr),
-                     str_cat("Local MPI pointer ", ptr, " would be serialized without a tree row."))
+                     str_cat("Local MPI pointer ", ptr, " in ", Mpi_ptr_role(_n_dim, i_ptr),
+                             " of written tree ", tree._mpi_ptr,
+                             " would be serialized without a tree row."))
       }
     };
     traverse(check_local_addresses, [](Tree&){}, true);
