@@ -40,7 +40,13 @@ class Advection {
 
   Mat<n_extrap> fetch_extrap(int stride, const double* data) const {
     Mat<n_extrap> extrap;
-    for (int i_var = 0; i_var < n_dim; ++i_var) extrap(i_var) = data[i_var*stride];
+    double norm_sq = 0;
+    for (int i_var = 0; i_var < n_dim; ++i_var) {
+      extrap(i_var) = data[i_var*stride];
+      norm_sq += extrap(i_var)*extrap(i_var);
+    }
+    double scale = std::sqrt(std::max(.5*norm_sq, data[(n_dim + 1)*stride]*data[n_dim*stride]));
+    for (int i_var = 0; i_var < n_dim; ++i_var) extrap(i_var) /= scale;
     for (int i_adv = 0; i_adv < _n_adv; ++i_adv) {
       extrap(n_dim + i_adv) = data[(Storage_params::advection_offset(_n_var) + _offset*_n_adv + i_adv)*stride];
     }
@@ -67,7 +73,14 @@ class Advection {
 
     Mat<n_state> state;
     void fetch_state(int stride, const double* data) {
-      for (int i_var = 0; i_var < n_dim; ++i_var) state(i_var) = data[i_var*stride];
+      Mat<n_extrap> extrap;
+      double norm_sq = 0;
+      for (int i_var = 0; i_var < n_dim; ++i_var) {
+        state(i_var) = data[i_var*stride];
+        norm_sq += state(i_var)*state(i_var);
+      }
+      double scale = std::sqrt(std::max(.5*norm_sq, data[(n_dim + 1)*stride]*data[n_dim*stride]));
+      for (int i_var = 0; i_var < n_dim; ++i_var) state(i_var) /= scale;
       for (int i_adv = 0; i_adv < _n_adv; ++i_adv) {
         state(n_dim + i_adv) = data[(Storage_params::advection_offset(_eq._n_var) + _eq._offset*_n_adv + i_adv)*stride];
       }
@@ -106,7 +119,7 @@ class Advection {
 
     double char_speed;
     void compute_char_speed() {
-      char_speed = (1. + .707/_n_adv)*std::max(1., state(Eigen::seqN(0, n_dim)).norm());
+      char_speed = (1. + .707/_n_adv)*2;
     }
 
     double decay;

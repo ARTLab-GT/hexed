@@ -167,6 +167,7 @@ Assumes that the mesh has already been generated and the flow state initialized.
 If you want those steps to be done automatically as well, use \ref simulate instead.
 "}
 solve = {
+    synch_variables
     solution_start_time = steady_time
     $vis_init
     $print_init
@@ -361,6 +362,20 @@ temperature_expr = {temperature = pressure/(density*specific_gas_air);}
 mach_expr = {mach = speed/sqrt(heat_rat*pressure/density);}
 wall_dist_expr = {wall_distance = wall_distance;}
 art_visc_expr = {bulk_art_visc = bulk_art_visc;}
+art_visc_forcing_expr = {av_forcing0 = av_forcing0;}
+art_visc_advection_expr = {}
+hexed_adv_norm_expr = {av_advection_norm = sqrt(0.}
+hexed_i_adv = 0
+while = {hexed_i_adv < max_row_size}
+do = {
+    art_visc_advection_expr = art_visc_advection_expr + {av_advection0} + hexed_i_adv + { = av_advection0} + hexed_i_adv + {;}
+    art_visc_advection_expr = art_visc_advection_expr + {av_advection1} + hexed_i_adv + { = av_advection1} + hexed_i_adv + {;}
+    hexed_adv_norm_expr = hexed_adv_norm_expr + { + av_advection0} + hexed_i_adv + {^2 + av_advection1} + hexed_i_adv + {^2}
+    hexed_i_adv = hexed_i_adv + 1
+}
+$loop
+hexed_adv_norm_expr = hexed_adv_norm_expr + {);}
+art_visc_internal_expr = art_visc_forcing_expr + art_visc_advection_expr + hexed_adv_norm_expr
 {define arbitrary default transport parameters so that `transport_expr` doesn't break in inviscid flows}
 offset = 0.
 ref_temperature = 1.

@@ -92,7 +92,7 @@ flow_iters = 10
 {"Like \ref max_safety, but for artificial viscosity advection equation."}
 av_advect_max_safety = .7
 {"Like \ref max_safety, but for artificial viscosity diffusion equation."}
-av_diff_max_safety = .5
+av_diff_max_safety = .3
 {"Like \ref max_safety, but for the Eikonal equation for computing wall distance."}
 wall_dist_max_safety = .4
 {"Like \ref max_safety, but for the diffusion equation used for fixing nonphysical flow states."}

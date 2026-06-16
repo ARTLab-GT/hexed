@@ -784,22 +784,6 @@ bool Solver::update_art_visc_smoothness() {
   const int rs = params.row_size;
   auto& elements = acc_mesh->elements();
 
-  stopwatch["artificial viscosity equations"]["initialize"].start();
-  // set advection velocity
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for
-  #endif
-  for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
-    double* state = elements[i_elem].state();
-    for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
-      double scale = std::sqrt(2*state[nd*nq + i_qpoint]*state[(nd + 1)*nq + i_qpoint]);
-      for (int i_dim = 0; i_dim < nd; ++i_dim) {
-        state[i_dim*nq + i_qpoint] /= scale;
-      }
-    }
-  }
-  stopwatch["artificial viscosity equations"]["initialize"].pause();
-  stopwatch["artificial viscosity equations"]["initialize"].work_units_completed += elements.size();
   // enforce CFL condition
   auto& sw_adv = stopwatch["artificial viscosity equations"]["advection"];
   sw_adv.start();
@@ -913,13 +897,11 @@ bool Solver::update_art_visc_smoothness() {
       double new_av = std::abs(l*us_max*f/(l*us_max + f));
       resid += math::pow(av[i_qpoint] - new_av, 2)*qpoint_weights(i_qpoint)*volume;
       av[i_qpoint] = new_av < 1e3*us_max ? new_av : l*us_max;
-      is_ok = is_ok && std::isfinite(new_av);
+      is_ok = is_ok && new_av < 1e3*us_max;
       avg_av += av[i_qpoint]*qpoint_weights(i_qpoint);
-      // put the flow state back how we found it
       double scale = std::sqrt(2*state[nd*nq + i_qpoint]*state[(nd + 1)*nq + i_qpoint]);
       double mmtm_sq = 0;
       for (int i_dim = 0; i_dim < nd; ++i_dim) {
-        state[i_dim*nq + i_qpoint] *= scale;
         mmtm_sq += state[i_dim*nq + i_qpoint]*state[i_dim*nq + i_qpoint];
       }
       compare = std::max(compare, l*std::sqrt(mmtm_sq + .01*scale));
