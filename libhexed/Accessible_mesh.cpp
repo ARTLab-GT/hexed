@@ -3685,9 +3685,9 @@ void Accessible_mesh::balance_load(int n_target_procs) {
       MPI_Wait(&request, MPI_STATUS_IGNORE);
       printers::log("end wait barrier\n");
     }
+    MPI_Barrier(MPI_COMM_WORLD);
     MPI_Win_lock(MPI_LOCK_SHARED, world_rank(), 0, Mpi::dynamic_window());
     MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
-    MPI_Barrier(MPI_COMM_WORLD);
   }
   connect_new();
   if (surf_geom) {
@@ -3700,8 +3700,8 @@ void Accessible_mesh::balance_load(int n_target_procs) {
                             - surf_geom->nearest_point(vert.point({})).point()).norm();
     }
   }
-  printers::log("end balance_load\n");
   _container.check_tree_pointers();
+  printers::log("end balance_load\n");
   #endif
 }
 
