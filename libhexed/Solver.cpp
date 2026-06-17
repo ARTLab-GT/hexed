@@ -690,6 +690,8 @@ void Solver::initialize(std::string(expr)) {
     if (_time_scheme != explicit_unsteady) {
       Array<double>({params.n_var, nq}, elem.stage(2 + elem.deformed())) = state;
     }
+    sub.exec("hexed_is_target = " + _namespace->get<std::string>("target_element_if"));
+    elem.is_target = sub.variables->get<int>("hexed_is_target");
   }
   init_art_visc();
   if (is_implicit(_time_scheme)) _init_stage_storage(0);
@@ -921,6 +923,71 @@ bool Solver::update_art_visc_smoothness() {
   MPI_Allreduce(&send_buf, &is_ok, 1, MPI_INT, MPI_LAND, MPI_COMM_WORLD);
   #endif
   return is_ok;
+}
+
+void Solver::update_adjoint() {
+  int nv = params.n_var;
+  int nd = params.n_dim;
+  double max_safety = _namespace->get<double>("max_safety_adjoint");
+  auto& elems = acc_mesh->elements();
+  // propagate adjoint values to faces
+  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+    auto& elem = elems[i_elem];
+    Array<double> adj = elem.adjoint();
+    for (int i_face = 0; i_face < 2*nd; ++i_face) {
+      elem.face(i_face).adjoint() = adj;
+    }
+  }
+  // prolong refined face adjoints
+  auto face_refs = acc_mesh->face_refinements();
+  for (auto& vec : face_refs) {
+    for (auto& ref : vec) {
+      Array<double> adj = ref.coarse().adjoint();
+      for (int i_fine = 0; i_fine < 2; ++i_fine) {
+        ref.fine()[i_fine]->adjoint() = adj;
+      }
+    }
+  }
+  // set boundary conditions
+  auto bc_cons = acc_mesh->boundary_connections();
+  for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
+    int bc_sn = bc_cons[i_con].boundary_condition();
+    acc_mesh->boundary_condition(bc_sn).apply_adjoint(bc_cons[i_con]);
+  }
+  // swap neighbor faces
+  Array<double> temp({nv});
+  for (bool is_def : {0, 1}) {
+    for (Neighbor_connection& con : acc_mesh->neighbor_connections(is_def)) {
+      temp = con.face(1).adjoint();
+      con.face(1).adjoint() = con.face(0).adjoint();
+      con.face(0).adjoint() = temp;
+    }
+  }
+  // restrict refined face adjoints
+  for (auto& vec : face_refs) {
+    for (int i_ref = vec.size() - 1; i_ref >= 0; --i_ref) {
+      Array<double> adj = vec[i_ref].coarse().adjoint();
+      adj = 0;
+      for (int i_fine = 0; i_fine < 2; ++i_fine) {
+        adj += .5*vec[i_ref].fine()[i_fine]->adjoint();
+      }
+    }
+  }
+  // compute element updates
+  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+    auto& elem = elems[i_elem];
+    Array<double> adj = elem.adjoint();
+    if (elem.is_target) {
+      adj = 0;
+      adj[nd + 1] = 1.;
+    } else {
+      Array<double> face_avg({nv});
+      for (int i_face = 0; i_face < 2*nd; ++i_face) {
+        face_avg += elem.face(i_face).adjoint()/(2.*nd);
+      }
+      adj += max_safety*(face_avg - adj);
+    }
+  }
 }
 
 void Solver::_init_stage_storage(int stage) {

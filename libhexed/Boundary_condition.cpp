@@ -34,6 +34,10 @@ void Flow_bc::flux_diffusion(Boundary_connection& con) {
   con.ghost().flow_state()(1) = -con.inside().flow_state()(1);
 }
 
+void Flow_bc::apply_adjoint(Boundary_connection& con) {
+  con.ghost().adjoint() = -con.inside().adjoint();
+}
+
 void Flow_bc::init_cache(Boundary_connection& con) {
   con.state_cache() = con.inside().flow_state()(0);
   con.flux_cache() = con.inside().flow_state()(1);

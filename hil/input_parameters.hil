@@ -117,6 +117,11 @@ Updating the gradient too frequently can cause instability,
 whereas not updating it frequently enough will cause slow convergence."}
 n_wall_dist_inner_iters = 200
 
+{"Max safety for the approximate adjoint equations."}
+max_safety_adjoint = 0.1
+{"Which elements are marked as targets for adjoint-based senstivity estimation."}
+target_element_if = {has_wall}
+
 {"
 Maximum allowable time step.
 The time step will be either this number or \ref max_safety times the estimated maximum stable time step,

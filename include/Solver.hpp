@@ -135,7 +135,6 @@ class Solver {
   void init_wall_dist();
   void update_wall_dist(Int n_iter);
   //! \brief set the flow state from an HIL expression
-  //! \details `espression` must set the variables `momentum0`, ..., `momentum[n_dim - 1]`, `density`, `energy`
   void initialize(std::string expression);
   //! \brief Initializes the smoothness-based artificial viscosity variables.
   void init_art_visc();
@@ -188,6 +187,7 @@ class Solver {
   //! \brief updates the aritificial viscosity coefficient based on smoothness of the flow variables
   //! \returns `true` iff the computed artificial viscosity is finite everywhere.
   bool update_art_visc_smoothness();
+  void update_adjoint();
   //!\}
 
   //! \name output

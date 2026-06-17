@@ -12,7 +12,8 @@ Element::Element(Storage_params params_arg, Tree& t, bool is_def)
 , n_vert(params.n_vertices())
 , _interior_size{params.n_dof_numeric() + (config::debug_variables + is_def*(n_dim*n_dim + 1))*params.n_qpoint() + n_dim}
 , _face_size{(is_def*params.n_dim +
-             std::max(2*params.n_var, params.n_dim + params.n_advection(params.row_size)))*params.n_face_qpoint()}
+             std::max(2*params.n_var, params.n_dim + params.n_advection(params.row_size)))*params.n_face_qpoint()
+            + params.n_var}
 , _adjoint_size{params.n_var}
 , data{Eigen::VectorXd::Zero(_interior_size + 2*n_dim*_face_size + _adjoint_size)}
 , _vertex_data({3, params.n_vertices()})
@@ -23,6 +24,7 @@ Element::Element(Storage_params params_arg, Tree& t, bool is_def)
 , residual{0.}
 , flux_uncert{0.}
 , has_shock{false}
+, is_target{false}
 {
   tree.pair(t.elem);
   for (int i_dim = 0; i_dim < n_dim; ++i_dim) {

@@ -35,7 +35,7 @@ int Storage_params::n_dof_numeric() const {
 int Storage_params::face_size(bool is_def) const {
   int n_state = std::max(2*n_var, n_dim + n_advection(row_size));
   int n_normal = is_def*n_dim;
-  return (n_state + n_normal)*n_face_qpoint();
+  return (n_state + n_normal)*n_face_qpoint() + n_var;
 }
 
 std::vector<int> Storage_params::physical_shape() const {

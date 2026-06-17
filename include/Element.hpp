@@ -59,6 +59,7 @@ class Element : public Kernel_element, public Mortal {
   double flux_uncert;
   Lock lock; //!< \brief for any tasks where multiple threads might access an element simultaneously
   bool has_shock;
+  bool is_target;
 
   Element(Storage_params, Tree& tree, bool is_deformed);
   //! \details Can't copy an Element. Doing so would have to either duplicate or break vertex connections,

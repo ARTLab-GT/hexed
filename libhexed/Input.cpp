@@ -350,6 +350,7 @@ void Input::update() {
       _solver->set_art_visc_off();
     }
     _solver->update();
+    _solver->update_adjoint();
   }
   inter.variables->assign(be ? "pseudotime_iteration" : "iteration", iter + n*flow_iters);
 }
