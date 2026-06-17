@@ -669,6 +669,20 @@ Tree& Tree::Container::front() {
   return *_trees.begin()->second;
 }
 
+void Tree::Container::check_tree_pointers() {
+  std::map<Mpi_ptr, bool> present;
+  traverse([&](Tree& tree){present[tree._mpi_ptr] = true;}, [](Tree&){}, true);
+  traverse([&](Tree& tree) {
+    for (int i_ptr = 0; i_ptr < n_Mpi_ptr(_n_dim); ++i_ptr) {
+      Mpi_ptr ptr = get_packed_Mpi_ptr(tree._storage.data(), _n_dim, i_ptr);
+      int rank = get_packed_int(tree._storage.data(), _n_dim, _n_dim + i_ptr);
+      HEXED_ASSERT(ptr == mpi_nullptr || rank != world_rank() || present.count(ptr),
+                   str_cat("Local MPI pointer ", ptr, " in ", Mpi_ptr_role(_n_dim, i_ptr),
+                           " of tree ", tree._mpi_ptr, " has no corresponding tree row."))
+    }
+  }, [](Tree&){}, true);
+}
+
 void Tree::Container::write(std::string file_name, bool parallel) {
   std::string rank_file = str_cat(file_name, ".rank", world_rank(), ".tree.h5");
   int max_rank = _trees.empty() ? -1 : world_rank();
@@ -688,19 +702,7 @@ void Tree::Container::write(std::string file_name, bool parallel) {
       hdf5_utils::add_attr(file, str_cat("origin", i_dim), i_dim < _n_dim ? reference_tree._orig(i_dim) : 0.);
     }
     hsize_t n_trees = 0;
-    std::map<Mpi_ptr, bool> written;
-    traverse([&](Tree& tree){++n_trees; written[tree._mpi_ptr] = true;}, [](Tree&){}, true);
-    auto check_local_addresses = [&](Tree& tree) {
-      for (int i_ptr = 0; i_ptr < n_Mpi_ptr(_n_dim); ++i_ptr) {
-        Mpi_ptr ptr = get_packed_Mpi_ptr(tree._storage.data(), _n_dim, i_ptr);
-        int rank = get_packed_int(tree._storage.data(), _n_dim, _n_dim + i_ptr);
-        HEXED_ASSERT(ptr == mpi_nullptr || rank != world_rank() || written.count(ptr),
-                     str_cat("Local MPI pointer ", ptr, " in ", Mpi_ptr_role(_n_dim, i_ptr),
-                             " of written tree ", tree._mpi_ptr,
-                             " would be serialized without a tree row."))
-      }
-    };
-    traverse(check_local_addresses, [](Tree&){}, true);
+    traverse([&](Tree& tree){++n_trees;}, [](Tree&){}, true);
     hsize_t cols = sizeof(Mpi_ptr) + rma_size(_n_dim);
     hsize_t dims [2] {n_trees, cols};
     hid_t dsp = H5Screate_simple(2, dims, nullptr);

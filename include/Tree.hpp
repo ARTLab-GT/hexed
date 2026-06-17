@@ -216,6 +216,7 @@ class Tree : public Mortal {
       return *tree;
     }
     Tree& front();
+    void check_tree_pointers();
     void write(std::string file_name, bool parallel = false);
     void read(std::string file_name);
     void send(Address, int rank);

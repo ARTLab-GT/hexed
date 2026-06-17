@@ -2743,6 +2743,7 @@ void Accessible_mesh::execute_adaptation() {
     }
   }
   printers::log("end execute_adaptation\n");
+  _container.check_tree_pointers();
 }
 
 bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
@@ -2999,6 +3000,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
   for (int i_elem = 0; i_elem < n_after; ++i_elem) {
     elems[i_elem].refinement_floor() = elems[i_elem].tree->anisotropic_refinement_level();
   }
+  _container.check_tree_pointers();
   return n_after - n_before;
 }
 
@@ -3102,6 +3104,7 @@ void Accessible_mesh::transfer_face_data(bool direction, Int start, Int stop) {
 
 void Accessible_mesh::write(std::string name) {
   printers::log("start Accessible_mesh::write\n");
+  _container.check_tree_pointers();
   _container.write(name, _is_distributed);
   hid_t file = H5Fcreate(str_cat(name, ".rank", world_rank(), ".mesh.h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
                          H5P_DEFAULT);
@@ -3698,6 +3701,7 @@ void Accessible_mesh::balance_load(int n_target_procs) {
     }
   }
   printers::log("end balance_load\n");
+  _container.check_tree_pointers();
   #endif
 }
 
