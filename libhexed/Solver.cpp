@@ -14,6 +14,8 @@
 #include <hexed/Array.hpp>
 #include <hexed/vis_variables.hpp>
 #include <hexed/Printer.hpp>
+#include <hexed/Navier_stokes.hpp>
+#include <hexed/Spatial.hpp>
 
 namespace hexed {
 
@@ -588,6 +590,17 @@ void Solver::calc_jacobian() {
   _preti_masks[0]->desired_iters = 1;
   _preti_masks[0]->repeat = true;
   _init_face_state();
+  Interpreter inter = _interpreter();
+  #if !HEXED_USE_MPI
+  #pragma omp parallel for
+  #endif
+  for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
+    auto& elem = elements[i_elem];
+    auto sub = inter.make_sub();
+    vis_variables::element(*sub.variables, elem);
+    sub.exec("hexed_is_target = " + _namespace->get<std::string>("target_element_if"));
+    elem.is_target = sub.variables->get<int>("hexed_is_target");
+  }
 }
 
 void Solver::init_wall_dist() {
@@ -690,8 +703,6 @@ void Solver::initialize(std::string(expr)) {
     if (_time_scheme != explicit_unsteady) {
       Array<double>({params.n_var, nq}, elem.stage(2 + elem.deformed())) = state;
     }
-    sub.exec("hexed_is_target = " + _namespace->get<std::string>("target_element_if"));
-    elem.is_target = sub.variables->get<int>("hexed_is_target");
   }
   init_art_visc();
   if (is_implicit(_time_scheme)) _init_stage_storage(0);
@@ -938,6 +949,23 @@ void Solver::update_adjoint() {
       elem.face(i_face).adjoint() = adj;
     }
   }
+  Empty_sequence<int> empty_seq;
+  auto& km = _kernel_mesh();
+  using euler_t = Navier_stokes<false, laminar>;
+  using k_omega_t = Navier_stokes<false, k_omega>;
+  #define COMPUTE_TRANSFER(direction) \
+    if (km.is_distributed) { \
+      if (turb == k_omega) { \
+        (*kernel_factory<Spatial<k_omega_t::Pde, false>::Transfer_face_data>( \
+           km.n_dim, km.row_size, direction, 0, 0, 1, km.n_var, km.remote_face_data, km.requests) \
+        )(empty_seq); \
+      } else { \
+        (*kernel_factory<Spatial<euler_t::Pde, false>::Transfer_face_data>( \
+          km.n_dim, km.row_size, direction, 0, 0, 1, km.n_var, km.remote_face_data, km.requests) \
+        )(empty_seq); \
+      } \
+    }
+  COMPUTE_TRANSFER(0);
   // prolong refined face adjoints
   auto face_refs = acc_mesh->face_refinements();
   for (auto& vec : face_refs) {
@@ -973,6 +1001,8 @@ void Solver::update_adjoint() {
       }
     }
   }
+  COMPUTE_TRANSFER(1);
+  #undef COMPUTE_TRANSFER
   // compute element updates
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
@@ -981,7 +1011,7 @@ void Solver::update_adjoint() {
       adj = 0;
       adj[nd + 1] = 1.;
     } else {
-      Array<double> face_avg({nv});
+      Array<double> face_avg = Array<double>::make_uniform({nv}, 0.);
       for (int i_face = 0; i_face < 2*nd; ++i_face) {
         face_avg += elem.face(i_face).adjoint()/(2.*nd);
       }

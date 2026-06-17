@@ -66,6 +66,7 @@ struct Kernel_face_refinement {
 
 struct Remote_face_data {
   std::vector<double*> face_data;
+  std::vector<double*> face_adjoint_data;
   double* buffer;
   Int n_faces;
 };
