@@ -875,6 +875,7 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   data0(0, n_dim).vector() = tree.origin();
   data0[n_dim] = tree.root_size();
   MPI_Send(data0.data(), data0.size(), MPI_DOUBLE, rank, tag::container_send, MPI_COMM_WORLD);
+  MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
   MPI_Send(tree._storage.data(), tree._storage.size(), MPI_BYTE, rank, tag::container_send, MPI_COMM_WORLD);
   auto parent = tree._storage.reader().any_parent();
   for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
@@ -908,13 +909,16 @@ void Tree::Container::send(Tree::Address addr, int rank) {
     tree._storage.set_graft_child(Address());
     gcp.reset();
   }
+  MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
   MPI_Send(&tree._mpi_ptr, 1, MPI_AINT, rank, tag::container_send, MPI_COMM_WORLD);
   // make sure the corresponding `Container::recv` has completed before deleting `tree`.
   MPI_Recv(nullptr, 0, MPI_INT, rank, tag::container_send, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+  MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
   if (_trees.count(tree._mpi_ptr)) tree_ptr = _trees[tree._mpi_ptr];
   _trees.erase(tree._mpi_ptr);
   HEXED_ASSERT(tree_ptr.use_count() == 1,
                str_cat(tree_ptr.use_count() - 1, " dangling `shared_ptr`s to tree after sending."))
+  MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
   #else
   HEXED_THROW("Sending trees requires MPI.")
   #endif
