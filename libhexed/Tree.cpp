@@ -881,7 +881,6 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   std::memcpy(storage_buf.data(), tree._storage.data(), storage_buf.size());
   MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
   MPI_Send(storage_buf.data(), storage_buf.size(), MPI_BYTE, rank, tag::container_send, MPI_COMM_WORLD);
-  MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
   auto parent = tree._storage.reader().any_parent();
   for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
     auto addr = tree._storage.reader().child_addr(i_child);
@@ -914,7 +913,6 @@ void Tree::Container::send(Tree::Address addr, int rank) {
     tree._storage.set_graft_child(Address());
     gcp.reset();
   }
-  MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
   MPI_Send(&tree._mpi_ptr, 1, MPI_AINT, rank, tag::container_send, MPI_COMM_WORLD);
   // make sure the corresponding `Container::recv` has completed before deleting `tree`.
   MPI_Recv(nullptr, 0, MPI_INT, rank, tag::container_send, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
