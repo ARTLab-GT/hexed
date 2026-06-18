@@ -905,9 +905,7 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   MPI_Send(data0.data(), data0.size(), MPI_DOUBLE, rank, tag::container_send, MPI_COMM_WORLD);
   // copy tree data into a local buffer so that it can be sent without a lock
   std::vector<std::byte> storage_buf(tree._storage.size());
-  MPI_Win_lock(lock_maybe_shared, world_rank(), 0, Mpi::dynamic_window());
   tree._storage.copy_to(storage_buf.data());
-  MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
   // clean up shared pointers to or owned by the tree
   Mpi_ptr old_addr = tree._mpi_ptr;
   auto parent = tree._storage.reader().any_parent();
@@ -1310,15 +1308,27 @@ void Tree::Storage::set_child(int i_child, std::shared_ptr<Tree> child) {
 }
 
 void Tree::Storage::set_is_graft(bool is_graft) {
+  #if HEXED_USE_MPI
+  MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
+  #endif
   Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
   packed += is_graft - packed%2;
   put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
+  #if HEXED_USE_MPI
+  MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
+  #endif
 }
 
 void Tree::Storage::set_is_fake(bool is_fake) {
+  #if HEXED_USE_MPI
+  MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
+  #endif
   Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
   packed += 2*(is_fake - packed/2%2);
   put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
+  #if HEXED_USE_MPI
+  MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
+  #endif
 }
 
 void Tree::Storage::set_desired_refinement(int i_dim, int value) {
@@ -1337,10 +1347,12 @@ void Tree::Storage::set_desired_refinement(int i_dim, int value) {
 
 void Tree::Storage::set_desired_refinement(Array<int> des_ref) {
   HEXED_ASSERT(des_ref.size() == _n_dim, "Desired refinement has wrong dimensionality.")
+  for (int i_dim = 0; i_dim < _n_dim; ++i_dim) {
+    HEXED_ASSERT(des_ref[i_dim] >= -1 && des_ref[i_dim] <= 1, "invalid desired refinement value")
+  }
   MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
   Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
   for (int i_dim = 0; i_dim < _n_dim; ++i_dim) {
-    HEXED_ASSERT(des_ref[i_dim] >= -1 && des_ref[i_dim] <= 1, "invalid desired refinement value")
     int orig = packed/(4*math::pow(3, i_dim))%3;
     packed += ((des_ref[i_dim] == -1 ? 2 : des_ref[i_dim]) - orig)*4*math::pow(3, i_dim);
   }
