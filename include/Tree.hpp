@@ -92,6 +92,7 @@ class Tree : public Mortal {
     Int total_index() const;
     int status() const;
     int target_rank() const;
+    Address get_address(int i_addr); //!< \brief Provides access to all `n_Mpi_ptr()` addresses viewed by this Reader.
     private:
     std::byte* _data;
     int _n_dim;
@@ -242,6 +243,8 @@ class Tree : public Mortal {
     Storage& operator=(const Storage&) = delete;
     Storage& operator=(Storage&&) = delete;
     virtual ~Storage() = default;
+    void set_tree_address(Tree*);
+    void set_address(int i_addr, Address);
     void set_ref_level(Array<int>);
     void set_coords(Array<Int>);
     std::shared_ptr<Tree> child_ptr(int i_child);
@@ -265,13 +268,15 @@ class Tree : public Mortal {
     void set_total_index(Int);
     void set_status(int);
     void set_target_rank(int);
-    std::byte* data();
     int size() const;
     static int size(int n_dim);
     inline Reader reader() {return _reader;}
     inline const Reader& reader() const {return _reader;}
     inline Dynamic_window::Segment& window_segment() {return _segment;}
+    void copy_to(std::byte* destination);
+    void copy_from(std::byte* destination);
     private:
+    std::byte* data();
     int _n_dim;
     Dynamic_window::Segment _segment;
     std::vector<std::shared_ptr<Tree>> _children;

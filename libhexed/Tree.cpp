@@ -140,7 +140,7 @@ Tree::Info Tree::Address::info() {
   ++Info::fetches;
   if (_rank == world_rank()) {
     HEXED_ASSERT(_local, "Local pointer should be available.")
-    i._reader = Reader(_n_dim, _local->_storage.data());
+    i._reader = _local->_storage.reader();
   } else {
     #pragma omp atomic update
     ++Info::misses;
@@ -675,13 +675,18 @@ void Tree::Container::check_tree_pointers() {
   traverse([&](Tree& tree){present[tree._mpi_ptr] = true;}, [](Tree&){}, true);
   traverse([&](Tree& tree) {
     for (int i_ptr = 0; i_ptr < n_Mpi_ptr(_n_dim); ++i_ptr) {
-      Mpi_ptr ptr = get_packed_Mpi_ptr(tree._storage.data(), _n_dim, i_ptr);
-      int rank = get_packed_int(tree._storage.data(), _n_dim, _n_dim + i_ptr);
-      HEXED_ASSERT(ptr == mpi_nullptr || rank != world_rank() || present.count(ptr),
-                   str_cat("Local MPI pointer ", ptr, " in ", Mpi_ptr_role(_n_dim, i_ptr),
+      Address addr = tree._storage.reader().get_address(i_ptr);
+      HEXED_ASSERT(!addr.is_local() || present.count(addr.remote()),
+                   str_cat("Local MPI pointer ", addr.remote(), " in ", Mpi_ptr_role(_n_dim, i_ptr),
                            " of tree ", tree._mpi_ptr, " has no corresponding tree row."))
     }
   }, [](Tree&){}, true);
+}
+
+void Tree::Storage::copy_to(std::byte* destination) {
+  MPI_Win_lock(MPI_LOCK_SHARED, world_rank(), 0, Mpi::dynamic_window());
+  std::memcpy(destination, _segment.data(), size());
+  MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
 }
 
 void Tree::Container::write(std::string file_name, bool parallel) {
@@ -717,7 +722,7 @@ void Tree::Container::write(std::string file_name, bool parallel) {
     std::vector<std::byte> buffer(cols);
     auto write_tree = [&](Tree& tree) {
       std::memcpy(buffer.data(), &tree._mpi_ptr, sizeof(Mpi_ptr));
-      std::memcpy(buffer.data() + sizeof(Mpi_ptr), tree._storage.data(), tree._storage.size());
+      tree._storage.copy_to(buffer.data() + sizeof(Mpi_ptr));
       hsize_t offset[2] {i_tree++, 0};
       H5Sselect_hyperslab(file_space, H5S_SELECT_SET, offset, stride, space_dims, nullptr);
       H5Dwrite(dset, H5T_NATIVE_B8, memory_space, file_space, H5P_DEFAULT, buffer.data());
@@ -731,6 +736,25 @@ void Tree::Container::write(std::string file_name, bool parallel) {
   } else if (std::filesystem::exists(rank_file)) {
     std::filesystem::remove(rank_file);
   }
+}
+
+void Tree::Storage::set_tree_address(Tree* t) {
+  MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
+  std::memcpy(_segment.data(), &t, sizeof(Tree*));
+  MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
+}
+
+void Tree::Storage::set_address(int i_addr, Tree::Address addr) {
+  MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
+  put_packed_int(_segment.data(), _n_dim, _n_dim + i_addr, addr.rank());
+  put_packed_Mpi_ptr(_segment.data(), _n_dim, i_addr, addr.remote());
+  MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
+}
+
+void Tree::Storage::copy_from(std::byte* data) {
+  MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
+  std::memcpy(_segment.data(), data, size());
+  MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
 }
 
 void Tree::Container::read(std::string file_name) {
@@ -772,8 +796,8 @@ void Tree::Container::read(std::string file_name) {
       Mpi_ptr old_addr;
       std::memcpy(&old_addr, buffer.data(), sizeof(Mpi_ptr));
       address_update[old_addr] = tree._mpi_ptr;
-      Int sz = tree._storage.size() - sizeof(Tree*);
-      std::memcpy(tree._storage.data() + sizeof(Tree*), buffer.data() + sizeof(Mpi_ptr) + sizeof(Tree*), sz);
+      tree._storage.copy_from(buffer.data() + sizeof(Mpi_ptr));
+      tree._storage.set_tree_address(&tree);
     }
     // update addresses of old trees before write to point to newly created trees
     auto process_query = [&address_update]()->bool {
@@ -812,16 +836,16 @@ void Tree::Container::read(std::string file_name) {
       Tree& tree = *pair.second;
       // update `Address` objects
       for (int i_ptr = 0; i_ptr < n_Mpi_ptr(_n_dim); ++i_ptr) {
-        Mpi_ptr ptr = get_packed_Mpi_ptr(tree._storage.data(), _n_dim, i_ptr);
-        if (ptr == mpi_nullptr) continue;
-        int rank = get_packed_int(tree._storage.data(), _n_dim, _n_dim + i_ptr);
-        if (rank == world_rank()) {
-          HEXED_ASSERT(address_update.count(ptr), str_cat("MPI pointer ", ptr, " is not in the local map."))
-          ptr = address_update.at(ptr);
+        Address addr = tree._storage.reader().get_address(i_ptr);
+        if (!addr) continue;
+        if (addr.is_local()) {
+          HEXED_ASSERT(address_update.count(addr.remote()),
+                       str_cat("MPI pointer ", addr.remote(), " is not in the local map."))
+          addr = Address(_n_dim, world_rank(), address_update.at(addr.remote()));
         } else {
-          ptr = send_query(rank, ptr);
+          addr = Address(_n_dim, addr.rank(), send_query(addr.rank(), addr.remote()));
         }
-        put_packed_Mpi_ptr(tree._storage.data(), _n_dim, i_ptr, ptr);
+        tree._storage.set_address(i_ptr, addr);
       }
       // take ownership of `shared_ptr`s to children and grafts
       for (int i_child = 0; i_child < math::pow(2, _n_dim); ++i_child) {
@@ -882,7 +906,7 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   // copy tree data into a local buffer so that it can be sent without a lock
   std::vector<std::byte> storage_buf(tree._storage.size());
   MPI_Win_lock(lock_maybe_shared, world_rank(), 0, Mpi::dynamic_window());
-  std::memcpy(storage_buf.data(), tree._storage.data(), storage_buf.size());
+  tree._storage.copy_to(storage_buf.data());
   MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
   // clean up shared pointers to or owned by the tree
   Mpi_ptr old_addr = tree._mpi_ptr;
@@ -945,10 +969,12 @@ Tree& Tree::Container::recv(int rank) {
   #pragma omp critical(hexed_tree)
   MPI_Recv(data0.data(), data0.size(), MPI_DOUBLE, rank, tag::container_send, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   Tree& tree = create(data0[n_dim], data0(0, n_dim).vector());
+  std::vector<std::byte> storage_buf(tree._storage.size());
   #pragma omp critical(hexed_tree)
-  MPI_Recv(tree._storage.data(), tree._storage.size(), MPI_BYTE, rank, tag::container_send, MPI_COMM_WORLD,
+  MPI_Recv(storage_buf.data(), tree._storage.size(), MPI_BYTE, rank, tag::container_send, MPI_COMM_WORLD,
            MPI_STATUS_IGNORE);
-  put_packed_Treestar(tree._storage.data(), n_dim, 0, &tree);
+  tree._storage.copy_from(storage_buf.data());
+  tree._storage.set_tree_address(&tree);
   Window_t win = Mpi::dynamic_window();
   Mpi_ptr old_addr;
   #pragma omp critical(hexed_tree)
@@ -1212,6 +1238,10 @@ int Tree::Reader::target_rank() const {
   return get_packed_int(_data, _n_dim, 3 + math::pow(2, _n_dim) + 7*_n_dim);
 }
 
+Tree::Address Tree::Reader::get_address(int i_addr) {
+  return {_n_dim, get_packed_int(_data, _n_dim, _n_dim + i_addr), get_packed_Mpi_ptr(_data, _n_dim, i_addr)};
+}
+
 Tree::Storage::Storage(Dynamic_window& win, int n_dim)
 : _n_dim{n_dim}
 , _segment(win)
@@ -1428,7 +1458,7 @@ Tree::Tree(Dynamic_window& win, int nd, double root_size, Mat<> origin, Array<in
 {
   HEXED_ASSERT(origin.size() >= n_dim, "`origin` is too small")
   _orig = origin(Eigen::seqN(0, n_dim));
-  put_packed_Treestar(_storage.data(), n_dim, 0, this);
+  _storage.set_tree_address(this);
   _storage.set_ref_level(root_ref_level);
   _storage.set_coords(root_coords);
   _mpi_ptr = _storage.window_segment().mpi_address();
