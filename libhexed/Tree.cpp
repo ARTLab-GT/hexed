@@ -11,7 +11,7 @@ typedef Tree* Treestar;
 typedef signed char Schar;
 typedef unsigned char Uchar;
 
-bool lock_maybe_shared = false; // false implies shared, as indicated in Dynamic_window::lock
+bool lock_maybe_shared = true; // true implies shared, as indicated in Dynamic_window::lock
 
 int rma_size(int n_dim) {
   return sizeof(Treestar) // local address
@@ -118,7 +118,7 @@ Tree::Address::Address(int n_dim, int rank, Mpi_ptr ptr) : _n_dim{n_dim}, _rank{
     #if HEXED_USE_MPI
     #pragma omp critical(hexed_tree)
     {
-      Dynamic_window::lock(_rank, !lock_maybe_shared);
+      Dynamic_window::lock(_rank, lock_maybe_shared);
       MPI_Get(data.data(), sz, MPI_BYTE, _rank, _remote, sz, MPI_BYTE, Mpi::dynamic_window());
       Dynamic_window::unlock(_rank);
     }
@@ -150,7 +150,7 @@ Tree::Info Tree::Address::info() {
     i._owns = true;
     #pragma omp critical(hexed_tree)
     {
-      Dynamic_window::lock(_rank, !lock_maybe_shared);
+      Dynamic_window::lock(_rank, lock_maybe_shared);
       MPI_Get(i._reader.data(), sz, MPI_BYTE, _rank, _remote, sz, MPI_BYTE, Mpi::dynamic_window());
       Dynamic_window::unlock(_rank);
     }
@@ -1015,7 +1015,7 @@ Tree& Tree::Container::recv(int rank) {
         {
           if (tree._storage.reader().is_fake()) {
             for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
-              Dynamic_window::lock(child.rank(), !lock_maybe_shared);
+              Dynamic_window::lock(child.rank(), lock_maybe_shared);
               Mpi_ptr fake_rank_addr = child.remote() + start_int(n_dim)
                                        + (n_dim + 2 + math::pow(2, n_dim) + 4*n_dim + i_face)*sizeof(int);
               Mpi_ptr fake_remote_addr = child.remote() + start_Mpi_ptr(n_dim)
@@ -1192,7 +1192,7 @@ bool Tree::Reader::is_fake() const {
 }
 
 int Tree::Reader::desired_refinement(int i_dim) const {
-  Dynamic_window::lock(world_rank(), !lock_maybe_shared);
+  Dynamic_window::lock(world_rank(), lock_maybe_shared);
   Uchar packed = get_packed_Uchar(_data, _n_dim, 0);
   Dynamic_window::unlock(world_rank());
   int component = packed/(4*math::pow(3, i_dim))%3;
