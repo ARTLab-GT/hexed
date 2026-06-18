@@ -870,14 +870,11 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   #if HEXED_USE_MPI
   auto& tree = addr.local();
   int n_dim = tree.n_dim;
-  #pragma omp critical(hexed_tree)
   MPI_Send(&n_dim, 1, MPI_INT, rank, tag::container_send, MPI_COMM_WORLD);
   Array<double> data0({n_dim + 1});
   data0(0, n_dim).vector() = tree.origin();
   data0[n_dim] = tree.root_size();
-  #pragma omp critical(hexed_tree)
   MPI_Send(data0.data(), data0.size(), MPI_DOUBLE, rank, tag::container_send, MPI_COMM_WORLD);
-  #pragma omp critical(hexed_tree)
   MPI_Send(tree._storage.data(), tree._storage.size(), MPI_BYTE, rank, tag::container_send, MPI_COMM_WORLD);
   auto parent = tree._storage.reader().any_parent();
   for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
@@ -911,10 +908,8 @@ void Tree::Container::send(Tree::Address addr, int rank) {
     tree._storage.set_graft_child(Address());
     gcp.reset();
   }
-  #pragma omp critical(hexed_tree)
   MPI_Send(&tree._mpi_ptr, 1, MPI_AINT, rank, tag::container_send, MPI_COMM_WORLD);
   // make sure the corresponding `Container::recv` has completed before deleting `tree`.
-  #pragma omp critical(hexed_tree)
   MPI_Recv(nullptr, 0, MPI_INT, rank, tag::container_send, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   if (_trees.count(tree._mpi_ptr)) tree_ptr = _trees[tree._mpi_ptr];
   _trees.erase(tree._mpi_ptr);
@@ -928,19 +923,15 @@ void Tree::Container::send(Tree::Address addr, int rank) {
 Tree& Tree::Container::recv(int rank) {
   #if HEXED_USE_MPI
   int n_dim;
-  #pragma omp critical(hexed_tree)
   MPI_Recv(&n_dim, 1, MPI_INT, rank, tag::container_send, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   Array<double> data0({n_dim + 1});
-  #pragma omp critical(hexed_tree)
   MPI_Recv(data0.data(), data0.size(), MPI_DOUBLE, rank, tag::container_send, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   Tree& tree = create(data0[n_dim], data0(0, n_dim).vector());
-  #pragma omp critical(hexed_tree)
   MPI_Recv(tree._storage.data(), tree._storage.size(), MPI_BYTE, rank, tag::container_send, MPI_COMM_WORLD,
            MPI_STATUS_IGNORE);
   put_packed_Treestar(tree._storage.data(), n_dim, 0, &tree);
   Window_t win = Mpi::dynamic_window();
   Mpi_ptr old_addr;
-  #pragma omp critical(hexed_tree)
   MPI_Recv(&old_addr, 1, MPI_AINT, rank, tag::container_send, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   Address new_addr(tree);
   int r = world_rank();
@@ -977,7 +968,6 @@ Tree& Tree::Container::recv(int rank) {
         }
         tree._storage.set_child(i_child, child_ptr);
       } else {
-        #pragma omp critical(hexed_tree)
         {
           if (tree._storage.reader().is_fake()) {
             for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
@@ -1024,7 +1014,6 @@ Tree& Tree::Container::recv(int rank) {
         if (other.is_local()) {
           other.local()._set_connection(j_face, con);
         } else {
-          #pragma omp critical(hexed_tree)
           {
             MPI_Win_lock(MPI_LOCK_EXCLUSIVE, other.rank(), 0, win);
             Mpi_ptr target_addr = other.remote() + start_int(n_dim)
@@ -1047,7 +1036,6 @@ Tree& Tree::Container::recv(int rank) {
         parent.local()._storage.set_graft_child(_trees.at(tree._mpi_ptr));
         to_erase.push_back(tree._mpi_ptr);
       } else {
-        #pragma omp critical(hexed_tree)
         {
           MPI_Win_lock(MPI_LOCK_EXCLUSIVE, parent.rank(), 0, win);
           Mpi_ptr target_addr = parent.remote() + start_int(n_dim) + (n_dim + 1)*sizeof(int);
@@ -1067,7 +1055,6 @@ Tree& Tree::Container::recv(int rank) {
       graft_child.local()._storage.set_parent(tree);
       to_erase.push_back(graft_child.remote());
     } else {
-      #pragma omp critical(hexed_tree)
       {
         MPI_Win_lock(MPI_LOCK_EXCLUSIVE, graft_child.rank(), 0, win);
         Mpi_ptr target_addr = graft_child.remote() + start_int(n_dim) + n_dim*sizeof(int);
@@ -1091,7 +1078,6 @@ Tree& Tree::Container::recv(int rank) {
             p._storage.allocate_children();
             p._storage.set_child(i_child, _trees.at(tree._mpi_ptr));
           } else {
-            #pragma omp critical(hexed_tree)
             {
               MPI_Win_lock(MPI_LOCK_EXCLUSIVE, parent_addr.rank(), 0, win);
               Mpi_ptr target_addr = parent_addr.remote() + start_int(n_dim) + (n_dim + 2 + i_child)*sizeof(int);
@@ -1108,7 +1094,6 @@ Tree& Tree::Container::recv(int rank) {
     }
   }
   for (Mpi_ptr ptr : to_erase) _trees.erase(ptr);
-  #pragma omp critical(hexed_tree)
   MPI_Send(nullptr, 0, MPI_INT, rank, tag::container_send, MPI_COMM_WORLD); // let the other rank know we're done
   return tree;
   #else
