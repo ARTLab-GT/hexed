@@ -1,3 +1,4 @@
+#include <cstring>
 #include <queue>
 #include <hexed/Tree.hpp>
 #include <hexed/Row_index.hpp>
@@ -875,8 +876,12 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   data0(0, n_dim).vector() = tree.origin();
   data0[n_dim] = tree.root_size();
   MPI_Send(data0.data(), data0.size(), MPI_DOUBLE, rank, tag::container_send, MPI_COMM_WORLD);
+  std::vector<std::byte> storage_buf(tree._storage.size());
+  MPI_Win_lock(MPI_LOCK_SHARED, world_rank(), 0, Mpi::dynamic_window());
+  std::memcpy(storage_buf.data(), tree._storage.data(), storage_buf.size());
+  MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
+  MPI_Send(storage_buf.data(), storage_buf.size(), MPI_BYTE, rank, tag::container_send, MPI_COMM_WORLD);
   MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
-  MPI_Send(tree._storage.data(), tree._storage.size(), MPI_BYTE, rank, tag::container_send, MPI_COMM_WORLD);
   auto parent = tree._storage.reader().any_parent();
   for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
     auto addr = tree._storage.reader().child_addr(i_child);
