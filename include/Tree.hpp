@@ -276,7 +276,6 @@ class Tree : public Mortal {
     void copy_to(std::byte* destination);
     void copy_from(std::byte* destination);
     private:
-    std::byte* data();
     int _n_dim;
     Dynamic_window::Segment _segment;
     std::vector<std::shared_ptr<Tree>> _children;

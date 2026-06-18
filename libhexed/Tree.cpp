@@ -1391,10 +1391,6 @@ void Tree::Storage::set_target_rank(int value) {
   put_packed_int(_segment.data(), _n_dim, 3 + math::pow(2, _n_dim) + 7*_n_dim, value);
 }
 
-std::byte* Tree::Storage::data() {
-  return _segment.data();
-}
-
 int Tree::Storage::size() const {
   return rma_size(_n_dim);
 }
