@@ -869,6 +869,7 @@ void Tree::Container::read(std::string file_name) {
 
 void Tree::Container::send(Tree::Address addr, int rank) {
   #if HEXED_USE_MPI
+  // send preliminary data
   auto& tree = addr.local();
   int n_dim = tree.n_dim;
   #pragma omp critical(hexed_tree)
@@ -878,12 +879,13 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   data0[n_dim] = tree.root_size();
   #pragma omp critical(hexed_tree)
   MPI_Send(data0.data(), data0.size(), MPI_DOUBLE, rank, tag::container_send, MPI_COMM_WORLD);
+  // copy tree data into a local buffer so that it can be sent without a lock
   std::vector<std::byte> storage_buf(tree._storage.size());
-  MPI_Win_lock(MPI_LOCK_SHARED, world_rank(), 0, Mpi::dynamic_window());
+  MPI_Win_lock(lock_maybe_shared, world_rank(), 0, Mpi::dynamic_window());
   std::memcpy(storage_buf.data(), tree._storage.data(), storage_buf.size());
   MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
-  #pragma omp critical(hexed_tree)
-  MPI_Send(storage_buf.data(), storage_buf.size(), MPI_BYTE, rank, tag::container_send, MPI_COMM_WORLD);
+  // clean up shared pointers to or owned by the tree
+  Mpi_ptr old_addr = tree._mpi_ptr;
   auto parent = tree._storage.reader().any_parent();
   for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
     auto addr = tree._storage.reader().child_addr(i_child);
@@ -907,7 +909,7 @@ void Tree::Container::send(Tree::Address addr, int rank) {
     std::shared_ptr<Tree> gcp = par._storage.graft_child_ptr();
     if (gcp.use_count()) if (gcp.get() == &tree) {
       tree_ptr = gcp;
-      par._storage.set_graft_child(tree);
+      par._storage.set_graft_child(tree); // `Tree&` converts to `Address`, so this clears the shared pointer
     }
   }
   std::shared_ptr<Tree> gcp = tree._storage.graft_child_ptr();
@@ -916,17 +918,19 @@ void Tree::Container::send(Tree::Address addr, int rank) {
     tree._storage.set_graft_child(Address());
     gcp.reset();
   }
-  #pragma omp critical(hexed_tree)
-  MPI_Send(&tree._mpi_ptr, 1, MPI_AINT, rank, tag::container_send, MPI_COMM_WORLD);
-  // make sure the corresponding `Container::recv` has completed before deleting `tree`.
-  #pragma omp critical(hexed_tree)
-  MPI_Recv(nullptr, 0, MPI_INT, rank, tag::container_send, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-  MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
-  if (_trees.count(tree._mpi_ptr)) tree_ptr = _trees[tree._mpi_ptr];
-  _trees.erase(tree._mpi_ptr);
+  if (_trees.count(old_addr)) tree_ptr = _trees[old_addr];
+  _trees.erase(old_addr);
   HEXED_ASSERT(tree_ptr.use_count() == 1,
                str_cat(tree_ptr.use_count() - 1, " dangling `shared_ptr`s to tree after sending."))
-  MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
+  tree_ptr.reset();
+  // send the main `Tree` data
+  #pragma omp critical(hexed_tree)
+  MPI_Send(storage_buf.data(), storage_buf.size(), MPI_BYTE, rank, tag::container_send, MPI_COMM_WORLD);
+  #pragma omp critical(hexed_tree)
+  MPI_Send(&old_addr, 1, MPI_AINT, rank, tag::container_send, MPI_COMM_WORLD);
+  // make sure the corresponding `Container::recv` has completed before moving on
+  #pragma omp critical(hexed_tree)
+  MPI_Recv(nullptr, 0, MPI_INT, rank, tag::container_send, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
   #else
   HEXED_THROW("Sending trees requires MPI.")
   #endif
