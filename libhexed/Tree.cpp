@@ -116,7 +116,7 @@ Tree::Address::Address(int n_dim, int rank, Mpi_ptr ptr) : _n_dim{n_dim}, _rank{
     int sz = sizeof(Tree*);
     std::vector<std::byte> data(sz);
     #if HEXED_USE_MPI
-    #pragma omp critical(hexed_tree)
+    #pragma omp critical(hexed_lock)
     {
       Dynamic_window::lock(_rank, lock_maybe_shared);
       MPI_Get(data.data(), sz, MPI_BYTE, _rank, _remote, sz, MPI_BYTE, Mpi::dynamic_window());
@@ -148,7 +148,7 @@ Tree::Info Tree::Address::info() {
     int sz = rma_size(_n_dim);
     i._reader = Reader(_n_dim, new std::byte [sz]);
     i._owns = true;
-    #pragma omp critical(hexed_tree)
+    #pragma omp critical(hexed_lock)
     {
       Dynamic_window::lock(_rank, lock_maybe_shared);
       MPI_Get(i._reader.data(), sz, MPI_BYTE, _rank, _remote, sz, MPI_BYTE, Mpi::dynamic_window());
@@ -671,6 +671,7 @@ Tree& Tree::Container::front() {
 }
 
 void Tree::Container::check_tree_pointers() {
+  printers::log("start check_tree_pointers\n");
   std::map<Mpi_ptr, bool> present;
   traverse([&](Tree& tree){present[tree._mpi_ptr] = true;}, [](Tree&){}, true);
   traverse([&](Tree& tree) {
@@ -681,12 +682,16 @@ void Tree::Container::check_tree_pointers() {
                            " of tree ", tree._mpi_ptr, " has no corresponding tree row."))
     }
   }, [](Tree&){}, true);
+  printers::log("end check_tree_pointers\n");
 }
 
 void Tree::Storage::copy_to(std::byte* destination) {
-  Dynamic_window::lock(world_rank(), false);
-  std::memcpy(destination, _segment.data(), size());
-  Dynamic_window::unlock(world_rank());
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), true);
+    std::memcpy(destination, _segment.data(), size());
+    Dynamic_window::unlock(world_rank());
+  }
 }
 
 void Tree::Container::write(std::string file_name, bool parallel) {
@@ -739,22 +744,31 @@ void Tree::Container::write(std::string file_name, bool parallel) {
 }
 
 void Tree::Storage::set_tree_address(Tree* t) {
-  Dynamic_window::lock(world_rank(), true);
-  std::memcpy(_segment.data(), &t, sizeof(Tree*));
-  Dynamic_window::unlock(world_rank());
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), false);
+    std::memcpy(_segment.data(), &t, sizeof(Tree*));
+    Dynamic_window::unlock(world_rank());
+  }
 }
 
 void Tree::Storage::set_address(int i_addr, Tree::Address addr) {
-  Dynamic_window::lock(world_rank(), true);
-  put_packed_int(_segment.data(), _n_dim, _n_dim + i_addr, addr.rank());
-  put_packed_Mpi_ptr(_segment.data(), _n_dim, i_addr, addr.remote());
-  Dynamic_window::unlock(world_rank());
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), false);
+    put_packed_int(_segment.data(), _n_dim, _n_dim + i_addr, addr.rank());
+    put_packed_Mpi_ptr(_segment.data(), _n_dim, i_addr, addr.remote());
+    Dynamic_window::unlock(world_rank());
+  }
 }
 
 void Tree::Storage::copy_from(std::byte* data) {
-  Dynamic_window::lock(world_rank(), true);
-  std::memcpy(_segment.data(), data, size());
-  Dynamic_window::unlock(world_rank());
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), false);
+    std::memcpy(_segment.data(), data, size());
+    Dynamic_window::unlock(world_rank());
+  }
 }
 
 void Tree::Container::read(std::string file_name) {
@@ -1026,7 +1040,7 @@ Tree& Tree::Container::recv(int rank) {
               MPI_Get(&fake_remote, sizeof(Mpi_ptr), MPI_BYTE, child.rank(), fake_remote_addr, sizeof(Mpi_ptr),
                       MPI_BYTE, Mpi::dynamic_window());
               Dynamic_window::unlock(child.rank());
-              Dynamic_window::lock(child.rank(), true);
+              Dynamic_window::lock(child.rank(), false);
               if (fake_rank == rank && fake_remote == old_addr) {
                 MPI_Put(&r, sizeof(int), MPI_BYTE, child.rank(), fake_rank_addr, sizeof(int), MPI_BYTE, Mpi::dynamic_window());
                 MPI_Put(&tree._mpi_ptr, sizeof(Mpi_ptr), MPI_BYTE, child.rank(), fake_remote_addr, sizeof(Mpi_ptr),
@@ -1035,7 +1049,7 @@ Tree& Tree::Container::recv(int rank) {
               Dynamic_window::unlock(child.rank());
             }
           } else {
-            Dynamic_window::lock(child.rank(), true);
+            Dynamic_window::lock(child.rank(), false);
             Mpi_ptr target_addr = child.remote() + start_int(n_dim) + n_dim*sizeof(int);
             MPI_Put(&r, sizeof(int), MPI_BYTE, child.rank(), target_addr, sizeof(int), MPI_BYTE, Mpi::dynamic_window());
             target_addr = child.remote() + start_Mpi_ptr(n_dim);
@@ -1060,7 +1074,7 @@ Tree& Tree::Container::recv(int rank) {
         } else {
           #pragma omp critical(hexed_tree)
           {
-            Dynamic_window::lock(other.rank(), true);
+            Dynamic_window::lock(other.rank(), false);
             Mpi_ptr target_addr = other.remote() + start_int(n_dim)
                                   + (n_dim + 2 + math::pow(2, n_dim) + 2*j_face + i_side)*sizeof(int);
             MPI_Put(&r, sizeof(int), MPI_BYTE, other.rank(), target_addr, sizeof(int), MPI_BYTE, Mpi::dynamic_window());
@@ -1083,7 +1097,7 @@ Tree& Tree::Container::recv(int rank) {
       } else {
         #pragma omp critical(hexed_tree)
         {
-          Dynamic_window::lock(parent.rank(), true);
+          Dynamic_window::lock(parent.rank(), false);
           Mpi_ptr target_addr = parent.remote() + start_int(n_dim) + (n_dim + 1)*sizeof(int);
           MPI_Put(&r, sizeof(int), MPI_BYTE, parent.rank(), target_addr, sizeof(int), MPI_BYTE, Mpi::dynamic_window());
           target_addr = parent.remote() + start_Mpi_ptr(n_dim) + 1*sizeof(Mpi_ptr);
@@ -1103,7 +1117,7 @@ Tree& Tree::Container::recv(int rank) {
     } else {
       #pragma omp critical(hexed_tree)
       {
-        Dynamic_window::lock(graft_child.rank(), true);
+        Dynamic_window::lock(graft_child.rank(), false);
         Mpi_ptr target_addr = graft_child.remote() + start_int(n_dim) + n_dim*sizeof(int);
         MPI_Put(&r, sizeof(int), MPI_BYTE, graft_child.rank(), target_addr, sizeof(int), MPI_BYTE, Mpi::dynamic_window());
         target_addr = graft_child.remote() + start_Mpi_ptr(n_dim);
@@ -1127,7 +1141,7 @@ Tree& Tree::Container::recv(int rank) {
           } else {
             #pragma omp critical(hexed_tree)
             {
-              Dynamic_window::lock(parent_addr.rank(), true);
+              Dynamic_window::lock(parent_addr.rank(), false);
               Mpi_ptr target_addr = parent_addr.remote() + start_int(n_dim) + (n_dim + 2 + i_child)*sizeof(int);
               MPI_Put(&r, sizeof(int), MPI_BYTE, parent_addr.rank(), target_addr, sizeof(int), MPI_BYTE, Mpi::dynamic_window());
               target_addr = parent_addr.remote() + start_Mpi_ptr(n_dim) + (2 + i_child)*sizeof(Mpi_ptr);
@@ -1160,79 +1174,199 @@ Tree* Tree::Container::find_index(Int index) {
 
 Array<int> Tree::Reader::ref_level() const {
   Array<int> ref_level({_n_dim});
-  std::memcpy(ref_level.data(), _data + start_int(_n_dim), _n_dim*sizeof(int));
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), lock_maybe_shared);
+    std::memcpy(ref_level.data(), _data + start_int(_n_dim), _n_dim*sizeof(int));
+    Dynamic_window::unlock(world_rank());
+  }
   return ref_level;
 }
 
 Array<Int> Tree::Reader::coords() const {
   Array<Int> coords({_n_dim});
-  std::memcpy(coords.data(), _data + start_Int(_n_dim), _n_dim*sizeof(Int));
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), lock_maybe_shared);
+    std::memcpy(coords.data(), _data + start_Int(_n_dim), _n_dim*sizeof(Int));
+    Dynamic_window::unlock(world_rank());
+  }
   return coords;
 }
 
 Tree::Address Tree::Reader::any_parent() {
-  return {_n_dim, get_packed_int(_data, _n_dim, _n_dim), get_packed_Mpi_ptr(_data, _n_dim, 0)};
+  int rank; Mpi_ptr ptr;
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), lock_maybe_shared);
+    rank = get_packed_int(_data, _n_dim, _n_dim);
+    ptr = get_packed_Mpi_ptr(_data, _n_dim, 0);
+    Dynamic_window::unlock(world_rank());
+  }
+  return {_n_dim, rank, ptr};
 }
 
 Tree::Address Tree::Reader::graft_child() {
-  return {_n_dim, get_packed_int(_data, _n_dim, _n_dim + 1), get_packed_Mpi_ptr(_data, _n_dim, 1)};
+  int rank; Mpi_ptr ptr;
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), lock_maybe_shared);
+    rank = get_packed_int(_data, _n_dim, _n_dim + 1);
+    ptr = get_packed_Mpi_ptr(_data, _n_dim, 1);
+    Dynamic_window::unlock(world_rank());
+  }
+  return {_n_dim, rank, ptr};
 }
 
 Tree::Address Tree::Reader::child_addr(int i_child) {
-  return {_n_dim, get_packed_int(_data, _n_dim, _n_dim + 2 + i_child),
-                  get_packed_Mpi_ptr(_data, _n_dim, 2 + i_child)};
+  int rank; Mpi_ptr ptr;
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), lock_maybe_shared);
+    rank = get_packed_int(_data, _n_dim, _n_dim + 2 + i_child);
+    ptr = get_packed_Mpi_ptr(_data, _n_dim, 2 + i_child);
+    Dynamic_window::unlock(world_rank());
+  }
+  return {_n_dim, rank, ptr};
 }
 
 bool Tree::Reader::is_graft_root() const {
-  return get_packed_Uchar(_data, _n_dim, 0)%2;
+  bool result;
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), lock_maybe_shared);
+    result = get_packed_Uchar(_data, _n_dim, 0)%2;
+    Dynamic_window::unlock(world_rank());
+  }
+  return result;
 }
 
 bool Tree::Reader::is_fake() const {
-  return get_packed_Uchar(_data, _n_dim, 0)/2%2;
+  bool result;
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), lock_maybe_shared);
+    result = get_packed_Uchar(_data, _n_dim, 0)/2%2;
+    Dynamic_window::unlock(world_rank());
+  }
+  return result;
 }
 
 int Tree::Reader::desired_refinement(int i_dim) const {
-  Dynamic_window::lock(world_rank(), lock_maybe_shared);
-  Uchar packed = get_packed_Uchar(_data, _n_dim, 0);
-  Dynamic_window::unlock(world_rank());
+  Uchar packed;
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), lock_maybe_shared);
+    packed = get_packed_Uchar(_data, _n_dim, 0);
+    Dynamic_window::unlock(world_rank());
+  }
   int component = packed/(4*math::pow(3, i_dim))%3;
   return component == 2 ? -1 : component;
 }
 
 Tree::Connection Tree::Reader::connection(int i_face) {
-  return read_connection(_n_dim, _data, i_face);
+  int ranks[2], i_dims[2], face_signs[2];
+  Mpi_ptr ptrs[2];
+  signed char rotate;
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), lock_maybe_shared);
+    for (int i_side = 0; i_side < 2; ++i_side) {
+      ranks[i_side] = get_packed_int(_data, _n_dim, _n_dim + 2 + math::pow(2, _n_dim) + 2*i_face + i_side);
+      ptrs[i_side] = get_packed_Mpi_ptr(_data, _n_dim, 2 + math::pow(2, _n_dim) + 2*i_face + i_side);
+      i_dims[i_side] = get_packed_Schar(_data, _n_dim, 5*i_face + i_side);
+      face_signs[i_side] = get_packed_Schar(_data, _n_dim, 5*i_face + 2 + i_side);
+    }
+    rotate = get_packed_Schar(_data, _n_dim, 5*i_face + 4);
+    Dynamic_window::unlock(world_rank());
+  }
+  Tree::Connection con;
+  for (int i_side = 0; i_side < 2; ++i_side) {
+    con.trees[i_side] = Tree::Address(_n_dim, ranks[i_side], ptrs[i_side]);
+    con.direction.i_dim[i_side] = i_dims[i_side];
+    con.direction.face_sign[i_side] = face_signs[i_side];
+    con.direction.rotate = rotate;
+  }
+  return con;
 }
 
 Tree::Address Tree::Reader::fake_parent(int i_face) {
-  return {
-    _n_dim,
-    get_packed_int(_data, _n_dim, _n_dim + 2 + math::pow(2, _n_dim) + 4*_n_dim + i_face),
-    get_packed_Mpi_ptr(_data, _n_dim, 2 + math::pow(2, _n_dim) + 4*_n_dim + i_face),
-  };
+  int rank; Mpi_ptr ptr;
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), lock_maybe_shared);
+    rank = get_packed_int(_data, _n_dim, _n_dim + 2 + math::pow(2, _n_dim) + 4*_n_dim + i_face);
+    ptr = get_packed_Mpi_ptr(_data, _n_dim, 2 + math::pow(2, _n_dim) + 4*_n_dim + i_face);
+    Dynamic_window::unlock(world_rank());
+  }
+  return {_n_dim, rank, ptr};
 }
 
 Int Tree::Reader::element_index() const {
-  return get_packed_Int(_data, _n_dim, _n_dim);
+  Int result;
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), lock_maybe_shared);
+    result = get_packed_Int(_data, _n_dim, _n_dim);
+    Dynamic_window::unlock(world_rank());
+  }
+  return result;
 }
 
 Int Tree::Reader::n_total() const {
-  return get_packed_Int(_data, _n_dim, _n_dim + 1);
+  Int result;
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), lock_maybe_shared);
+    result = get_packed_Int(_data, _n_dim, _n_dim + 1);
+    Dynamic_window::unlock(world_rank());
+  }
+  return result;
 }
 
 Int Tree::Reader::total_index() const {
-  return get_packed_Int(_data, _n_dim, _n_dim + 2);
+  Int result;
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), lock_maybe_shared);
+    result = get_packed_Int(_data, _n_dim, _n_dim + 2);
+    Dynamic_window::unlock(world_rank());
+  }
+  return result;
 }
 
 int Tree::Reader::status() const {
-  return get_packed_int(_data, _n_dim, 2 + math::pow(2, _n_dim) + 7*_n_dim);
+  int result;
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), lock_maybe_shared);
+    result = get_packed_int(_data, _n_dim, 2 + math::pow(2, _n_dim) + 7*_n_dim);
+    Dynamic_window::unlock(world_rank());
+  }
+  return result;
 }
 
 int Tree::Reader::target_rank() const {
-  return get_packed_int(_data, _n_dim, 3 + math::pow(2, _n_dim) + 7*_n_dim);
+  int result;
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), lock_maybe_shared);
+    result = get_packed_int(_data, _n_dim, 3 + math::pow(2, _n_dim) + 7*_n_dim);
+    Dynamic_window::unlock(world_rank());
+  }
+  return result;
 }
 
 Tree::Address Tree::Reader::get_address(int i_addr) {
-  return {_n_dim, get_packed_int(_data, _n_dim, _n_dim + i_addr), get_packed_Mpi_ptr(_data, _n_dim, i_addr)};
+  int rank; Mpi_ptr ptr;
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), lock_maybe_shared);
+    rank = get_packed_int(_data, _n_dim, _n_dim + i_addr);
+    ptr = get_packed_Mpi_ptr(_data, _n_dim, i_addr);
+    Dynamic_window::unlock(world_rank());
+  }
+  return {_n_dim, rank, ptr};
 }
 
 Tree::Storage::Storage(Dynamic_window& win, int n_dim)
@@ -1245,11 +1379,21 @@ Tree::Storage::Storage(Dynamic_window& win, int n_dim)
 }
 
 void Tree::Storage::set_ref_level(Array<int> ref_level) {
-  std::memcpy(_segment.data() + start_int(_n_dim), ref_level.data(), _n_dim*sizeof(int));
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), false);
+    std::memcpy(_segment.data() + start_int(_n_dim), ref_level.data(), _n_dim*sizeof(int));
+    Dynamic_window::unlock(world_rank());
+  }
 }
 
 void Tree::Storage::set_coords(Array<Int> coords) {
-  std::memcpy(_segment.data() + start_Int(_n_dim), coords.data(), _n_dim*sizeof(Int));
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), false);
+    std::memcpy(_segment.data() + start_Int(_n_dim), coords.data(), _n_dim*sizeof(Int));
+    Dynamic_window::unlock(world_rank());
+  }
 }
 
 std::shared_ptr<Tree> Tree::Storage::child_ptr(int i_child) {
@@ -1258,13 +1402,23 @@ std::shared_ptr<Tree> Tree::Storage::child_ptr(int i_child) {
 }
 
 void Tree::Storage::set_parent(Tree::Address p) {
-  put_packed_int(_segment.data(), _n_dim, _n_dim, p.rank());
-  put_packed_Mpi_ptr(_segment.data(), _n_dim, 0, p.remote());
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), false);
+    put_packed_int(_segment.data(), _n_dim, _n_dim, p.rank());
+    put_packed_Mpi_ptr(_segment.data(), _n_dim, 0, p.remote());
+    Dynamic_window::unlock(world_rank());
+  }
 }
 
 void Tree::Storage::set_graft_child(Address g) {
-  put_packed_int(_segment.data(), _n_dim, _n_dim + 1, g.rank());
-  put_packed_Mpi_ptr(_segment.data(), _n_dim, 1, g.remote());
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), false);
+    put_packed_int(_segment.data(), _n_dim, _n_dim + 1, g.rank());
+    put_packed_Mpi_ptr(_segment.data(), _n_dim, 1, g.remote());
+    Dynamic_window::unlock(world_rank());
+  }
   _graft_child.reset();
 }
 
@@ -1291,8 +1445,13 @@ void Tree::Storage::clear_children() {
 
 void Tree::Storage::set_child(int i_child, Tree::Address child) {
   HEXED_ASSERT(has_children(), "Must `allocate_children()` first.")
-  put_packed_int(_segment.data(), _n_dim, _n_dim + 2 + i_child, child.rank());
-  put_packed_Mpi_ptr(_segment.data(), _n_dim, 2 + i_child, child.remote());
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), false);
+    put_packed_int(_segment.data(), _n_dim, _n_dim + 2 + i_child, child.rank());
+    put_packed_Mpi_ptr(_segment.data(), _n_dim, 2 + i_child, child.remote());
+    Dynamic_window::unlock(world_rank());
+  }
   _children[i_child] = {};
 }
 
@@ -1303,29 +1462,38 @@ void Tree::Storage::set_child(int i_child, std::shared_ptr<Tree> child) {
 }
 
 void Tree::Storage::set_is_graft(bool is_graft) {
-  Dynamic_window::lock(world_rank(), true);
-  Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
-  packed += is_graft - packed%2;
-  put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
-  Dynamic_window::unlock(world_rank());
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), false);
+    Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
+    packed += is_graft - packed%2;
+    put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
+    Dynamic_window::unlock(world_rank());
+  }
 }
 
 void Tree::Storage::set_is_fake(bool is_fake) {
-  Dynamic_window::lock(world_rank(), true);
-  Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
-  packed += 2*(is_fake - packed/2%2);
-  put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
-  Dynamic_window::unlock(world_rank());
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), false);
+    Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
+    packed += 2*(is_fake - packed/2%2);
+    put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
+    Dynamic_window::unlock(world_rank());
+  }
 }
 
 void Tree::Storage::set_desired_refinement(int i_dim, int value) {
   HEXED_ASSERT(value >= -1 && value <= 1, "invalid desired refinement value")
-  Dynamic_window::lock(world_rank(), true);
-  Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
-  int orig = packed/(4*math::pow(3, i_dim))%3;
-  packed += ((value == -1 ? 2 : value) - orig)*4*math::pow(3, i_dim);
-  put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
-  Dynamic_window::unlock(world_rank());
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), false);
+    Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
+    int orig = packed/(4*math::pow(3, i_dim))%3;
+    packed += ((value == -1 ? 2 : value) - orig)*4*math::pow(3, i_dim);
+    put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
+    Dynamic_window::unlock(world_rank());
+  }
 }
 
 void Tree::Storage::set_desired_refinement(Array<int> des_ref) {
@@ -1333,45 +1501,83 @@ void Tree::Storage::set_desired_refinement(Array<int> des_ref) {
   for (int i_dim = 0; i_dim < _n_dim; ++i_dim) {
     HEXED_ASSERT(des_ref[i_dim] >= -1 && des_ref[i_dim] <= 1, "invalid desired refinement value")
   }
-  Dynamic_window::lock(world_rank(), true);
-  Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
-  for (int i_dim = 0; i_dim < _n_dim; ++i_dim) {
-    int orig = packed/(4*math::pow(3, i_dim))%3;
-    packed += ((des_ref[i_dim] == -1 ? 2 : des_ref[i_dim]) - orig)*4*math::pow(3, i_dim);
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), false);
+    Uchar packed = get_packed_Uchar(_segment.data(), _n_dim, 0);
+    for (int i_dim = 0; i_dim < _n_dim; ++i_dim) {
+      int orig = packed/(4*math::pow(3, i_dim))%3;
+      packed += ((des_ref[i_dim] == -1 ? 2 : des_ref[i_dim]) - orig)*4*math::pow(3, i_dim);
+    }
+    put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
+    Dynamic_window::unlock(world_rank());
   }
-  put_packed_Uchar(_segment.data(), _n_dim, 0, packed);
-  Dynamic_window::unlock(world_rank());
 }
 
 bool Tree::Storage::has_children() const {return _children.size();}
 
 void Tree::Storage::set_connection(int i_face, Connection con) {
-  write_connection(_n_dim, _segment.data(), i_face, con);
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), false);
+    write_connection(_n_dim, _segment.data(), i_face, con);
+    Dynamic_window::unlock(world_rank());
+  }
 }
 
 void Tree::Storage::set_fake_parent(int i_face, Address parent) {
-  put_packed_int(_segment.data(), _n_dim, _n_dim + 2 + math::pow(2, _n_dim) + 4*_n_dim + i_face, parent.rank());
-  put_packed_Mpi_ptr(_segment.data(), _n_dim, 2 + math::pow(2, _n_dim) + 4*_n_dim + i_face, parent.remote());
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), false);
+    put_packed_int(_segment.data(), _n_dim, _n_dim + 2 + math::pow(2, _n_dim) + 4*_n_dim + i_face, parent.rank());
+    put_packed_Mpi_ptr(_segment.data(), _n_dim, 2 + math::pow(2, _n_dim) + 4*_n_dim + i_face, parent.remote());
+    Dynamic_window::unlock(world_rank());
+  }
 }
 
 void Tree::Storage::set_elem_index(Int value) {
-  put_packed_Int(_segment.data(), _n_dim, _n_dim, value);
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), false);
+    put_packed_Int(_segment.data(), _n_dim, _n_dim, value);
+    Dynamic_window::unlock(world_rank());
+  }
 }
 
 void Tree::Storage::set_n_total(Int value) {
-  put_packed_Int(_segment.data(), _n_dim, _n_dim + 1, value);
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), false);
+    put_packed_Int(_segment.data(), _n_dim, _n_dim + 1, value);
+    Dynamic_window::unlock(world_rank());
+  }
 }
 
 void Tree::Storage::set_total_index(Int value) {
-  put_packed_Int(_segment.data(), _n_dim, _n_dim + 2, value);
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), false);
+    put_packed_Int(_segment.data(), _n_dim, _n_dim + 2, value);
+    Dynamic_window::unlock(world_rank());
+  }
 }
 
 void Tree::Storage::set_status(int value) {
-  put_packed_int(_segment.data(), _n_dim, 2 + math::pow(2, _n_dim) + 7*_n_dim, value);
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), false);
+    put_packed_int(_segment.data(), _n_dim, 2 + math::pow(2, _n_dim) + 7*_n_dim, value);
+    Dynamic_window::unlock(world_rank());
+  }
 }
 
 void Tree::Storage::set_target_rank(int value) {
-  put_packed_int(_segment.data(), _n_dim, 3 + math::pow(2, _n_dim) + 7*_n_dim, value);
+  #pragma omp critical(hexed_lock)
+  {
+    Dynamic_window::lock(world_rank(), false);
+    put_packed_int(_segment.data(), _n_dim, 3 + math::pow(2, _n_dim) + 7*_n_dim, value);
+    Dynamic_window::unlock(world_rank());
+  }
 }
 
 int Tree::Storage::size() const {

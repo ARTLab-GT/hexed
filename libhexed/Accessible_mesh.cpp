@@ -2146,6 +2146,7 @@ bool is_def(Element& elem) {
 
 // delete elements that would create pathological extrusion topology
 void Accessible_mesh::delete_bad_extrusions() {
+  printers::log("start delete_bad_extrusions\n");
   int nd = params.n_dim;
   auto& elems = elements();
   bool changed;
@@ -2313,9 +2314,11 @@ void Accessible_mesh::delete_bad_extrusions() {
   } while (changed);
   auto verts = _blocks.verts();
   for (auto& vert : verts) vert.record.clear();
+  printers::log("end delete_bad_extrusions\n");
 }
 
 void Accessible_mesh::deform() {
+  printers::log("start deform\n");
   auto& elems = elements();
   int nd = params.n_dim;
   // start with all elements as cartesian
@@ -2407,9 +2410,11 @@ void Accessible_mesh::deform() {
     }
   }
   purge();
+  printers::log("end deform\n");
 }
 
 void Accessible_mesh::purge() {
+  printers::log("start purge\n");
   // delete old elements
   for (int is_def : {0, 1}) {
     std::erase_if(_elements[is_def], [](std::unique_ptr<Element>& elem){return elem->record == 2;});
@@ -2436,6 +2441,7 @@ void Accessible_mesh::purge() {
   _blocks.boundary_verts();
   _blocks.interior_verts();
   _blocks.boundary_sides();
+  printers::log("end purge\n");
 }
 
 Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Element&, int)> refine_criterion,
@@ -2757,6 +2763,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
    */
   HEXED_ASSERT(_tree, "need a tree to refine");
   Stopwatch_tree::Starter sw_update(_stopwatch["update"]);
+  printers::log("start Accessible_mesh::update\n");
   int nd = params.n_dim;
   auto& elems = elements();
   Int n_before = elems.size();
@@ -3001,6 +3008,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
     elems[i_elem].refinement_floor() = elems[i_elem].tree->anisotropic_refinement_level();
   }
   _container.check_tree_pointers();
+  printers::log("end Accessible_mesh::update\n");
   return n_after - n_before;
 }
 
@@ -3508,10 +3516,8 @@ void Accessible_mesh::balance_load(int n_target_procs) {
       if (info->is_fake()) {
         int rank = info->graft_child().info()->target_rank();
         if (info->target_rank() != rank) {
-          MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
           t.set_target_rank(rank);
           changed = true;
-          MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
         }
         return;
       }
@@ -3526,9 +3532,7 @@ void Accessible_mesh::balance_load(int n_target_procs) {
             int target_rank = siblings[0]->target_rank();
             if (target_rank != t.get_target_rank()) {
               changed = true;
-              MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
               t.set_target_rank(target_rank);
-              MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
             }
           }
         }
@@ -3539,9 +3543,7 @@ void Accessible_mesh::balance_load(int n_target_procs) {
           int target_rank = *std::max_element(ranks.begin(), ranks.end(), comp);
           if (target_rank != t.get_target_rank()) {
             changed = true;
-            MPI_Win_lock(MPI_LOCK_EXCLUSIVE, world_rank(), 0, Mpi::dynamic_window());
             t.set_target_rank(target_rank);
-            MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
           }
         }
       }
@@ -3686,8 +3688,11 @@ void Accessible_mesh::balance_load(int n_target_procs) {
       printers::log("end wait barrier\n");
     }
     MPI_Barrier(MPI_COMM_WORLD);
-    MPI_Win_lock(MPI_LOCK_SHARED, world_rank(), 0, Mpi::dynamic_window());
-    MPI_Win_unlock(world_rank(), Mpi::dynamic_window());
+    #pragma omp critical(hexed_lock)
+    {
+      Dynamic_window::lock(world_rank(), true);
+      Dynamic_window::unlock(world_rank());
+    }
   }
   connect_new();
   if (surf_geom) {
