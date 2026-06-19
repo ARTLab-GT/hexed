@@ -38,7 +38,7 @@ std::string Mpi_ptr_role(int n_dim, int i_ptr) {
   if (i_ptr < connection_start) return str_cat("child ", i_ptr - child_start);
   if (i_ptr < fake_parent_start) {
     int i_con = i_ptr - connection_start;
-    return str_cat("connection face ", i_con/2, " side ", i_con%2);
+    return str_cat("connection face ", i_con);
   }
   return str_cat("fake parent face ", i_ptr - fake_parent_start);
 }
@@ -1064,6 +1064,7 @@ Tree& Tree::Container::recv(int rank) {
   for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
     Connection con = tree._storage.reader().connection(i_face);
     if (con) {
+      bool match_found = false;
       for (int i_side = 0; i_side < 2; ++i_side) if (con.trees[i_side] == Address(n_dim, rank, old_addr)) {
         con.trees[i_side] = Address(tree);
         tree._set_connection(i_face, con);
@@ -1081,11 +1082,13 @@ Tree& Tree::Container::recv(int rank) {
             target_addr = other.remote() + start_Mpi_ptr(n_dim)
                           + (2 + math::pow(2, n_dim) + 2*j_face + i_side)*sizeof(Mpi_ptr);
             Mpi_ptr remote = new_addr.remote();
-            MPI_Put(&remote, sizeof(Mpi_ptr), MPI_BYTE, other.rank(), target_addr, sizeof(Mpi_ptr), MPI_BYTE, Mpi::dynamic_window());
+            MPI_Put(&remote, sizeof(Mpi_ptr), MPI_BYTE, other.rank(), target_addr, sizeof(Mpi_ptr), MPI_BYTE,
+                    Mpi::dynamic_window());
             Dynamic_window::unlock(other.rank());
           }
         }
       }
+      HEXED_ASSERT(match_found, "Neither tree in the connection matches the old address.")
     }
   }
   Address parent = tree._storage.reader().any_parent();

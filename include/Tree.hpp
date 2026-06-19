@@ -61,10 +61,11 @@ class Tree : public Mortal {
     friend bool operator==(const Address, const Address);
     friend bool operator==(const Address, const Tree*);
   };
+
   struct Connection {
     inline Connection(std::array<Address, 2> t, Connection_direction d) : trees{t}, direction{d} {}
     inline Connection() : direction{{0, 0}, {0, 0}} {}
-    inline operator bool() const {return trees[0] && trees[1];}
+    inline operator bool() const {HEXED_ASSERT(bool(trees[0]) == bool(trees[1]), "Only one tree is non-null.") return trees[0] && trees[1];}
     std::array<Address, 2> trees;
     Connection_direction direction;
   };
