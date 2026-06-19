@@ -112,7 +112,6 @@ class Mesh {
   //! \name MPI
   //!\{
   virtual void balance_load(int n_target_procs = 0) = 0;
-  virtual void gather_load() = 0;
   //!\}
 };
 

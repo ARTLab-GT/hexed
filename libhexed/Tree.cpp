@@ -1082,12 +1082,7 @@ Tree& Tree::Container::recv(int rank) {
   for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
     Connection con = tree._storage.reader().connection(i_face);
     if (con) {
-      bool match_found = false;
-      printers::log(con.trees[0], con.trees[1], " ", i_face, " ", Address(n_dim, rank, old_addr));
-      for (int i_side = 0; i_side < 2; ++i_side) {
-      if (con.trees[i_side] == Address(n_dim, rank, old_addr)) {
-        printers::log(" matched");
-        match_found = true;
+      for (int i_side = 0; i_side < 2; ++i_side) if (con.trees[i_side] == Address(n_dim, rank, old_addr)) {
         con.trees[i_side] = Address(tree);
         tree._set_connection(i_face, con);
         Address other = con.trees[!i_side];
@@ -1110,9 +1105,6 @@ Tree& Tree::Container::recv(int rank) {
           }
         }
       }
-      }
-      printers::log("\n");
-      HEXED_ASSERT(match_found, "Neither tree in the connection matches the old address.")
     }
   }
   Address parent = tree._storage.reader().any_parent();
