@@ -60,6 +60,7 @@ class Tree : public Mortal {
     Mpi_ptr _remote;
     friend bool operator==(const Address, const Address);
     friend bool operator==(const Address, const Tree*);
+    friend std::string to_string(Address);
   };
 
   struct Connection {
@@ -556,6 +557,7 @@ bool operator!=(const Tree::Info&, const Tree*);
 bool operator!=(const Tree*, const Tree::Info&);
 bool operator!=(const Tree::Address, const Tree::Info&);
 bool operator!=(const Tree::Info&, const Tree::Address);
+std::string to_string(Tree::Address);
 
 }
 #endif

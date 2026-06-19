@@ -1065,7 +1065,10 @@ Tree& Tree::Container::recv(int rank) {
     Connection con = tree._storage.reader().connection(i_face);
     if (con) {
       bool match_found = false;
-      for (int i_side = 0; i_side < 2; ++i_side) if (con.trees[i_side] == Address(n_dim, rank, old_addr)) {
+      for (int i_side = 0; i_side < 2; ++i_side) {
+      printers::log(con.trees[i_side], " ", Address(n_dim, rank, old_addr), "\n");
+      if (con.trees[i_side] == Address(n_dim, rank, old_addr)) {
+        match_found = true;
         con.trees[i_side] = Address(tree);
         tree._set_connection(i_face, con);
         Address other = con.trees[!i_side];
@@ -1087,6 +1090,7 @@ Tree& Tree::Container::recv(int rank) {
             Dynamic_window::unlock(other.rank());
           }
         }
+      }
       }
       HEXED_ASSERT(match_found, "Neither tree in the connection matches the old address.")
     }
@@ -2309,6 +2313,10 @@ Array<int> Tree::_Transformation::transform(Array<int> ref_level, bool rot) {
 void Tree::_Transformation::reverse() {
   i_side = !i_side;
   std::swap(this_root, that_root);
+}
+
+std::string to_string(Tree::Address addr) {
+  return str_cat("Tree::Address{rank = ", addr.rank(), ", local = ", addr._local, ", remote = ", addr.remote(), "}");
 }
 
 }
