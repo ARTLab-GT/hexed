@@ -219,13 +219,14 @@ class Tree : public Mortal {
       return *tree;
     }
     Tree& front();
-    void check_tree_pointers();
+    void check_tree_pointers(std::map<Mpi_ptr, int>* send_record = nullptr);
     void write(std::string file_name, bool parallel = false);
     void read(std::string file_name);
     void send(Address, int rank);
     Tree& recv(int rank);
     Int size() const;
     void update_indices();
+    void delete_local_graft(Tree& t);
     void traverse(std::function<void(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
                   bool include_fake = false);
     void traverse(Tree&, std::function<void(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},

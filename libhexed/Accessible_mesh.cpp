@@ -654,6 +654,7 @@ void Accessible_mesh::_fit_surface() {
     for (Int i_element = 0; i_element < elem_view.size(); ++i_element) {
       if (elem_view[i_element].record == 2) {
         elem_view[i_element].destroy_shape();
+        _container.delete_local_graft(*elem_view[i_element].tree);
       } else {
         for (int i_vert = 0; i_vert < 8; ++i_vert) {
           Mat<3> p = elem_view[i_element].active_shape().vertex(i_vert).unwarped_point();
@@ -1860,13 +1861,18 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::s
   purge();
   _container.update_indices();
   connect_new();
+  _container.check_tree_pointers();
   extrude(true);
+  _container.check_tree_pointers();
   connect_rest(2*params.n_dim);
+  _container.check_tree_pointers();
   _fit_surface();
+  _container.check_tree_pointers();
   purge();
   _container.update_indices();
   connect_rest(2*params.n_dim);
   _n_verts = _blocks.verts().size();
+  _container.check_tree_pointers();
   if (world_rank() == 0) printers::info("  done.\n");
 }
 
@@ -3483,9 +3489,11 @@ void Accessible_mesh::visualize(std::string format, std::string file_name, doubl
 
 void Accessible_mesh::balance_load(int n_target_procs) {
   #if HEXED_USE_MPI
-  printers::log("start balance_load for ", n_target_procs, " procs\n");
+  printers::log("start balance_load");
+  _container.check_tree_pointers();
   int ws = world_size();
   if (n_target_procs == 0) n_target_procs = ws;
+  printers::log(" for ", n_target_procs, " procs\n");
   HEXED_ASSERT(n_target_procs <= ws, "`n_target_procs` must not exceed `world_size()`");
   int vert_size = 3*params.n_vertices();
   _is_distributed = true;
@@ -3558,7 +3566,10 @@ void Accessible_mesh::balance_load(int n_target_procs) {
     if (t.elem) elem_ptrs.push_back(t.elem.get());
   };
   _container.traverse(assign_elems);
+  _container.check_tree_pointers();
+  std::map<Mpi_ptr, int> send_record;
   for (int send_rank = 0; send_rank < ws; ++send_rank) {
+    printers::log("start send from rank ", send_rank, "\n");
     if (world_rank() == send_rank) {
       printers::log("start send leaves\n");
       for (Int i_elem = 0; i_elem < Int(elem_ptrs.size()); ++i_elem) {
@@ -3577,6 +3588,7 @@ void Accessible_mesh::balance_load(int n_target_procs) {
           MPI_Send(data_light.data(), data_light.size(), MPI_INT, rank, tag::send_elem, MPI_COMM_WORLD);
           Array<Int> coords = elem.tree->coordinates();
           MPI_Send(coords.data(), coords.size(), mpi_Int, rank, tag::send_elem, MPI_COMM_WORLD);
+          send_record[Tree::Address(t).remote()] = rank;
           _container.send(t, rank);
           MPI_Send(elem.state(), elem.data_size(), MPI_DOUBLE, rank, tag::send_elem, MPI_COMM_WORLD);
           if (elem.deformed()) {
@@ -3618,6 +3630,12 @@ void Accessible_mesh::balance_load(int n_target_procs) {
       MPI_Ibarrier(MPI_COMM_WORLD, &request);
       MPI_Wait(&request, MPI_STATUS_IGNORE);
       printers::log("end barrier\n");
+      #pragma omp critical(hexed_lock)
+      {
+        Dynamic_window::lock(world_rank(), true);
+        Dynamic_window::unlock(world_rank());
+      }
+      _container.check_tree_pointers(&send_record);
       purge();
       for (auto& elem_vector : _elements) {
         auto comp = [](std::unique_ptr<Element>& elem0, std::unique_ptr<Element>& elem1) {
@@ -3693,6 +3711,8 @@ void Accessible_mesh::balance_load(int n_target_procs) {
       Dynamic_window::lock(world_rank(), true);
       Dynamic_window::unlock(world_rank());
     }
+    _container.check_tree_pointers();
+    printers::log("end send from rank ", send_rank, "\n");
   }
   connect_new();
   if (surf_geom) {

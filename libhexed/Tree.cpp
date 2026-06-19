@@ -38,7 +38,7 @@ std::string Mpi_ptr_role(int n_dim, int i_ptr) {
   if (i_ptr < connection_start) return str_cat("child ", i_ptr - child_start);
   if (i_ptr < fake_parent_start) {
     int i_con = i_ptr - connection_start;
-    return str_cat("connection face ", i_con);
+    return str_cat("connection face ", i_con/2, " side ", i_con%2);
   }
   return str_cat("fake parent face ", i_ptr - fake_parent_start);
 }
@@ -670,16 +670,34 @@ Tree& Tree::Container::front() {
   return *_trees.begin()->second;
 }
 
-void Tree::Container::check_tree_pointers() {
+void Tree::Container::check_tree_pointers(std::map<Mpi_ptr, int>* send_record) {
   printers::log("start check_tree_pointers\n");
   std::map<Mpi_ptr, bool> present;
+  auto check_send_record = [&](Address addr)->std::string {
+    if (!send_record) return "";
+    if (send_record->count(addr.remote())) {
+      return str_cat(" It was sent to rank ", send_record->at(addr.remote()), " according to provided record.");
+    } else {
+      return str_cat(" It is also not in the provided send record.\n");
+    }
+  };
   traverse([&](Tree& tree){present[tree._mpi_ptr] = true;}, [](Tree&){}, true);
   traverse([&](Tree& tree) {
     for (int i_ptr = 0; i_ptr < n_Mpi_ptr(_n_dim); ++i_ptr) {
       Address addr = tree._storage.reader().get_address(i_ptr);
       HEXED_ASSERT(!addr.is_local() || present.count(addr.remote()),
                    str_cat("Local MPI pointer ", addr.remote(), " in ", Mpi_ptr_role(_n_dim, i_ptr),
-                           " of tree ", tree._mpi_ptr, " has no corresponding tree row."))
+                           " of tree ", tree._mpi_ptr, " has no corresponding tree row.", check_send_record(addr)))
+    }
+    for (int i_con = 0; i_con < 2*_n_dim; ++i_con) {
+      Connection con = tree._storage.reader().connection(i_con);
+      if (!con) continue;
+      for (int i_side = 0; i_side < 2; ++i_side) if (con.trees[i_side] != tree && con.trees[i_side].is_local()) {
+        Connection other_con = con.trees[i_side].local()._storage.reader().connection(con.direction.i_face(i_side));
+        HEXED_ASSERT(other_con.trees[0] == tree || other_con.trees[1] == tree,
+                     str_cat("Mismatched connection for tree ", Address(tree), ": ",
+                     con.trees[i_side], con.direction, other_con.trees[0], other_con.trees[1]))
+      }
     }
   }, [](Tree&){}, true);
   printers::log("end check_tree_pointers\n");
@@ -1065,9 +1083,10 @@ Tree& Tree::Container::recv(int rank) {
     Connection con = tree._storage.reader().connection(i_face);
     if (con) {
       bool match_found = false;
+      printers::log(con.trees[0], con.trees[1], " ", i_face, " ", Address(n_dim, rank, old_addr));
       for (int i_side = 0; i_side < 2; ++i_side) {
-      printers::log(con.trees[i_side], " ", Address(n_dim, rank, old_addr), "\n");
       if (con.trees[i_side] == Address(n_dim, rank, old_addr)) {
+        printers::log(" matched");
         match_found = true;
         con.trees[i_side] = Address(tree);
         tree._set_connection(i_face, con);
@@ -1092,6 +1111,7 @@ Tree& Tree::Container::recv(int rank) {
         }
       }
       }
+      printers::log("\n");
       HEXED_ASSERT(match_found, "Neither tree in the connection matches the old address.")
     }
   }
@@ -1857,6 +1877,40 @@ void Tree::Container::update_indices() {
   printers::log("end update indices\n");
 }
 
+void Tree::Container::delete_local_graft(Tree& t) {
+  HEXED_ASSERT(t._storage.reader().is_graft_root(), "`t` must be a graft root.")
+  Address graft_parent_addr = t._storage.reader().any_parent();
+  HEXED_ASSERT(graft_parent_addr, "`t` must have a graft parent.")
+  HEXED_ASSERT(t.info().is_leaf(), "`t` must be a leaf.")
+  // check all pointers are local
+  for (int i_ptr = 0; i_ptr < n_Mpi_ptr(_n_dim); ++i_ptr) {
+    Address addr = t._storage.reader().get_address(i_ptr);
+    HEXED_ASSERT(!addr || addr.is_local(), "All pointers in `t` must be local.")
+  }
+  // nullify connections on both sides
+  for (int i_face = 0; i_face < 2*_n_dim; ++i_face) {
+    HEXED_ASSERT(!t._storage.reader().fake_parent(i_face), "`t` must not have a fake parent")
+    Connection con = t._storage.reader().connection(i_face);
+    if (con) {
+      t._set_connection(i_face, {});
+      Address other = con.trees[0] == &t ? con.trees[1] : con.trees[0];
+      HEXED_ASSERT(other, "Other tree is null.")
+      other.local()._set_connection(con.direction.i_face(con.trees[0] == &t ? 1 : 0), {});
+    }
+  }
+  // remove t from graft list
+  Mpi_ptr t_mpi_ptr = t._mpi_ptr; // save before t may be destroyed
+  Tree& graft_par = graft_parent_addr.local();
+  auto graft_child = t._storage.graft_child_ptr();
+  if (graft_child.use_count()) {
+    graft_child->_storage.set_parent(graft_par);
+    graft_par._storage.set_graft_child(graft_child);
+  } else {
+    graft_par._storage.set_graft_child(Address());
+  }
+  if (_trees.count(t_mpi_ptr)) _trees.erase(t_mpi_ptr);
+}
+
 void Tree::_update_inds(Int& n_recv, Int& i_elem) {
   auto recv = [this, &n_recv, &i_elem](int rank, int tag) {
     std::array<Int, 2> data {0, 0};
@@ -2055,7 +2109,11 @@ void Tree::connect(std::array<std::vector<Tree*>, 2> trees, Connection_direction
       }
     }
   }
-  for (int i_side : {0, 1}) con.trees[i_side].local()._set_connection(con.direction.i_face(i_side), con);
+  for (int i_side : {0, 1}) {
+    auto& t = con.trees[i_side].local();
+    HEXED_ASSERT(!t._storage.reader().connection(con.direction.i_face(i_side)), "Tree is already connected.")
+    t._set_connection(con.direction.i_face(i_side), con);
+  }
 }
 
 void Tree::connect(std::array<Tree*, 2> trees, Connection_direction dir) {

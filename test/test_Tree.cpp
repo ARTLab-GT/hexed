@@ -1132,6 +1132,38 @@ TEST_CASE("Tree") {
     REQUIRE(graft2 == tree.children()[1]->info().find_neighbor(1).address());
   }
 
+  SECTION("delete_local_graft") {
+    hexed::Tree::Container container(2);
+    hexed::Tree& tree = container.create(.9, hexed::Mat<2>{.2, .1});
+    // graft chain after grafting: tree -> graft0 -> graft1
+    hexed::Tree* graft0 = tree.graft(hexed::Array<int>::make(0, 0), hexed::Array<hexed::Int>::make(-1, -1));
+    hexed::Tree* graft1 = tree.graft(hexed::Array<int>::make(0, 0), hexed::Array<hexed::Int>::make(-2, -2));
+    tree.connect({graft1, &tree}, {{0, 1}, {1, 0}});
+    REQUIRE(tree.info()->graft_child() == graft0);
+    REQUIRE(graft0->info()->graft_child() == graft1);
+    REQUIRE(container.size() == 1);
+    // delete graft0 (middle of graft chain)
+    container.delete_local_graft(*graft0);
+    REQUIRE(tree.info()->graft_child() == graft1);
+    REQUIRE(graft1->graft_parent() == &tree);
+    REQUIRE(!graft1->info()->graft_child()); // graft1 removed from chain
+    // graft0 still connected
+    REQUIRE(graft1->info().find_neighbor(1).address() == &tree);
+    REQUIRE(tree.info().find_neighbor(2).address() == graft1);
+    // delete graft0 (has connections, no graft child)
+    container.delete_local_graft(*graft1);
+    // connections nullified
+    REQUIRE(tree.info().find_neighbor(2).address() == nullptr);
+    // graft chain cleared
+    REQUIRE(!tree.info()->graft_child());
+    // exceptions: not a graft root
+    REQUIRE_THROWS(container.delete_local_graft(tree));
+    // exceptions: has children
+    hexed::Tree* with_children = tree.graft(hexed::Array<int>::make(0, 0), hexed::Array<hexed::Int>::make(5, 5));
+    with_children->refine();
+    REQUIRE_THROWS(container.delete_local_graft(*with_children));
+  }
+
   SECTION("3D grafting") {
     SECTION("same dim, rotated") {
       hexed::Tree& tree = container3.create(.9, hexed::Mat<3>{-.15, -.03, -.09});
@@ -1508,13 +1540,14 @@ TEST_CASE("Tree") {
 
     SECTION("thorough ordering test") {
       hexed::Tree& tree = container3.create(1.);
-      hexed::Tree* graft = tree.graft(hexed::Array<int>::make(0, 0, 0), hexed::Array<hexed::Int>::make(0, 0, 0));
       tree.refine();
-      graft->refine();
       for (int i_dim = 0; i_dim < 3; ++i_dim) for (bool i_sign : {0, 1}) {
         for (int j_dim = 0; j_dim < 3; ++j_dim) for (bool j_sign : {0, 1}) {
           if (i_dim != j_dim || i_sign != j_sign) {
             for (int rotate = -3; rotate < 3; ++rotate) {
+              hexed::Tree* graft = tree.graft(hexed::Array<int>::make(0, 0, 0),
+                                              hexed::Array<hexed::Int>::make(0, 0, 0));
+              graft->refine();
               hexed::Connection_direction dir {{i_dim, j_dim}, {i_sign, j_sign}, rotate};
               tree.connect({std::vector<hexed::Tree*>(4, &tree), std::vector<hexed::Tree*>(4, graft)}, dir);
               auto inds = hexed::vertex_inds(3, dir);
@@ -1524,6 +1557,7 @@ TEST_CASE("Tree") {
                 REQUIRE(graft->children()[inds[1][i]]->info().find_neighbor(dir.i_face(1)).address()
                         == tree.children()[inds[0][i]]);
               }
+              tree.delete_grafts();
             }
           }
         }
