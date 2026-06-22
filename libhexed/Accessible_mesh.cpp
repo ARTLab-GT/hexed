@@ -2514,6 +2514,9 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
           bool can_unref = false;
           if (parent.address().is_local()) {
             can_unref = parent.is_refined(i_dim) && !parent.needs_refine(true)[i_dim];
+            for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
+              can_unref = can_unref && !info->fake_parent(i_face);
+            }
             if (can_unref) {
               for (Tree::Address child_addr : parent.unique_children()) {
                 if (!child_addr.is_local()) {
@@ -2604,6 +2607,7 @@ void Accessible_mesh::execute_adaptation() {
   ++_stopwatch["adapt"]["execute"].work_units_completed;
   printers::log("start execute_adaptation\n");
   Gauss_legendre solver_basis(params.row_size);
+  _container.update_indices();
   auto populate_elements = [this, &solver_basis](bool is_def, bool ref_unref, std::vector<bool> is_modified,
                                                  std::vector<Element*> orig_elems, std::vector<Tree*> new_leaves) {
     for (int i_leaf = 0; i_leaf < params.n_vertices(); ++i_leaf) {
@@ -2731,7 +2735,7 @@ void Accessible_mesh::execute_adaptation() {
   }
   purge();
   if (is_distributed()) world_barrier();
-  _container.traverse([](Tree&){}, [](Tree& t){t.simplify_aniso_refinement();});
+  //_container.traverse([](Tree&){}, [](Tree& t){t.simplify_aniso_refinement();});
   if (is_distributed()) {
     world_barrier();
     balance_load();
@@ -2749,6 +2753,7 @@ void Accessible_mesh::execute_adaptation() {
                             - surf_geom->nearest_point(vert.point({})).point()).norm();
     }
   }
+  _container.check_tree_pointers();
   printers::log("end execute_adaptation\n");
 }
 
@@ -3112,6 +3117,7 @@ void Accessible_mesh::transfer_face_data(bool direction, Int start, Int stop) {
 
 void Accessible_mesh::write(std::string name) {
   printers::log("start Accessible_mesh::write\n");
+  _container.check_tree_pointers();
   _container.write(name, _is_distributed);
   hid_t file = H5Fcreate(str_cat(name, ".rank", world_rank(), ".mesh.h5").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
                          H5P_DEFAULT);
@@ -3231,6 +3237,7 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
                                  Turbulence_model turb, std::shared_ptr<Surface_geom> geometry,
                                  std::shared_ptr<Flow_bc> surface_bc)
 : Accessible_mesh(par, turb) {
+  printers::log("start construct mesh from file\n");
   HEXED_ASSERT(int(extremal_bcs.size()) == 2*params.n_dim, "Wrong number of `extremal_bcs`")
   bound_conds = extremal_bcs;
   HEXED_ASSERT(bool(surface_bc) == bool(geometry.use_count()),
@@ -3332,6 +3339,7 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
   purge();
   _container.update_indices();
   connect_new();
+  printers::log("end construct mesh from file\n");
 }
 
 void write_polymesh_file(std::string dir_name, std::string name, std::string cls, int n_entries,
@@ -3470,6 +3478,7 @@ void Accessible_mesh::visualize_deformed(std::string format, std::string file_na
 }
 
 void Accessible_mesh::visualize(std::string format, std::string file_name, double time) {
+  printers::log("start Accessible_mesh::visualize\n");
   file_name = str_cat(file_name, "_rank", world_rank());
   std::vector<next::Element_shape*> shapes;
   auto& elems = elements();
@@ -3478,6 +3487,7 @@ void Accessible_mesh::visualize(std::string format, std::string file_name, doubl
   }
   auto seq = next::Sequence<next::Element_shape*>::vector_view(shapes).dereference<const next::Block&>();
   next::Block::visualize(format, file_name, seq, time);
+  printers::log("end Accessible_mesh::visualize\n");
 }
 
 void Accessible_mesh::balance_load(int n_target_procs) {
@@ -3713,6 +3723,8 @@ void Accessible_mesh::balance_load(int n_target_procs) {
     }
   }
   _container.check_tree_pointers();
+  _container.update_indices();
+  if (is_distributed()) MPI_Barrier(MPI_COMM_WORLD);
   printers::log("end balance_load\n");
   #endif
 }

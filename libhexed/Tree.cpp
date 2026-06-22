@@ -673,10 +673,10 @@ Tree& Tree::Container::front() {
 void Tree::Container::check_tree_pointers(std::map<Mpi_ptr, int>* send_record) {
   printers::log("start check_tree_pointers\n");
   std::map<Mpi_ptr, bool> present;
-  auto check_send_record = [&](Address addr)->std::string {
+  auto check_send_record = [&](Address_data addr)->std::string {
     if (!send_record) return "";
-    if (send_record->count(addr.remote())) {
-      return str_cat(" It was sent to rank ", send_record->at(addr.remote()), " according to provided record.");
+    if (send_record->count(addr.remote)) {
+      return str_cat(" It was sent to rank ", send_record->at(addr.remote), " according to provided record.");
     } else {
       return str_cat(" It is also not in the provided send record.\n");
     }
@@ -684,9 +684,9 @@ void Tree::Container::check_tree_pointers(std::map<Mpi_ptr, int>* send_record) {
   traverse([&](Tree& tree){present[tree._mpi_ptr] = true;}, [](Tree&){}, true);
   traverse([&](Tree& tree) {
     for (int i_ptr = 0; i_ptr < n_Mpi_ptr(_n_dim); ++i_ptr) {
-      Address addr = tree._storage.reader().get_address(i_ptr);
-      HEXED_ASSERT(!addr.is_local() || present.count(addr.remote()),
-                   str_cat("Local MPI pointer ", addr.remote(), " in ", Mpi_ptr_role(_n_dim, i_ptr),
+      auto addr = tree._storage.reader().get_address_data(i_ptr);
+      HEXED_ASSERT(addr.rank != world_rank() || !addr.remote || present.count(addr.remote),
+                   str_cat("Local MPI pointer ", addr.remote, " in ", Mpi_ptr_role(_n_dim, i_ptr),
                            " of tree ", tree._mpi_ptr, " has no corresponding tree row.", check_send_record(addr)))
     }
     for (int i_con = 0; i_con < 2*_n_dim; ++i_con) {
@@ -790,6 +790,7 @@ void Tree::Storage::copy_from(std::byte* data) {
 }
 
 void Tree::Container::read(std::string file_name) {
+  printers::log("start Container::read\n");
   file_name = str_cat(file_name, ".rank", world_rank(), ".tree.h5");
   int exists = std::filesystem::exists(file_name);
   int any_exists = exists;
@@ -868,14 +869,15 @@ void Tree::Container::read(std::string file_name) {
       Tree& tree = *pair.second;
       // update `Address` objects
       for (int i_ptr = 0; i_ptr < n_Mpi_ptr(_n_dim); ++i_ptr) {
-        Address addr = tree._storage.reader().get_address(i_ptr);
-        if (!addr) continue;
-        if (addr.is_local()) {
-          HEXED_ASSERT(address_update.count(addr.remote()),
-                       str_cat("MPI pointer ", addr.remote(), " is not in the local map."))
-          addr = Address(_n_dim, world_rank(), address_update.at(addr.remote()));
+        auto addr_data = tree._storage.reader().get_address_data(i_ptr);
+        if (!addr_data.remote) continue;
+        Address addr;
+        if (addr_data.rank == world_rank()) {
+          HEXED_ASSERT(address_update.count(addr_data.remote),
+                       str_cat("MPI pointer ", addr_data.remote, " is not in the local map."))
+          addr = Address(_n_dim, world_rank(), address_update.at(addr_data.remote));
         } else {
-          addr = Address(_n_dim, addr.rank(), send_query(addr.rank(), addr.remote()));
+          addr = Address(_n_dim, addr_data.rank, send_query(addr_data.rank, addr_data.remote));
         }
         tree._storage.set_address(i_ptr, addr);
       }
@@ -921,6 +923,7 @@ void Tree::Container::read(std::string file_name) {
     MPI_Wait(&barrier_req, MPI_STATUS_IGNORE);
     #endif
   }
+  printers::log("end Container::read\n");
 }
 
 void Tree::Container::send(Tree::Address addr, int rank) {
@@ -972,7 +975,7 @@ void Tree::Container::send(Tree::Address addr, int rank) {
     tree._storage.set_graft_child(Address());
     gcp.reset();
   }
-  if (_trees.count(old_addr)) tree_ptr = _trees[old_addr];
+  if (_trees.count(old_addr)) tree_ptr = _trees.at(old_addr);
   _trees.erase(old_addr);
   HEXED_ASSERT(tree_ptr.use_count() == 1,
                str_cat(tree_ptr.use_count() - 1, " dangling `shared_ptr`s to tree after sending."))
@@ -1018,7 +1021,7 @@ Tree& Tree::Container::recv(int rank) {
       if (child.is_local()) {
         std::shared_ptr<Tree> child_ptr;
         if (_trees.count(child.remote())) {
-          child_ptr = _trees[child.remote()];
+          child_ptr = _trees.at(child.remote());
           if (!tree._storage.reader().is_fake()) to_erase.push_back(child.remote());
         } else {
           auto& child_par = child.info()->any_parent().local();
@@ -1377,7 +1380,13 @@ int Tree::Reader::target_rank() const {
 }
 
 Tree::Address Tree::Reader::get_address(int i_addr) {
-  int rank; Mpi_ptr ptr;
+  Address_data addr_data = get_address_data(i_addr);
+  return {_n_dim, addr_data.rank, addr_data.remote};
+}
+
+Tree::Address_data Tree::Reader::get_address_data(int i_addr) {
+  int rank;
+  Mpi_ptr ptr;
   #pragma omp critical(hexed_lock)
   {
     Dynamic_window::lock(world_rank(), lock_maybe_shared);
@@ -1385,7 +1394,7 @@ Tree::Address Tree::Reader::get_address(int i_addr) {
     ptr = get_packed_Mpi_ptr(_data, _n_dim, i_addr);
     Dynamic_window::unlock(world_rank());
   }
-  return {_n_dim, rank, ptr};
+  return {rank, ptr};
 }
 
 Tree::Storage::Storage(Dynamic_window& win, int n_dim)
@@ -1607,6 +1616,148 @@ int Tree::Storage::size(int n_dim) {return rma_size(n_dim);}
 
 Int Tree::Container::size() const {return _trees.size();}
 
+void Tree::Container::update_indices() {
+  printers::log("start update indices\n");
+  Int n_recv = 0;
+  Int i_elem = 0;
+  for (auto& entry : _trees) {
+    auto par = entry.second->info()->any_parent();
+    if (par) {
+      n_recv += !par.is_local();
+    } else {
+      _update_inds(n_recv, i_elem, *entry.second);
+    }
+  }
+  #if HEXED_USE_MPI
+  while (n_recv > 0) {
+    Mpi_ptr addr;
+    MPI_Recv(&addr, 1, MPI_AINT, MPI_ANY_SOURCE, tag::update_inds_next, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    --n_recv;
+    HEXED_ASSERT(_trees.count(addr), str_cat("Requested address is not in the `Tree` map."))
+    _update_inds(n_recv, i_elem, *_trees.at(addr));
+  }
+  #endif
+  printers::log("end update indices\n");
+}
+
+void Tree::Container::_update_inds(Int& n_recv, Int& i_elem, Tree& t) {
+  auto recv = [this, &n_recv, &i_elem](int rank, int tag) {
+    std::array<Int, 2> data {0, 0};
+    #if HEXED_USE_MPI
+    MPI_Status status;
+    while (true) {
+      MPI_Probe(MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
+      if (status.MPI_TAG == tag::update_inds_next) {
+        Mpi_ptr addr;
+        MPI_Recv(&addr, 1, MPI_AINT, status.MPI_SOURCE, tag::update_inds_next, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        --n_recv;
+        HEXED_ASSERT(_trees.count(addr), "Requested address is not in the `Tree` map.")
+        _update_inds(n_recv, i_elem, *_trees.at(addr));
+      } else {
+        break;
+      }
+    }
+    HEXED_ASSERT(status.MPI_SOURCE == rank && status.MPI_TAG == tag,
+                 str_cat("Messages received out of order. Expected ", rank, ",", tag, " but got ",
+                         status.MPI_SOURCE, ",", status.MPI_TAG, "."))
+    MPI_Recv(data.data(), 2, mpi_Int, rank, tag, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    #endif
+    return data;
+  };
+  t._storage.set_total_index(0);
+  Info info = t.info();
+  auto par = info->any_parent();
+  if (par) {
+    if (par.is_local()) {
+      Tree& p = par.local();
+      t._storage.set_total_index(p._storage.reader().total_index() + p._storage.reader().n_total());
+    } else {
+      auto data = recv(par.rank(), tag::update_inds_data);
+      t._storage.set_total_index(data[0]);
+      i_elem = data[1];
+    }
+  }
+  t._storage.set_n_total(!info->is_fake());
+  if (t.elem) {
+    t._storage.set_elem_index(i_elem++);
+  } else {
+    t._storage.set_elem_index(-1);
+  }
+  auto call_child = [this, &n_recv, &recv, &t, &i_elem](Address child) {
+    if (child.is_local()) {
+      _update_inds(n_recv, i_elem, child.local());
+    } else {
+      #if HEXED_USE_MPI
+      Mpi_ptr remote = child.remote();
+      MPI_Send(&remote, 1, MPI_AINT, child.rank(), tag::update_inds_next, MPI_COMM_WORLD);
+      std::array<Int, 2> data {t._storage.reader().total_index() + t._storage.reader().n_total(), i_elem};
+      MPI_Send(data.data(), 2, mpi_Int, child.rank(), tag::update_inds_data, MPI_COMM_WORLD);
+      data = recv(child.rank(), tag::update_inds_result);
+      t._storage.set_n_total(t._storage.reader().n_total() + data[0]);
+      i_elem = data[1];
+      #endif
+    }
+  };
+  if (!info.is_leaf() && !info->is_fake()) {
+    for (int i_child = 0; i_child < t._n_vert(); ++i_child) {
+      Address child = t._storage.reader().child_addr(i_child);
+      bool call = true;
+      for (int j_child = 0; j_child < i_child; ++j_child) {
+        call = call && t._storage.reader().child_addr(j_child) != child;
+      }
+      if (call) call_child(child);
+    }
+  }
+  Address graft_child = info->graft_child();
+  if (graft_child) call_child(graft_child);
+  if (par) {
+    Int n = t._storage.reader().n_total();
+    if (par.is_local()) {
+      Tree& p = par.local();
+      p._storage.set_n_total(p._storage.reader().n_total() + n);
+    } else {
+      #if HEXED_USE_MPI
+      std::array<Int, 2> data {n, i_elem};
+      MPI_Send(data.data(), 2, mpi_Int, par.rank(), tag::update_inds_result, MPI_COMM_WORLD);
+      #endif
+    }
+  }
+}
+
+void Tree::Container::delete_local_graft(Tree& t) {
+  HEXED_ASSERT(t._storage.reader().is_graft_root(), "`t` must be a graft root.")
+  Address graft_parent_addr = t._storage.reader().any_parent();
+  HEXED_ASSERT(graft_parent_addr, "`t` must have a graft parent.")
+  HEXED_ASSERT(t.info().is_leaf(), "`t` must be a leaf.")
+  // check all pointers are local
+  for (int i_ptr = 0; i_ptr < n_Mpi_ptr(_n_dim); ++i_ptr) {
+    Address addr = t._storage.reader().get_address(i_ptr);
+    HEXED_ASSERT(!addr || addr.is_local(), "All pointers in `t` must be local.")
+  }
+  // nullify connections on both sides
+  for (int i_face = 0; i_face < 2*_n_dim; ++i_face) {
+    HEXED_ASSERT(!t._storage.reader().fake_parent(i_face), "`t` must not have a fake parent")
+    Connection con = t._storage.reader().connection(i_face);
+    if (con) {
+      t._set_connection(i_face, {});
+      Address other = con.trees[0] == &t ? con.trees[1] : con.trees[0];
+      HEXED_ASSERT(other, "Other tree is null.")
+      other.local()._set_connection(con.direction.i_face(con.trees[0] == &t ? 1 : 0), {});
+    }
+  }
+  // remove t from graft list
+  Mpi_ptr t_mpi_ptr = t._mpi_ptr; // save before t may be destroyed
+  Tree& graft_par = graft_parent_addr.local();
+  auto graft_child = t._storage.graft_child_ptr();
+  if (graft_child.use_count()) {
+    graft_child->_storage.set_parent(graft_par);
+    graft_par._storage.set_graft_child(graft_child);
+  } else {
+    graft_par._storage.set_graft_child(Address());
+  }
+  if (_trees.count(t_mpi_ptr)) _trees.erase(t_mpi_ptr);
+}
+
 void Tree::Container::traverse(std::function<void(Tree&)> before, std::function<void(Tree&)> after,
                                bool include_fake) {
   // all this is designed to work with `send` without creating lingering `shared_ptr`s
@@ -1821,13 +1972,6 @@ void Tree::delete_grafts() {
   traverse([](Tree&){}, task, true);
 }
 
-void Tree::update_indices() {
-  HEXED_ASSERT(is_root(false), "Can only call `update_indices()` on the global root.")
-  Int n_recv = 0;
-  Int i_elem = 0;
-  _update_inds(n_recv, i_elem);
-}
-
 void Tree::traverse(std::function<void(Tree&)> before, std::function<void(Tree&)> after, bool include_fake) {
   before(*this);
   if (_storage.has_children()) {
@@ -1842,145 +1986,6 @@ void Tree::traverse(std::function<void(Tree&)> before, std::function<void(Tree&)
   Address gc = include_fake ? _storage.reader().graft_child() : info().real_graft_child().address();
   if (gc.is_local()) gc.local().traverse(before, after, include_fake);
   after(*this);
-}
-
-void Tree::Container::update_indices() {
-  printers::log("start update indices\n");
-  Int n_recv = 0;
-  Int i_elem = 0;
-  for (auto& entry : _trees) {
-    auto par = entry.second->info()->any_parent();
-    HEXED_ASSERT(!entry.second->info()->is_fake() || entry.second->info()->graft_child().is_local(),
-                 "Fake tree has remote children.")
-    if (par) {
-      n_recv += !par.is_local();
-    } else {
-      entry.second->_update_inds(n_recv, i_elem);
-    }
-  }
-  #if HEXED_USE_MPI
-  while (n_recv > 0) {
-    Mpi_ptr addr;
-    MPI_Recv(&addr, 1, MPI_AINT, MPI_ANY_SOURCE, tag::update_inds_next, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-    --n_recv;
-    _trees[addr]->_update_inds(n_recv, i_elem);
-  }
-  #endif
-  printers::log("end update indices\n");
-}
-
-void Tree::Container::delete_local_graft(Tree& t) {
-  HEXED_ASSERT(t._storage.reader().is_graft_root(), "`t` must be a graft root.")
-  Address graft_parent_addr = t._storage.reader().any_parent();
-  HEXED_ASSERT(graft_parent_addr, "`t` must have a graft parent.")
-  HEXED_ASSERT(t.info().is_leaf(), "`t` must be a leaf.")
-  // check all pointers are local
-  for (int i_ptr = 0; i_ptr < n_Mpi_ptr(_n_dim); ++i_ptr) {
-    Address addr = t._storage.reader().get_address(i_ptr);
-    HEXED_ASSERT(!addr || addr.is_local(), "All pointers in `t` must be local.")
-  }
-  // nullify connections on both sides
-  for (int i_face = 0; i_face < 2*_n_dim; ++i_face) {
-    HEXED_ASSERT(!t._storage.reader().fake_parent(i_face), "`t` must not have a fake parent")
-    Connection con = t._storage.reader().connection(i_face);
-    if (con) {
-      t._set_connection(i_face, {});
-      Address other = con.trees[0] == &t ? con.trees[1] : con.trees[0];
-      HEXED_ASSERT(other, "Other tree is null.")
-      other.local()._set_connection(con.direction.i_face(con.trees[0] == &t ? 1 : 0), {});
-    }
-  }
-  // remove t from graft list
-  Mpi_ptr t_mpi_ptr = t._mpi_ptr; // save before t may be destroyed
-  Tree& graft_par = graft_parent_addr.local();
-  auto graft_child = t._storage.graft_child_ptr();
-  if (graft_child.use_count()) {
-    graft_child->_storage.set_parent(graft_par);
-    graft_par._storage.set_graft_child(graft_child);
-  } else {
-    graft_par._storage.set_graft_child(Address());
-  }
-  if (_trees.count(t_mpi_ptr)) _trees.erase(t_mpi_ptr);
-}
-
-void Tree::_update_inds(Int& n_recv, Int& i_elem) {
-  auto recv = [this, &n_recv, &i_elem](int rank, int tag) {
-    std::array<Int, 2> data {0, 0};
-    #if HEXED_USE_MPI
-    MPI_Status status;
-    while (true) {
-      MPI_Probe(MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
-      if (status.MPI_TAG == tag::update_inds_next) {
-        Mpi_ptr addr;
-        MPI_Recv(&addr, 1, MPI_AINT, status.MPI_SOURCE, tag::update_inds_next, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-        --n_recv;
-        Address(n_dim, world_rank(), addr).local()._update_inds(n_recv, i_elem);
-      } else {
-        break;
-      }
-    }
-    HEXED_ASSERT(status.MPI_SOURCE == rank && status.MPI_TAG == tag, "Messages received out of order.")
-    MPI_Recv(data.data(), 2, mpi_Int, rank, tag, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-    #endif
-    return data;
-  };
-  _storage.set_total_index(0);
-  auto par = info().real_parent().address();
-  if (par) {
-    if (par.is_local()) {
-      Tree& p = par.local();
-      _storage.set_total_index(p._storage.reader().total_index() + p._storage.reader().n_total());
-    } else {
-      auto data = recv(par.rank(), tag::update_inds_data);
-      _storage.set_total_index(data[0]);
-      i_elem = data[1];
-    }
-  }
-  _storage.set_n_total(1);
-  if (elem) {
-    _storage.set_elem_index(i_elem++);
-  } else {
-    _storage.set_elem_index(-1);
-  }
-  auto call_child = [this, &n_recv, &recv, &i_elem](Address child) {
-    if (child.is_local()) {
-      child.local()._update_inds(n_recv, i_elem);
-    } else {
-      #if HEXED_USE_MPI
-      Mpi_ptr remote = child.remote();
-      MPI_Send(&remote, 1, MPI_AINT, child.rank(), tag::update_inds_next, MPI_COMM_WORLD);
-      std::array<Int, 2> data {_storage.reader().total_index() + _storage.reader().n_total(), i_elem};
-      MPI_Send(data.data(), 2, mpi_Int, child.rank(), tag::update_inds_data, MPI_COMM_WORLD);
-      data = recv(child.rank(), tag::update_inds_result);
-      _storage.set_n_total(_storage.reader().n_total() + data[0]);
-      i_elem = data[1];
-      #endif
-    }
-  };
-  if (!info().is_leaf()) {
-    for (int i_child = 0; i_child < _n_vert(); ++i_child) {
-      Address child = _storage.reader().child_addr(i_child);
-      bool call = true;
-      for (int j_child = 0; j_child < i_child; ++j_child) {
-        call = call && _storage.reader().child_addr(j_child) != child;
-      }
-      if (call) call_child(child);
-    }
-  }
-  Address graft_child = info().real_graft_child().address();
-  if (graft_child) call_child(graft_child);
-  if (par) {
-    Int n = _storage.reader().n_total();
-    if (par.is_local()) {
-      Tree& p = par.local();
-      p._storage.set_n_total(p._storage.reader().n_total() + n);
-    } else {
-      #if HEXED_USE_MPI
-      std::array<Int, 2> data {n, i_elem};
-      MPI_Send(data.data(), 2, mpi_Int, par.rank(), tag::update_inds_result, MPI_COMM_WORLD);
-      #endif
-    }
-  }
 }
 
 Tree::Connection Tree::_get_connection(int i_face) {

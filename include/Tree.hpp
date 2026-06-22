@@ -63,6 +63,12 @@ class Tree : public Mortal {
     friend std::string to_string(Address);
   };
 
+  //! \brief Stores the minimal data of an `Address` but can hold an invalid `remote` without causing a segfault
+  struct Address_data {
+    int rank;
+    Mpi_ptr remote;
+  };
+
   struct Connection {
     inline Connection(std::array<Address, 2> t, Connection_direction d) : trees{t}, direction{d} {}
     inline Connection() : direction{{0, 0}, {0, 0}} {}
@@ -95,6 +101,7 @@ class Tree : public Mortal {
     int status() const;
     int target_rank() const;
     Address get_address(int i_addr); //!< \brief Provides access to all `n_Mpi_ptr()` addresses viewed by this Reader.
+    Address_data get_address_data(int i_addr); //!< \brief like `get_address()` but safe for invalid addresses
     private:
     std::byte* _data;
     int _n_dim;
@@ -233,6 +240,7 @@ class Tree : public Mortal {
                   bool include_fake = false);
     Tree* find_index(Int index);
     private:
+    void _update_inds(Int& n_recv, Int& i_elem, Tree&);
     int _n_dim;
     Dynamic_window _dyn_win;
     std::map<Mpi_ptr, std::shared_ptr<Tree>> _trees;
@@ -444,8 +452,6 @@ class Tree : public Mortal {
   void connect(std::array<Tree*, 2>, Connection_direction);
   //! \brief Deletes and disconnects all grafted trees, including their descendent. Can only be called on the root.
   void delete_grafts();
-  //! \brief Updates the `leaf_index()` and `n_leaves()` of the entire tree. Can only be called on the root.
-  void update_indices();
   //!\}
 
   //! \name traversing functions
@@ -529,7 +535,6 @@ class Tree : public Mortal {
   void _collapse_aniso_ref();
   void _interchange_aniso_ref();
   inline int _n_vert() const {return math::pow(2, n_dim);}
-  void _update_inds(Int& n_recv, Int& i_elem);
   Connection _get_connection(int i_face);
   void _set_connection(int i_face, Connection);
   Address _get_fake_parent(int i_face);

@@ -333,7 +333,7 @@ TEST_CASE("Tree") {
                                                                      }));
   REQUIRE_THAT(children[3]->children()[1]->info().find_neighbors(hexed::Array<int>::make(0, -1)),
                Catch::Matchers::RangeEquals(std::vector<hexed::Tree*>{children[3]->children()[0]->children()[1], children[3]->children()[0]->children()[3]}));
-  tree2.update_indices();
+  container2.update_indices();
   REQUIRE(tree2.n_total() == 13);
   REQUIRE(children[3]->n_total() == 9);
 
@@ -1570,12 +1570,11 @@ TEST_CASE("Tree") {
     hexed::Tree::Container container_copy(3);
     if (hexed::world_rank() == 0) {
       hexed::Tree& tree = container_orig.create(.6, hexed::Mat<3>{-.1, -.2, -.3});
-      tree.update_indices();
+      container_orig.update_indices();
       tree.refine();
       tree.children()[1]->refine(1);
       tree.children()[1]->unique_children()[0]->refine(2);
-      REQUIRE_THROWS(tree.unique_children()[0]->update_indices());
-      tree.update_indices();
+      container_orig.update_indices();
       REQUIRE(tree.total_index() == 0);
       REQUIRE(tree.n_total() == 13);
       REQUIRE(tree.children()[0]->total_index() == 1);
@@ -1612,7 +1611,7 @@ TEST_CASE("Tree") {
       trees[0] = {graft2->children()[2], graft2->children()[3], graft2->children()[6], graft2->children()[7]};
       trees[1] = {tree.children()[2], tree.children()[3], tree.children()[2], tree.children()[3]};
       tree.connect(trees, {{1, 0}, {1, 0}, -1});
-      tree.update_indices();
+      container_orig.update_indices();
       REQUIRE(graft0->is_root());
       REQUIRE(graft2->children()[2]->info().find_neighbor(3).address() == tree.children()[3]);
       REQUIRE(graft2->children()[3]->info().find_neighbor(3).address() == tree.children()[3]);
