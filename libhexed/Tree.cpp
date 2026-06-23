@@ -903,9 +903,10 @@ void Tree::Container::read(std::string file_name) {
       if (!parent.is_local()) return false;
       Tree& par = parent.local();
       if (tree._storage.reader().is_graft_root()) return par._storage.reader().graft_child() == &tree;
-      if (par._storage.reader().is_fake()) return false;
-      for (int i_child = 0; i_child < par._n_vert(); ++i_child) {
-        if (par._storage.reader().child_addr(i_child) == &tree) return true;
+      if (!par._storage.reader().is_fake()) {
+        for (int i_child = 0; i_child < par._n_vert(); ++i_child) {
+          if (par._storage.reader().child_addr(i_child) == &tree) return true;
+        }
       }
       return false;
     };
@@ -943,12 +944,14 @@ void Tree::Container::send(Tree::Address addr, int rank) {
   tree._storage.copy_to(storage_buf.data());
   // clean up shared pointers to or owned by the tree
   Mpi_ptr old_addr = tree._mpi_ptr;
-  auto parent = tree._storage.reader().any_parent();
-  for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
-    auto addr = tree._storage.reader().child_addr(i_child);
-    if (addr.is_local()) _trees[addr.remote()] = tree._storage.child_ptr(i_child);
+  if (!tree._storage.reader().is_fake()) {
+    for (int i_child = 0; i_child < tree._n_vert(); ++i_child) {
+      auto addr = tree._storage.reader().child_addr(i_child);
+      if (addr.is_local()) _trees[addr.remote()] = tree._storage.child_ptr(i_child);
+    }
   }
   std::shared_ptr<Tree> tree_ptr;
+  auto parent = tree._storage.reader().any_parent();
   std::vector<Address> parent_addrs {parent};
   for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
     Address addr = tree._storage.reader().fake_parent(i_face);
@@ -1769,16 +1772,16 @@ void Tree::Container::traverse(std::function<void(Tree&)> before, std::function<
 
 void Tree::Container::traverse(Tree& tree, std::function<void(Tree&)> before, std::function<void(Tree&)> after,
                                bool include_fake) {
-  before(tree);
   Info info = tree.info();
+  if (include_fake || !info->is_fake()) before(tree);
   if (!info->is_fake()) {
     for (Address child : info.unique_children()) {
       if (child.is_local()) traverse(child.local(), before, after, include_fake);
     }
   }
-  Address gc = include_fake ? info->graft_child() : info.real_graft_child().address();
+  Address gc = info->graft_child();
   if (gc.is_local()) traverse(gc.local(), before, after, include_fake);
-  after(tree);
+  if (include_fake || !info->is_fake()) after(tree);
 }
 
 
