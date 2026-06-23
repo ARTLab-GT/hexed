@@ -2157,70 +2157,47 @@ void Accessible_mesh::delete_bad_extrusions() {
   }
   do {
     changed = false;
-    //#pragma omp parallel for reduction(||:changed)
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
-      int record;
-      #pragma omp atomic read
-      record = elem.record;
-      if (!elem.is_extruded() && record != 2) {
+      if (!elem.is_extruded() && elem.record != 2) {
         bool exposed [6];
         for (int i_face = 0; i_face < 2*nd; ++i_face) {
           // if any hanging-node face is partially covered by fine elements, delete the fine elements
-          auto neighbors = elem.tree->info().find_neighbors(compute_direction(nd, i_face));
+          auto neighbors = elem.tree->info().find_neighbors(i_face);
           auto ex = [](Tree::Info t){return exists(t.address());};
           bool all_exist = neighbors.size() && std::all_of(neighbors.begin(), neighbors.end(), ex);
-          exposed[i_face] = !all_exist && elem.tree->info().find_neighbor(compute_direction(nd, i_face));
+          exposed[i_face] = !all_exist && neighbors.size();
           if (neighbors.size() > 1) {
             if (std::any_of(neighbors.begin(), neighbors.end(), ex) && !all_exist) {
               changed = true;
               for (Tree::Info n : neighbors) if (n.address().local().elem) {
                 auto& e = *n.address().local().elem;
-                #pragma omp atomic write
                 e.record = 2;
               }
             }
           }
+          // marks whichever of the provided elements is closer to the geometry for deletion
+          auto delete_one = [&](Element* elem0, Element* elem1) {
+            std::array<Element*, 2> both {elem0, elem1};
+            std::array<double, 2> dist;
+            for (int i : {0, 1}) {
+              Mat<> center = elem.tree->center();
+              dist[i] = (center - surf_geom->nearest_point(center, huge, 2*elem.tree->nominal_size()).point()).norm();
+            }
+            both[dist[1] < dist[0]]->record = 2;
+            changed = true;
+          };
           // for all faces that share an edge with `i_face`
           // (but only the ones with lower index to avoid redundancy)
           for (int j_face = 0; j_face < 2*(i_face/2); ++j_face) {
             auto dir = compute_direction(nd, i_face);
-            dir(j_face/2) = math::sign(j_face%2);
+            dir[j_face/2] = math::sign(j_face%2);
             auto diag_neighbs = elem.tree->info().find_neighbors(dir);
             // if there are elements that are connected diagonally but have no mutual face neighbors,
             // delete at least one of them
             if (exposed[i_face] && exposed[j_face]) {
               for (Tree::Info n : diag_neighbs) if (exists(n.address())) {
-                // To make results repeatable, if the elements have different refinement levels,
-                // delete the finer one(s).
-                // If they have the same refinement level, delete both
-                if (n->ref_level().extreme(0) >= elem.refinement_level()) {
-                  changed = true;
-                  auto& e = *n.address().local().elem;
-                  #pragma omp atomic write
-                  e.record = 2;
-                  if (n->ref_level().extreme(0) == elem.refinement_level()) {
-                    #pragma omp atomic write
-                    elem.record = 2;
-                  }
-                }
-              }
-              for (int k_face = 0; k_face < 2*(j_face/2); ++k_face) if (exposed[k_face]) {
-                auto d = dir;
-                d(k_face/2) = math::sign(k_face%2);
-                auto neighbs = elem.tree->info().find_neighbors(d);
-                for (Tree::Info n : neighbs) if (exists(n.address())) {
-                  if (n->ref_level().extreme(0) >= elem.refinement_level()) {
-                    changed = true;
-                    auto& e = *n.address().local().elem;
-                    #pragma omp atomic write
-                    e.record = 2;
-                    if (n->ref_level().extreme(0) == elem.refinement_level()) {
-                      #pragma omp atomic write
-                      elem.record = 2;
-                    }
-                  }
-                }
+                delete_one(&elem, n.address().local().elem.get());
               }
             } else {
               // if the edge is partially covered with fine elements, delete them
@@ -2229,9 +2206,26 @@ void Accessible_mesh::delete_bad_extrusions() {
                 changed = true;
                 for (Tree::Info n : diag_neighbs) {
                   auto& e = n.address().local().elem;
-                  if (e) {
-                    #pragma omp atomic write
-                    e->record = 2;
+                  if (e) e->record = 2;
+                }
+              }
+            }
+            if (elem.record != 2) {
+              for (int k_face = 0; k_face < 2*(j_face/2); ++k_face) {
+                if (exposed[i_face] || exposed[j_face] || exposed[k_face]) {
+                  auto d = dir;
+                  d[k_face/2] = math::sign(k_face%2);
+                  auto neighbs = elem.tree->info().find_neighbors(d);
+                  for (Tree::Info n : neighbs) if (exists(n.address())) {
+                    for (int this_face : {i_face, j_face, k_face}) {
+                      if (exposed[this_face]) {
+                        int that_face = this_face - math::sign(this_face%2);
+                        auto those_neighbors = n.find_neighbors(that_face);
+                        if (!std::any_of(those_neighbors.begin(), those_neighbors.end(), ex)) {
+                          delete_one(&elem, n.address().local().elem.get());
+                        }
+                      }
+                    }
                   }
                 }
               }
