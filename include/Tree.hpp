@@ -241,6 +241,7 @@ class Tree : public Mortal {
     Tree* find_index(Int index);
     private:
     void _update_inds(Int& n_recv, Int& i_elem, Tree&);
+    void _delete_local_graft(Tree& t);
     int _n_dim;
     Dynamic_window _dyn_win;
     std::map<Mpi_ptr, std::shared_ptr<Tree>> _trees;

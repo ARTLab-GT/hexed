@@ -1135,33 +1135,55 @@ TEST_CASE("Tree") {
   SECTION("delete_local_graft") {
     hexed::Tree::Container container(2);
     hexed::Tree& tree = container.create(.9, hexed::Mat<2>{.2, .1});
-    // graft chain after grafting: tree -> graft0 -> graft1
-    hexed::Tree* graft0 = tree.graft(hexed::Array<int>::make(0, 0), hexed::Array<hexed::Int>::make(-1, -1));
-    hexed::Tree* graft1 = tree.graft(hexed::Array<int>::make(0, 0), hexed::Array<hexed::Int>::make(-2, -2));
-    tree.connect({graft1, &tree}, {{0, 1}, {1, 0}});
-    REQUIRE(tree.info()->graft_child() == graft0);
-    REQUIRE(graft0->info()->graft_child() == graft1);
-    REQUIRE(container.size() == 1);
-    // delete graft0 (middle of graft chain)
-    container.delete_local_graft(*graft0);
-    REQUIRE(tree.info()->graft_child() == graft1);
-    REQUIRE(graft1->graft_parent() == &tree);
-    REQUIRE(!graft1->info()->graft_child()); // graft1 removed from chain
-    // graft0 still connected
-    REQUIRE(graft1->info().find_neighbor(1).address() == &tree);
-    REQUIRE(tree.info().find_neighbor(2).address() == graft1);
-    // delete graft0 (has connections, no graft child)
-    container.delete_local_graft(*graft1);
-    // connections nullified
-    REQUIRE(tree.info().find_neighbor(2).address() == nullptr);
-    // graft chain cleared
-    REQUIRE(!tree.info()->graft_child());
-    // exceptions: not a graft root
-    REQUIRE_THROWS(container.delete_local_graft(tree));
-    // exceptions: has children
-    hexed::Tree* with_children = tree.graft(hexed::Array<int>::make(0, 0), hexed::Array<hexed::Int>::make(5, 5));
-    with_children->refine();
-    REQUIRE_THROWS(container.delete_local_graft(*with_children));
+    SECTION("no fake parent") {
+      // graft chain after grafting: tree -> graft0 -> graft1
+      hexed::Tree* graft0 = tree.graft(hexed::Array<int>::make(0, 0), hexed::Array<hexed::Int>::make(-1, -1));
+      hexed::Tree* graft1 = tree.graft(hexed::Array<int>::make(0, 0), hexed::Array<hexed::Int>::make(-2, -2));
+      tree.connect({graft1, &tree}, {{0, 1}, {1, 0}});
+      REQUIRE(tree.info()->graft_child() == graft0);
+      REQUIRE(graft0->info()->graft_child() == graft1);
+      REQUIRE(container.size() == 1);
+      // delete graft0 (middle of graft chain)
+      container.delete_local_graft(*graft0);
+      REQUIRE(tree.info()->graft_child() == graft1);
+      REQUIRE(graft1->graft_parent() == &tree);
+      REQUIRE(!graft1->info()->graft_child()); // graft1 removed from chain
+      // graft0 still connected
+      REQUIRE(graft1->info().find_neighbor(1).address() == &tree);
+      REQUIRE(tree.info().find_neighbor(2).address() == graft1);
+      // delete graft0 (has connections, no graft child)
+      container.delete_local_graft(*graft1);
+      // connections nullified
+      REQUIRE(tree.info().find_neighbor(2).address() == nullptr);
+      // graft chain cleared
+      REQUIRE(!tree.info()->graft_child());
+      // exceptions: not a graft root
+      REQUIRE_THROWS(container.delete_local_graft(tree));
+      // exceptions: has children
+      hexed::Tree* with_children = tree.graft(hexed::Array<int>::make(0, 0), hexed::Array<hexed::Int>::make(5, 5));
+      with_children->refine();
+      REQUIRE_THROWS(container.delete_local_graft(*with_children));
+    }
+    SECTION("fake parent") {
+      // fake parent case: connect with different trees on one side creates a fake parent
+      hexed::Tree* g0 = tree.graft(hexed::Array<int>::make(1, 1), hexed::Array<hexed::Int>::make(-1, 0));
+      hexed::Tree* g1 = tree.graft(hexed::Array<int>::make(1, 1), hexed::Array<hexed::Int>::make(-1, 1));
+      // connect g0 and g1 (different trees on side 0) to tree.children()[0] and tree.children()[2]
+      // this creates a fake parent for g0 and g1
+      tree.connect({std::vector<hexed::Tree*>{g0, g1},
+                     std::vector<hexed::Tree*>{&tree, &tree}}, {{0, 1}, {1, 0}});
+      hexed::Tree::Address fake_par = g0->info()->fake_parent(1);
+      REQUIRE(fake_par);
+      REQUIRE(fake_par.info()->is_fake());
+      REQUIRE(g1->info()->fake_parent(1) == fake_par);
+      // delete g0 — should also delete the fake parent
+      container.delete_local_graft(*g0);
+      REQUIRE(!g1->info()->fake_parent(1)); // sibling's fake_parent cleared
+      bool fake_gone = !tree.info()->graft_child() || !tree.info()->graft_child().info()->is_fake();
+      REQUIRE(fake_gone); // fake tree gone
+      // connection to tree side is nullified
+      REQUIRE(tree.info().find_neighbor(2).address() == nullptr);
+    }
   }
 
   SECTION("3D grafting") {

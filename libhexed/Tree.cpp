@@ -1728,10 +1728,17 @@ void Tree::Container::_update_inds(Int& n_recv, Int& i_elem, Tree& t) {
 }
 
 void Tree::Container::delete_local_graft(Tree& t) {
-  HEXED_ASSERT(t._storage.reader().is_graft_root(), "`t` must be a graft root.")
-  Address graft_parent_addr = t._storage.reader().any_parent();
-  HEXED_ASSERT(graft_parent_addr, "`t` must have a graft parent.")
+  auto r = t._storage.reader();
+  HEXED_ASSERT(r.is_graft_root(), "`t` must be a graft root.")
   HEXED_ASSERT(t.info().is_leaf(), "`t` must be a leaf.")
+  for (int i_face = 0; i_face < 2*_n_dim; ++i_face) {
+    Address fp = r.fake_parent(i_face);
+    if (fp) _delete_local_graft(fp.local());
+  }
+  _delete_local_graft(t);
+}
+
+void Tree::Container::_delete_local_graft(Tree& t) {
   // check all pointers are local
   for (int i_ptr = 0; i_ptr < n_Mpi_ptr(_n_dim); ++i_ptr) {
     Address addr = t._storage.reader().get_address(i_ptr);
@@ -1739,7 +1746,6 @@ void Tree::Container::delete_local_graft(Tree& t) {
   }
   // nullify connections on both sides
   for (int i_face = 0; i_face < 2*_n_dim; ++i_face) {
-    HEXED_ASSERT(!t._storage.reader().fake_parent(i_face), "`t` must not have a fake parent")
     Connection con = t._storage.reader().connection(i_face);
     if (con) {
       t._set_connection(i_face, {});
@@ -1748,8 +1754,18 @@ void Tree::Container::delete_local_graft(Tree& t) {
       other.local()._set_connection(con.direction.i_face(con.trees[0] == &t ? 1 : 0), {});
     }
   }
+  // nullify fake parent pointers
+  if (t._storage.reader().is_fake()) {
+    for (Address child : t.info().unique_children()) {
+      auto& s = child.local()._storage;
+      for (int i_face = 0; i_face < 2*_n_dim; ++i_face) {
+        if (s.reader().fake_parent(i_face) == &t) s.set_fake_parent(i_face, Address());
+      }
+    }
+  }
   // remove t from graft list
   Mpi_ptr t_mpi_ptr = t._mpi_ptr; // save before t may be destroyed
+  Address graft_parent_addr = t._storage.reader().any_parent();
   Tree& graft_par = graft_parent_addr.local();
   auto graft_child = t._storage.graft_child_ptr();
   if (graft_child.use_count()) {
