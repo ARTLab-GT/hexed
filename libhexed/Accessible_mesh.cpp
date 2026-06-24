@@ -1406,7 +1406,16 @@ bool Accessible_mesh::_connect_faces(std::vector<Mortal_ptr<Face>>& faces, Conne
   };
   bool any_faces_connected = std::any_of(faces.begin(), faces.end(), pred);
   bool all_faces_connected = std::all_of(faces.begin(), faces.end(), pred);
-  HEXED_ASSERT(any_faces_connected == all_faces_connected, "Some faces are connected, but not all. " + context)
+  if (any_faces_connected != all_faces_connected) {
+    for (int i_side = 0; i_side < 2; ++i_side) {
+      for (int i_face = 0; i_face < nv/2; ++i_face) {
+        printers::error("Face ", i_side, i_face, faces[i_side*nv/2 + i_face]->connection_descript(), "\n");
+        Element* elem = faces[i_side*nv/2 + i_face]->find_element();
+        if (elem) elem->shape().visualize("default", str_cat("connect_faces_bad_elem", i_side, i_face));
+      }
+    }
+    HEXED_THROW("Some faces are connected, but not all. " + context)
+  }
   if (all_faces_connected) return false;
   _face_refs.emplace_back();
   std::vector<int> fvi {face_vertex_inds(nd, dir)};
@@ -1500,6 +1509,7 @@ void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
         elems[i_side][i_elem]->shape().visualize("default", str_cat("bad_elem", i_side, i_elem));
       }
     }
+    throw e;
   }
   // the order of the following two line is important to make sure that true vertices are glued to true shapes
   if (connected && !is_distributed()) {

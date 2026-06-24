@@ -139,4 +139,11 @@ Element* Face::find_element() {
   HEXED_THROW("`Face` must be associated to call `find_element()`.") throw;
 }
 
+std::string Face::connection_descript() const {
+  if (_neighbor_connection) return "Connected to a `Neighbor_connection`";
+  if (_face_ref_fine) return "Connected to a `Face_refinement`";
+  if (_remote_face_con) return "Connected to a `Remote_face`";
+  return "Not connected.";
+}
+
 }
