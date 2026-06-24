@@ -1490,7 +1490,17 @@ void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
       all_trees_connected = all_trees_connected && connected;
     }
   }
-  bool connected = _connect_faces(faces, dir, context + "[connect elements]");
+  bool connected = false;
+  try {
+    connected = _connect_faces(faces, dir, context + "[connect elements]");
+  } catch (const assert::Internal_error& e) {
+    printers::error("Bad connection dir: ", dir, "\n");
+    for (int i_side = 0; i_side < 2; ++i_side) {
+      for (int i_elem = 0; i_elem < nv/2; ++i_elem) {
+        elems[i_side][i_elem]->shape().visualize("default", str_cat("bad_elem", i_side, i_elem));
+      }
+    }
+  }
   // the order of the following two line is important to make sure that true vertices are glued to true shapes
   if (connected && !is_distributed()) {
     if (!shared_fake) next::Element_shape::connect(active_shapes, dir);

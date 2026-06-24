@@ -572,6 +572,7 @@ void Solver::calc_jacobian() {
     if (con.inside().is_deformed()) con.ghost().normal() = con.inside().normal();
   }
   // check that all the normals agree on both faces of every connection
+  bool bad = false;
   for (Neighbor_connection& con : acc_mesh->neighbor_connections(1)) {
     auto dir = con.get_direction();
     Array<double> temp_storage = Array<double>::make_uniform({params.n_var, params.n_face_qpoint()}, 0.);
@@ -581,13 +582,19 @@ void Solver::calc_jacobian() {
     Array<double> nrml0 = con.face(0).normal()*(con.face(0).nominal_area()*math::sign(!dir.flip_normal(0)));
     Array<double> nrml1 = temp_storage(0, params.n_dim)*(con.face(1).nominal_area()*math::sign(!dir.flip_normal(1)));
     double error = (nrml0 - nrml1).norm()/con.face(0).nominal_area();
-    HEXED_ASSERT(error < 1e-8,
-                 str_cat("normal mismatch (error = ", error, "): ", dir, "\n", nrml0, nrml1,
-                         "nominal area = ", con.face(0).nominal_area()))
+    if (!(error < 1e-8)) {
+      printers::error("normal mismatch (error = ", error, "): ", dir, "\n", nrml0, nrml1,
+                      "nominal area = ", con.face(0).nominal_area());
+      bad = true;
+    }
   }
   _preti_masks[0]->desired_iters = 1;
   _preti_masks[0]->repeat = true;
   _init_face_state();
+  if (bad) {
+    acc_mesh->visualize("default", _namespace->get<std::string>("working_dir") + "bad_mesh");
+    HEXED_THROW("Face normal mismatch.")
+  }
 }
 
 void Solver::init_wall_dist() {
