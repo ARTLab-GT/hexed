@@ -384,6 +384,32 @@ Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
       HEXED_ASSERT(n->element_index() >= -1, "Invalid element index\n")
     }
   }
+  if (!result.connection) {
+    double nominal_area [2] {};
+    for (int i_side = 0; i_side < 2; ++i_side) {
+      for (int i_neighb = 0; i_neighb < math::pow(2, n_dim() - 1); ++i_neighb) {
+        bool already_checked = false;
+        for (int j_neighb = 0; j_neighb < i_neighb; ++j_neighb) {
+          already_checked = already_checked || neighbors.trees[i_side][j_neighb] == neighbors.trees[i_side][i_neighb];
+        }
+        if (already_checked) continue;
+        double a = 1.;
+        for (int i_dim = 0; i_dim < n_dim(); ++i_dim) if (i_dim != result.trans.dir.i_dim[i_side]) {
+          a /= math::pow(2, neighbors.trees[i_side][i_neighb]->ref_level()[i_dim]);
+        }
+      }
+    }
+    if (std::abs(nominal_area[0] - nominal_area[1]) > 1e-5*(nominal_area[0] + nominal_area[1])) {
+      printers::error(rl, "\n", c, "\n");
+      for (int i_side = 0; i_side < 2; ++i_side) {
+        for (int i_neighb = 0; i_neighb < math::pow(2, n_dim() - 1); ++i_neighb) {
+          printers::error("  ", neighbors.trees[i_side][i_neighb]->ref_level(), "\n  ", neighbors.trees[i_side][i_neighb]->coords(), "\n");
+          neighbors.trees[i_side][i_neighb].visualize("default", str_cat("bad_neighb", i_side, i_neighb));
+        }
+      }
+      HEXED_THROW("Neighbor mismatch.")
+    }
+  }
   neighbors.direction = result.trans.dir;
   return neighbors;
 }
@@ -536,6 +562,7 @@ Tree::_Neighbor_result Tree::Info::_neighbor(Array<int> dir_arg) {
     bias[i_dim] = (direction[i_dim] < 0);
   }
   Tree::Info n = Address().info();
+  // figure out whether we're searching for neighbors on a face (i_face >= 0) or a diagonal (i_face == -2)
   int i_face = -1;
   for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
     if (direction[i_dim]) {
@@ -552,6 +579,7 @@ Tree::_Neighbor_result Tree::Info::_neighbor(Array<int> dir_arg) {
   };
   Array<int> search_ref_level = _reader.ref_level();
   Array<Int> search_coords = _reader.coords();
+  bool connection = false;
   if (i_face >= 0) {
     Tree::Info this_root = *this;
     Tree::Info search_root = Address().info();
@@ -563,6 +591,7 @@ Tree::_Neighbor_result Tree::Info::_neighbor(Array<int> dir_arg) {
       if (fp_addr) {
         this_root = fp_addr.info();
       } else if (face_con) {
+        connection = true;
         Int scale = math::pow<Int>(2, _reader.ref_level()[i_face/2] - this_root->ref_level()[i_face/2]);
         if (_reader.coords()[i_face/2] + i_face%2 != (this_root->coords()[i_face/2] + i_face%2)*scale) {
           this_root = Address().info();
@@ -635,7 +664,7 @@ Tree::_Neighbor_result Tree::Info::_neighbor(Array<int> dir_arg) {
     trans.that_root = r;
     n = r.find_leaf(_reader.ref_level(), plain_coords, bias);
   }
-  return {n, direction, trans, search_ref_level, search_coords};
+  return {n, direction, trans, search_ref_level, search_coords, connection};
 }
 
 // the return value can be 0, 1, or 2, indicating the following:

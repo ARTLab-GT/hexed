@@ -531,6 +531,7 @@ class Tree : public Mortal {
     _Transformation trans;
     Array<int> ref_level;
     Array<Int> coords;
+    bool connection;
   };
   std::vector<Tree*> _refine(std::vector<bool>); // performs refinement but not collapsing/interchange
   void _collapse_aniso_ref();
