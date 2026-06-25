@@ -1484,7 +1484,7 @@ bool Accessible_mesh::_connect_faces(std::vector<Mortal_ptr<Face>>& faces, Conne
         _neighbor_cons[is_deformed].emplace_back(faces[0]->storage_params(), face_arr, dir.rotate);
         std::string message = "";
         for (int i_side = 0; i_side < 2; ++i_side) {
-          Element* e = _neighbor_cons[is_deformed].back().face(0).find_element();
+          Element* e = _neighbor_cons[is_deformed].back().face(i_side).find_element();
           if (e) message += str_cat(e, to_string(e->tree->info()->ref_level().data(), params.n_dim), " ", to_string(e->tree->info()->coords().data(), params.n_dim), " ");
           else message += "null ";
         }
