@@ -1482,9 +1482,13 @@ bool Accessible_mesh::_connect_faces(std::vector<Mortal_ptr<Face>>& faces, Conne
                    "Exactly one of the faces is already connected. " + context)
       if (!face_arr[0]->connected()) {
         _neighbor_cons[is_deformed].emplace_back(faces[0]->storage_params(), face_arr, dir.rotate);
-        printers::error(_neighbor_cons[is_deformed].back().face(0).find_element(), " ",
-                        _neighbor_cons[is_deformed].back().face(1).find_element(), " ", dir, " ",
-                        face_check[0].size(), face_check[1].size(), "\n");
+        std::string message = "";
+        for (int i_side = 0; i_side < 2; ++i_side) {
+          Element* e = _neighbor_cons[is_deformed].back().face(0).find_element();
+          if (e) message += str_cat(e, to_string(e->tree->info()->ref_level().data(), params.n_dim), " ", to_string(e->tree->info()->coords().data(), params.n_dim), " ");
+          else message += "null ";
+        }
+        printers::error(message, face_check[0].size(), face_check[1].size(), "\n");
       }
     }
   }
