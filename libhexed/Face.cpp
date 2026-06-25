@@ -131,7 +131,7 @@ double Face::nominal_area() const {
 Element* Face::find_element() {
   if (_element) {
     return _element.get();
-  } else if (_boundary_connection) {
+  } else if (_boundary_connection || _remote_face_assoc) {
     return nullptr;
   } else if (_face_ref_coarse) {
     return _face_ref_coarse->coarse().find_element();
