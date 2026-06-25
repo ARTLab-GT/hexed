@@ -1409,8 +1409,12 @@ bool Accessible_mesh::_connect_faces(std::vector<Mortal_ptr<Face>>& faces, Conne
   if (any_faces_connected != all_faces_connected) {
     for (int i_side = 0; i_side < 2; ++i_side) {
       for (int i_face = 0; i_face < nv/2; ++i_face) {
-        printers::error("Face ", i_side, i_face, faces[i_side*nv/2 + i_face]->connection_descript(), "\n");
-        Element* elem = faces[i_side*nv/2 + i_face]->find_element();
+        Face& f = *faces[i_side*nv/2 + i_face];
+        printers::error("Face ", i_side, i_face, " ", f.connection_descript(), " ");
+        Element* elem = f.find_element();
+        printers::error(elem);
+        if (f.neighbor_connection()) printers::error(" ", f.neighbor_connection()->opposite_face(f).find_element());
+        printers::error("\n");
         if (elem) elem->shape().visualize("default", str_cat("connect_faces_bad_elem", i_side, i_face));
       }
     }
