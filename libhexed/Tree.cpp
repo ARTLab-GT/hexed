@@ -424,13 +424,12 @@ Array<int> Tree::Info::needs_refine(bool only_elems) {
       if (!only_elems || n->element_index() >= 0) {
         Array<int> desired_rl_diff = result.trans.transform(n.desired_refinement_level()) - desired_refinement_level();
         int min_diff = 0;
-        if (_reader.total_index() < n->total_index()) {
-          for (int i_dim = 0; i_dim < n_dim(); ++i_dim) if (i_dim != con_dim) {
-            min_diff = std::min(min_diff, desired_rl_diff[i_dim]);
-          }
+        for (int i_dim = 0; i_dim < n_dim(); ++i_dim) if (i_dim != con_dim) {
+          min_diff = std::min(min_diff, desired_rl_diff[i_dim]);
         }
         for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
-          bool cross_mismatch = i_dim != con_dim && min_diff < 0 && desired_rl_diff[i_dim] > 0;
+          bool cross_mismatch = i_dim != con_dim && min_diff < 0 && desired_rl_diff[i_dim] > 0
+                                && _reader.desired_refinement(i_dim) <= 0;
           needs[i_dim] = needs[i_dim] || desired_rl_diff[i_dim] > 1 || cross_mismatch;
         }
       }
