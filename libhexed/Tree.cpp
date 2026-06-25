@@ -401,11 +401,11 @@ Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
       }
     }
     if (std::abs(nominal_area[0] - nominal_area[1]) > 1e-5*(nominal_area[0] + nominal_area[1])) {
-      printers::error(rl, "\n", c, "\n");
+      printers::error("----------------------------", rl, c, "--\n");
       for (int i_side = 0; i_side < 2; ++i_side) {
         for (int i_neighb = 0; i_neighb < math::pow(2, n_dim() - 1); ++i_neighb) {
-          printers::error("  ", neighbors.trees[i_side][i_neighb]->ref_level(), "\n  ", neighbors.trees[i_side][i_neighb]->coords(), "\n");
-          neighbors.trees[i_side][i_neighb].visualize("default", str_cat("bad_neighb", i_side, i_neighb));
+          printers::error(neighbors.trees[i_side][i_neighb]->ref_level(), neighbors.trees[i_side][i_neighb]->coords());
+          neighbors.trees[i_side][i_neighb].visualize("default", str_cat("bad_neighb", world_rank(), i_side, i_neighb));
         }
       }
       HEXED_THROW("Neighbor mismatch.")
