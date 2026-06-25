@@ -327,6 +327,7 @@ Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
     rl(i_side) = search_roots[i_side]->ref_level();
     c(i_side) = search_roots[i_side]->coords();
   }
+  std::string message = str_cat(rl, c);
   int compare;
   while ((compare = _compare_ref_level(search_roots[0], search_roots[1],
                                        result.trans)) != 2) {
@@ -353,6 +354,7 @@ Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
         }
       }
     }
+    message += str_cat(rl, c);
     decrease_rl = false;
     // populate neighbors
     for (int i_side = 0; i_side < 2; ++i_side) {
@@ -401,7 +403,7 @@ Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
       }
     }
     if (std::abs(nominal_area[0] - nominal_area[1]) > 1e-5*(nominal_area[0] + nominal_area[1])) {
-      printers::error("----------------------------", rl, c, "--\n");
+      printers::error(message, "----------------------------\n", rl, c, "--\n");
       for (int i_side = 0; i_side < 2; ++i_side) {
         for (int i_neighb = 0; i_neighb < math::pow(2, n_dim() - 1); ++i_neighb) {
           printers::error(neighbors.trees[i_side][i_neighb]->ref_level(), neighbors.trees[i_side][i_neighb]->coords());
