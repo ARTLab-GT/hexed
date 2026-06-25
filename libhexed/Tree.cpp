@@ -327,7 +327,6 @@ Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
     rl(i_side) = search_roots[i_side]->ref_level();
     c(i_side) = search_roots[i_side]->coords();
   }
-  std::string message = str_cat(rl, c);
   int compare;
   while ((compare = _compare_ref_level(search_roots[0], search_roots[1],
                                        result.trans)) != 2) {
@@ -354,7 +353,6 @@ Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
         }
       }
     }
-    message += str_cat(rl, c);
     decrease_rl = false;
     // populate neighbors
     for (int i_side = 0; i_side < 2; ++i_side) {
@@ -384,33 +382,6 @@ Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
     for (Info n : neighbors.trees[i_side]) {
       HEXED_ASSERT(n, "Connection neighbor is null.")
       HEXED_ASSERT(n->element_index() >= -1, "Invalid element index\n")
-    }
-  }
-  if (!result.connection) {
-    double nominal_area [2] {};
-    for (int i_side = 0; i_side < 2; ++i_side) {
-      for (int i_neighb = 0; i_neighb < math::pow(2, n_dim() - 1); ++i_neighb) {
-        bool already_checked = false;
-        for (int j_neighb = 0; j_neighb < i_neighb; ++j_neighb) {
-          already_checked = already_checked || neighbors.trees[i_side][j_neighb] == neighbors.trees[i_side][i_neighb];
-        }
-        if (already_checked) continue;
-        double a = 1.;
-        for (int i_dim = 0; i_dim < n_dim(); ++i_dim) if (i_dim != result.trans.dir.i_dim[i_side]) {
-          a /= math::pow(2, neighbors.trees[i_side][i_neighb]->ref_level()[i_dim]);
-        }
-        nominal_area[i_side] += a;
-      }
-    }
-    if (std::abs(nominal_area[0] - nominal_area[1]) > 1e-5*(nominal_area[0] + nominal_area[1])) {
-      printers::error(message, "----------------------------\n", rl, c, "--\n");
-      for (int i_side = 0; i_side < 2; ++i_side) {
-        for (int i_neighb = 0; i_neighb < math::pow(2, n_dim() - 1); ++i_neighb) {
-          printers::error(neighbors.trees[i_side][i_neighb]->ref_level(), neighbors.trees[i_side][i_neighb]->coords());
-          neighbors.trees[i_side][i_neighb].visualize("default", str_cat("bad_neighb", world_rank(), i_side, i_neighb));
-        }
-      }
-      HEXED_THROW("Neighbor mismatch.")
     }
   }
   neighbors.direction = result.trans.dir;
@@ -449,12 +420,14 @@ Array<int> Tree::Info::needs_refine(bool only_elems) {
     int con_dim = result.trans.dir.i_dim[result.trans.i_side];
     result.trans.reverse();
     auto neighbors = find_neighbors(i_face);
-    for (auto i : neighbors) {
-      if (!only_elems || i->element_index() >= 0) {
-        Array<int> desired_rl_diff = result.trans.transform(i.desired_refinement_level()) - desired_refinement_level();
+    for (auto n : neighbors) {
+      if (!only_elems || n->element_index() >= 0) {
+        Array<int> desired_rl_diff = result.trans.transform(n.desired_refinement_level()) - desired_refinement_level();
         int min_diff = 0;
-        for (int i_dim = 0; i_dim < n_dim(); ++i_dim) if (i_dim != con_dim) {
-          min_diff = std::min(min_diff, desired_rl_diff[i_dim]);
+        if (_reader.total_index() < n->total_index()) {
+          for (int i_dim = 0; i_dim < n_dim(); ++i_dim) if (i_dim != con_dim) {
+            min_diff = std::min(min_diff, desired_rl_diff[i_dim]);
+          }
         }
         for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
           bool cross_mismatch = i_dim != con_dim && min_diff < 0 && desired_rl_diff[i_dim] > 0;
