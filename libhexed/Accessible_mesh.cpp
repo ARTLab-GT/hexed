@@ -2782,24 +2782,12 @@ void Accessible_mesh::execute_adaptation() {
   printers::log("end execute_adaptation\n");
 }
 
-bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
-                             std::function<bool(Element&)> unrefine_criterion) {
-  /* `Element::record` is used to identify which elements are going to be modified.
-   * 0 => do nothing
-   * 1 => refine
-   * -1 => unrefine
-   * 2 => delete
-   * 3 => toggle deformity
-   */
-  HEXED_ASSERT(_tree, "need a tree to refine");
-  Stopwatch_tree::Starter sw_update(_stopwatch["update"]);
-  printers::log("start Accessible_mesh::update\n");
-  int nd = params.n_dim;
-  auto& elems = elements();
-  Int n_before = elems.size();
+void Accessible_mesh::set_uncert() {
+  #pragma omp parallel for
+  for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) elems[i_elem].uncertainty = 0.;
   // determine uncertainty in surface fit
   #pragma omp parallel for
-  for (Int i_elem = 0; i_elem < n_before; ++i_elem) elems[i_elem].active_shape().uncertainty = 0;
+  for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) elems[i_elem].active_shape().uncertainty = 0;
   if (surf_geom.use_count()) {
     next::Sequence<next::Boundary_block&> sides = params.n_dim == 3
                                                   ? _blocks.faces_3d().cast<next::Boundary_block&>()
@@ -2825,9 +2813,27 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
     }
   }
   #pragma omp parallel for
-  for (Int i_elem = 0; i_elem < n_before; ++i_elem) {
+  for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     elems[i_elem].uncertainty = elems[i_elem].active_shape().uncertainty;
+    printers::error(elems[i_elem].uncertainty, "\n");
   }
+}
+
+bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
+                             std::function<bool(Element&)> unrefine_criterion) {
+  /* `Element::record` is used to identify which elements are going to be modified.
+   * 0 => do nothing
+   * 1 => refine
+   * -1 => unrefine
+   * 2 => delete
+   * 3 => toggle deformity
+   */
+  HEXED_ASSERT(_tree, "need a tree to refine");
+  Stopwatch_tree::Starter sw_update(_stopwatch["update"]);
+  printers::log("start Accessible_mesh::update\n");
+  int nd = params.n_dim;
+  auto& elems = elements();
+  Int n_before = elems.size();
   {
     Stopwatch_tree::Starter sw_refine(_stopwatch["update"]["refinement"]);
     // decide which elements to (un)refine

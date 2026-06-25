@@ -256,6 +256,7 @@ void hexed::Case::_create_heisenbergs() {
           printers::info("  ", long_name, " refinement sweep ", i_ref, "...", newline ? "\n" : " ");
           changed = _solver().mesh().update(crits[0], crits[1]);
           _solver().calc_jacobian();
+          _solver().mesh().set_uncert();
           printers::info(newline ? "  " : "", "done. Mesh has ", _solver().mesh().n_elements(), " elements.\n");
           _input.inter.variables->assign("flow_time", double(i_ref));
           if (_vari("vis_initial_meshing")) {
@@ -272,6 +273,7 @@ void hexed::Case::_create_heisenbergs() {
         _solver().mesh().set_surface(geom, _input.make_bc(_vars("surface_bc")),
                                      _get_vector("flood_fill_start", _vari("n_dim")));
         _solver().calc_jacobian();
+        _solver().mesh().set_uncert();
         printers::info("  done. Mesh has ", _solver().mesh().n_elements(), " elements.\n  ");
         _input.inter.variables->assign("flow_time", 0.);
         if (_vari("vis_initial_meshing")) _input.visualize("_init_geometry_fit");
@@ -298,12 +300,19 @@ void hexed::Case::_create_heisenbergs() {
       MPI_Reduce(&sendbuf, &n_elem, 1, mpi_Int, MPI_SUM, 0, MPI_COMM_WORLD);
     }
     #endif
-    for (int i_ref = 0; i_ref < _vari("max_final_refine_iters"); ++i_ref) {
-      if (world_rank() == 0) printers::info("  Final refinement sweep ", i_ref, "... ");
-      std::vector<std::string> crit_names {"_refine_if", "_unrefine_if"};
+    for (int i_ref = 0 - (_vari("n_dim") == 3); i_ref < _vari("max_final_refine_iters"); ++i_ref) {
+      // In 3D there will be one smoothing refinement sweep with no refinement criteria
+      // before the final refinement sweeps
+      // because the initial mesh may trigger the smoothing criteria
       std::vector<std::function<bool(Element&, int)>> crits;
-      auto result = _solver().mesh().plan_adaptation(_ref_crit("final_refine_if"),
-                                                     _ref_crit("final_unrefine_if"), true);
+      if (i_ref == -1) {
+        if (world_rank() == 0) printers::info("  Smoothing refinement_sweep... ");
+        crits = {[](Element&, int){return false;}, [](Element&, int){return false;}};
+      } else {
+        if (world_rank() == 0) printers::info("  Final refinement sweep ", i_ref, "... ");
+        crits = {_ref_crit("final_refine_if"), _ref_crit("final_unrefine_if")};
+      }
+      auto result = _solver().mesh().plan_adaptation(crits[0], crits[1], true);
       if (result.changed) _solver().mesh().execute_adaptation();
       _solver().calc_jacobian();
       if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
@@ -311,10 +320,11 @@ void hexed::Case::_create_heisenbergs() {
       _input.inter.variables->assign("flow_time", double(i_ref));
       if (_vari("vis_initial_meshing")) {
         if (world_rank() == 0) printers::info("    ");
-        _input.visualize("_final_ref_sweep" + to_string(i_ref));
+        std::string fname = i_ref == -1 ? "_smoothing_ref_sweep" : str_cat("_final_ref_sweep", i_ref);
+        _input.visualize(fname);
       }
       n_elem = result.n_elements;
-      if (result.changed == false) break;
+      if (i_ref >= 0 && result.changed == false) break;
     }
     _input.inter.variables->assign("hexed_mesh_init", 1);
     _input.inter.variables->assign<int>("n_elements", n_elem);

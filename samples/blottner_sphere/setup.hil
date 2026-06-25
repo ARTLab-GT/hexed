@@ -29,5 +29,7 @@ contour1 = {pos1 - pos2}
 contour2 = {wall_distance - 1e-4}
 
 working_dir = {hexed_out_setup}
+vis_field_vars = vis_field_vars + {uncertainty = uncertainty/reference_length;}
+println({tol = } + (geom_rtol*general_tolerance))
 
 $setup
