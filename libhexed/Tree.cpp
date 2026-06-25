@@ -445,30 +445,21 @@ Array<int> Tree::Info::needs_refine(bool only_elems) {
   Array<int> needs({n_dim()});
   needs = 0;
   for (int i_face = 0; i_face < 2*n_dim(); ++i_face) {
-    bool check_con_neighbors = true;
     auto result = _neighbor(get_direction(i_face, n_dim()));
-    int i_side = result.trans.i_side;
+    int con_dim = result.trans.dir.i_dim[result.trans.i_side];
     result.trans.reverse();
     auto neighbors = find_neighbors(i_face);
-    auto check_neighbor = [&](Info i) {
-      Array<int> desired_rl_diff = result.trans.transform(i.desired_refinement_level()) - desired_refinement_level();
-      Array<int> actual_rl_diff = result.trans.transform(i->ref_level()) - _reader.ref_level();
+    for (auto i : neighbors) {
       if (!only_elems || i->element_index() >= 0) {
-        for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
-          needs[i_dim] = needs[i_dim] || desired_rl_diff[i_dim] > 1;
-          check_con_neighbors = check_con_neighbors && (i_dim == i_face/2 || std::abs(actual_rl_diff[i_dim]) < 2);
+        Array<int> desired_rl_diff = result.trans.transform(i.desired_refinement_level()) - desired_refinement_level();
+        int min_diff = 0;
+        for (int i_dim = 0; i_dim < n_dim(); ++i_dim) if (i_dim != con_dim) {
+          min_diff = std::min(min_diff, desired_rl_diff[i_dim]);
         }
-      } else {
-        check_con_neighbors = false;
-      }
-    };
-    for (auto n : neighbors) check_neighbor(n);
-    if (check_con_neighbors && neighbors.size()) {
-      try {
-        auto con_neighbors = find_connection_neighbors(i_face);
-        for (Info n : con_neighbors.trees[!i_side]) check_neighbor(n);
-      } catch (const assert::Internal_error& e) {
-        needs = 1;
+        for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
+          bool cross_mismatch = i_dim != con_dim && min_diff < 0 && desired_rl_diff[i_dim] > 0;
+          needs[i_dim] = needs[i_dim] || desired_rl_diff[i_dim] > 1 || cross_mismatch;
+        }
       }
     }
   }
