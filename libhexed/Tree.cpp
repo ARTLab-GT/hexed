@@ -464,8 +464,12 @@ Array<int> Tree::Info::needs_refine(bool only_elems) {
     };
     for (auto n : neighbors) check_neighbor(n);
     if (check_con_neighbors && neighbors.size()) {
-      auto con_neighbors = find_connection_neighbors(i_face);
-      for (Info n : con_neighbors.trees[!i_side]) check_neighbor(n);
+      try {
+        auto con_neighbors = find_connection_neighbors(i_face);
+        for (Info n : con_neighbors.trees[!i_side]) check_neighbor(n);
+      } catch (const assert::Internal_error& e) {
+        needs = 1;
+      }
     }
   }
   return needs;
