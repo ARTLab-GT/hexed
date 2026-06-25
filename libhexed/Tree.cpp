@@ -397,6 +397,7 @@ Tree::Connection_neighbors Tree::Info::find_connection_neighbors(int i_face) {
         for (int i_dim = 0; i_dim < n_dim(); ++i_dim) if (i_dim != result.trans.dir.i_dim[i_side]) {
           a /= math::pow(2, neighbors.trees[i_side][i_neighb]->ref_level()[i_dim]);
         }
+        nominal_area[i_side] += a;
       }
     }
     if (std::abs(nominal_area[0] - nominal_area[1]) > 1e-5*(nominal_area[0] + nominal_area[1])) {
