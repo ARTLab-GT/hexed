@@ -1458,6 +1458,13 @@ bool Accessible_mesh::_connect_faces(std::vector<Mortal_ptr<Face>>& faces, Conne
     }
   }
   if (_face_refs.back().empty()) _face_refs.pop_back();
+  std::set<Face*> face_check [2];
+  for (int i_side = 0; i_side < 2; ++i_side) {
+    for (int i_face = 0; i_face < nv/2; ++i_face) {
+      face_check[i_side].insert(faces[i_side*nv/2 + i_face].get());
+    }
+  }
+  HEXED_ASSERT(face_check[0].size() == face_check[1].size(), "Number of unique_faces is not the same.")
   for (int i_face = 0; i_face < nv/2; ++i_face) {
     bool already_connected = false;
     for (int j_face = 0; j_face < i_face; ++j_face) {
