@@ -1582,7 +1582,6 @@ bool Solver::fix_nonphysical() {
     stopwatch["fix nonphysical"].pause();
     visualize_field("vtkhdf", str_cat(wd, "nonphysical"), vis_expr);
     if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
-    //{
       visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter), vis_expr);
       _last_fix_vis_iter = total_iter;
     }
@@ -1599,7 +1598,6 @@ bool Solver::fix_nonphysical() {
     for (int inner = 0; inner < 20; ++inner, ++iter) smear();
   }
   if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
-  //{
     std::string wd = _namespace->get<std::string>("working_dir");
     std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
     visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter, "_after"), vis_expr);

@@ -907,6 +907,19 @@ void Accessible_mesh::_fit_surface() {
             }
           }
           if (has_extrude) {
+            for (int i_side = 0; i_side < 2; ++i_side) {
+              for (int i_elem = 0; i_elem < n_fine; ++i_elem) printers::error(get_i_face(*old_elements[i_side][i_elem]), " ");
+              printers::error("; ");
+            }
+            for (int i_side = 0; i_side < 2; ++i_side) {
+              for (int i_elem = 0; i_elem < n_fine; ++i_elem) printers::error(old_elements[i_side][i_elem], " ");
+              printers::error("; ");
+            }
+            for (int i_side = 0; i_side < 2; ++i_side) {
+              for (int i_elem = 0; i_elem < n_fine; ++i_elem) printers::error(new_elements[i_side][i_elem], " ");
+              printers::error("; ");
+            }
+            printers::error("\n");
             HEXED_ASSERT(any_connected == all_connected,
                          "If any of the elements are already connected then they all must be.")
             if (!any_connected) _connect(new_elements, dir, "secondary hanging replacment");
@@ -2873,16 +2886,12 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
       return false;
     }
     for (int i = 0; i < 3; ++i) {
-      #pragma omp parallel for
       for (auto& con : _extrude_cons[i]) {
         HEXED_ASSERT(con, "null extruded connection")
         HEXED_ASSERT(con->face(0).element() && con->face(1).element(),
                      "extruded connection is not connected to elements")
-        auto& inside = *con->face(1).element();
-        auto& extruded = *con->face(0).element();
-        Lock::Set s(inside.lock);
-        if (inside.record == 0) inside.record = extruded.record;
-        else inside.record = std::max(inside.record, extruded.record);
+        int max_record = std::max(con->face(0).element()->record, con->face(1).element()->record);
+        for (int i_side : {0, 1}) con->face(i_side).element()->record = max_record;
       }
     }
     // delete extruded elements
