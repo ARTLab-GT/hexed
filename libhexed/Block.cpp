@@ -698,43 +698,21 @@ std::vector<Vertex*> Surface_face::vertices() {
 
 void Surface_face::reset() {
   int rs = row_size();
-  int interior_sz = (rs - 2)*(rs - 2);
-  int total_sz = rs*rs;
-  // 1D second derivative matrix
-  Mat<dyn, dyn> dmsq = basis().diff_mat()*basis().diff_mat();
-  // the LHS matrix computes the influence of each interior point on the Laplacian of all points
-  Mat_rm<> lhs_mat = Mat_rm<>::Zero(total_sz, interior_sz);
-  // each column of the RHS matrix is the Laplacian of one physical coordinate at all nodes
-  // when the interior nodes are all zero
-  Mat_rm<> rhs_mat = Mat_rm<>::Zero(total_sz, 3);
-  // array views of the matrices
-  Array<double> lhs({rs, rs, rs - 2, rs - 2}, lhs_mat.data());
-  Array<double> rhs({rs, rs, 3}, rhs_mat.data());
-  // populate arrays/matrices
-  for (int i_row = 0; i_row < rs; ++i_row) {
-    for (int j_row = 1; j_row < rs - 1; ++j_row) {
-      // add influence of interior nodes
-      for (int col = 1; col < rs - 1; ++col) {
-        lhs(i_row)(j_row)(col - 1)[j_row - 1] += dmsq(i_row, col);
-        lhs(j_row)(i_row)(j_row - 1)[col - 1] += dmsq(i_row, col);
-      }
-      // add influence of edge (not corner) nodes on boundary-normal rows
-      for (int col : {0, rs - 1}) {
-        rhs(i_row)(j_row).vector() -= dmsq(i_row, col)*edge(    bool(col)).point(std::vector<int>{j_row});
-        rhs(j_row)(i_row).vector() -= dmsq(i_row, col)*edge(2 + bool(col)).point(std::vector<int>{j_row});
-      }
-    }
-    // add influence of edges (including corners) nodes on other nodes on the same edge
-    for (int j_row : {0, rs - 1}) {
-      for (int col = 0; col < rs; ++col) {
-        rhs(j_row)(i_row).vector() -= dmsq(i_row, col)*edge(    bool(j_row)).point(std::vector<int>{col});
-        rhs(i_row)(j_row).vector() -= dmsq(i_row, col)*edge(2 + bool(j_row)).point(std::vector<int>{col});
+  for (int i_node = 0; i_node < rs - 2; ++i_node) {
+    double n0 = basis().node(i_node + 1);
+    for (int j_node = 0; j_node < rs - 2; ++j_node) {
+      double n1 = basis().node(j_node + 1);
+      auto node = _interior(i_node)(j_node);
+      node.vector()  = (1. - n0)*edge(0).point(1 + j_node) + n0*edge(1).point(1 + j_node);
+      node.vector() += (1. - n1)*edge(2).point(1 + i_node) + n1*edge(3).point(1 + i_node);
+      for (int i_vert = 0; i_vert < 2; ++i_vert) {
+        for (int j_vert = 0; j_vert < 2; ++j_vert) {
+          double coef = (!i_vert + math::sign(i_vert)*n0)*(!j_vert + math::sign(j_vert)*n1);
+          node.vector() -= coef*edge(i_vert).vertex(j_vert).point({});
+        }
       }
     }
   }
-  // compute least-squares solution
-  Mat_rm<> soln = lhs_mat.fullPivHouseholderQr().solve(rhs_mat);
-  _interior = soln.data();
 }
 
 void Surface_face::set_points(Array<double> pts) {

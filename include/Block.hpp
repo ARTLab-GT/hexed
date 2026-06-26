@@ -389,10 +389,7 @@ class Surface_face : public Boundary_block {
   std::vector<int> element_coords(std::vector<int>) const override;
   std::vector<Vertex*> vertices() override;
 
-  /*! \brief sets `interior()` to minimize the Laplacian.
-   * \details Specifically, the Laplacian of each physical coordinate as a function of the reference coordinates
-   * is minimized in the \f$ L^2 \f$ norm.
-   */
+  //! \brief sets `interior()` to interpolate the edges via the Serendipity basis functions.
   void reset() override;
   void set_points(Array<double> points) override;
 
