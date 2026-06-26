@@ -204,25 +204,24 @@ unadjusted_size_tolerance = {(general_tolerance^(1./(row_size - 1)))}
 max_n_elements = huge
 
 {"
-Geometry fit tolerance relative to geometry bounding box.
-When performing geometry-based refinement with \ref geom_refine_if,
-stipulates that elements need not be refined as long as the estimated maximum distance between the element surface
-and the true geometry surface is less than this fraction of the length of the diagonal of the geometry bounding box.
-Note that this tolerance adds to \ref geom_atol, so the least strict condition usually dominates.
+\deprecated Use \ref geom_tol instead.
 "}
 geom_rtol = 1e-7
 
 {"
-Geometry fit absolute tolerance.
-This is a dimensional quantity (in meters).
-When performing geometry-based refinement with \ref geom_refine_if,
-stipulates that elements need not be refined as long as the estimated maximum distance between the element surface
-and the true geometry surface is less than this value.
-Note that this tolerance adds to \ref geom_rtol, so the least strict condition usually dominates.
+\deprecated Use \ref geom_tol instead.
 "}
 geom_atol = 0.
 
-geom_tol = 1e-4
+{"
+Tolerance used for geometry refinement.
+During the geometry refinement phase,
+elements will be refined if the magnitude of the highest-order spectral modes of the surface face position functions,
+relative to the element size, exceeds this value.
+In other words, reducing this value will require the geometry to be resolved more precisely.
+\see geom_refine_if
+"}
+geom_tol = 1e-5
 
 {"
 Tolerance on the spectral convergence of the element polynomials for AMR criteria.
@@ -570,7 +569,7 @@ The default value of `geom_refine_if` will refine elements if their uncertainty 
 unless their refinement level exceeds \ref max_ref_level or their nominal edge length is less than \ref min_elem_size.
 "}
 geom_refine_if = {(uncertainty > (geom_rtol*reference_length + geom_atol)*general_tolerance & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_elem_size)*($size_tolerance))}
-geom_refine_if = {(uncertainty > geom_tol*general_tolerance & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_elem_size)*($size_tolerance))}
+geom_refine_if = {((uncertainty > geom_tol*general_tolerance | snapping_problem) & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_elem_size)*($size_tolerance))}
 {"Coarsening criterion for geometry-based refinement."}
 geom_unrefine_if = {false}
 

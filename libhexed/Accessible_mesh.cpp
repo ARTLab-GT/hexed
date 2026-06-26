@@ -2810,6 +2810,7 @@ void Accessible_mesh::set_uncert() {
         Mat<3> nearest = resize(surf_geom->nearest_point(point).point(), 3);
         uncert_sq += weights(i_qpoint)*(point - nearest).squaredNorm();
       }
+      block.element()->uncertainty = std::sqrt(uncert_sq);
       #else
       Mat<> orth = sample_basis.orthogonal(params.row_size - 1).cwiseProduct(sample_basis.node_weights());
       Mat<> weights = sample_basis.node_weights();
@@ -2823,14 +2824,13 @@ void Accessible_mesh::set_uncert() {
           }
         }
       }
+      block.element()->uncertainty = std::sqrt(uncert_sq)/block.element()->nominal_size();
       #endif
-      block.element()->uncertainty = std::sqrt(uncert_sq);
     }
   }
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     elems[i_elem].uncertainty = elems[i_elem].active_shape().uncertainty;
-    printers::error(elems[i_elem].uncertainty, "\n");
   }
 }
 
@@ -2852,7 +2852,8 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
   {
     Stopwatch_tree::Starter sw_refine(_stopwatch["update"]["refinement"]);
     // decide which elements to (un)refine
-    #pragma omp parallel for // parallelize this part since `predicate` could be expensive
+    bool action_needed = false;
+    #pragma omp parallel for reduction(||:action_needed) // parallelize this part since `predicate` could be expensive
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
       elem.record = 0;
@@ -2860,6 +2861,11 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
       bool unref = unrefine_criterion(elem);
       if (ref && !unref) elem.record = 1;
       else if (unref && !ref) elem.record = -1;
+      if (ref != unref) action_needed = true;
+    }
+    if (!action_needed) {
+      printers::log("end Accessible_mesh::update early\n");
+      return false;
     }
     for (int i = 0; i < 3; ++i) {
       #pragma omp parallel for
