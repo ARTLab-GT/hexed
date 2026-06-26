@@ -2796,19 +2796,34 @@ void Accessible_mesh::set_uncert() {
     for (next::Boundary_block& block : sides) {
       Gauss_legendre sample_basis(params.row_size);
       Mat<dyn, dyn> interp = block.basis().interpolate(sample_basis.nodes());
-      Mat<> weights = math::pow_outer(sample_basis.node_weights(), params.n_dim - 1);
       Array<double> interp_points = block.points();
       Array<double> sample_points({params.n_dim, params.n_face_qpoint()});
       for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
         sample_points(i_dim).vector() = math::hypercube_matvec(interp, interp_points(i_dim).vector());
       }
       double uncert_sq = 0;
+      #if 0
+      Mat<> weights = math::pow_outer(sample_basis.node_weights(), params.n_dim - 1);
       for (int i_qpoint = 0; i_qpoint < params.n_face_qpoint(); ++i_qpoint) {
         Mat<3> point = Mat<3>::Zero();
         for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) point(i_dim) = sample_points(i_dim)[i_qpoint];
         Mat<3> nearest = resize(surf_geom->nearest_point(point).point(), 3);
         uncert_sq += weights(i_qpoint)*(point - nearest).squaredNorm();
       }
+      #else
+      Mat<> orth = sample_basis.orthogonal(params.row_size - 1).cwiseProduct(sample_basis.node_weights());
+      Mat<> weights = sample_basis.node_weights();
+      for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+        for (int j_dim = 0; j_dim < params.n_dim - 1; ++j_dim) {
+          Mat<> prod = math::dimension_matvec(orth.transpose(), sample_points(i_dim).vector(), j_dim);
+          if (params.n_dim == 3) {
+            uncert_sq += prod.dot(prod.cwiseProduct(weights));
+          } else if (params.n_dim == 2) {
+            uncert_sq += prod(0)*prod(0);
+          }
+        }
+      }
+      #endif
       block.element()->uncertainty = std::sqrt(uncert_sq);
     }
   }

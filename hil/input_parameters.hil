@@ -222,6 +222,8 @@ Note that this tolerance adds to \ref geom_rtol, so the least strict condition u
 "}
 geom_atol = 0.
 
+geom_tol = 1e-4
+
 {"
 Tolerance on the spectral convergence of the element polynomials for AMR criteria.
 Elements will be refined along a given dimension if, for any flow variable,
@@ -568,6 +570,7 @@ The default value of `geom_refine_if` will refine elements if their uncertainty 
 unless their refinement level exceeds \ref max_ref_level or their nominal edge length is less than \ref min_elem_size.
 "}
 geom_refine_if = {(uncertainty > (geom_rtol*reference_length + geom_atol)*general_tolerance & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_elem_size)*($size_tolerance))}
+geom_refine_if = {(uncertainty > geom_tol*general_tolerance & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_elem_size)*($size_tolerance))}
 {"Coarsening criterion for geometry-based refinement."}
 geom_unrefine_if = {false}
 
