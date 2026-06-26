@@ -801,12 +801,14 @@ void Accessible_mesh::_fit_surface() {
         // undo the extra refinement level added for inside/surface elements
         Array<Int> np = elem.nominal_position();
         np[i_face/2] += math::sign(i_face%2);
-        if (elem.tree->anisotropic_refinement_level()[i_face/2] > elem.refinement_level()) {
+        Array<int> arl = elem.tree->anisotropic_refinement_level();
+        if (arl[i_face/2] > elem.refinement_level()) {
+          arl[i_face/2] -= 1;
           np[i_face/2] -= !(i_face%2);
           HEXED_ASSERT(math::mod<Int>(np[i_face/2], 2) == 0, "Coordinate must be even.")
           np[i_face/2] /= 2;
         }
-        Tree* t = elem.tree->graft(elem.tree->anisotropic_refinement_level(), np);
+        Tree* t = elem.tree->graft(arl, np);
         Element& new_elem = _add_element(*t, true, i_face);
         for (int j_face = 0; j_face < 2*params.n_dim; ++j_face) new_elem.face_record[j_face] = -1;
         new_elem.active_shape().extruded_direction = i_face;
@@ -1511,29 +1513,32 @@ void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
     }
   }
   bool connected = false;
-  try {
-    connected = _connect_faces(faces, dir, context + "[connect elements]");
-  } catch (const assert::Internal_error& e) {
-    printers::error("Bad connection dir: ", dir, "\n");
-    for (int i_side = 0; i_side < 2; ++i_side) {
-      for (int i_elem = 0; i_elem < nv/2; ++i_elem) {
-        elems[i_side][i_elem]->shape().visualize("default", str_cat("bad_elem", i_side, i_elem));
-      }
-    }
-    throw e;
+  #define TRY_CONNECT(code) \
+  try { \
+    code; \
+  } catch (const assert::Internal_error& e) { \
+    printers::error("Bad connection dir: ", dir, "\n"); \
+    for (int i_side = 0; i_side < 2; ++i_side) { \
+      for (int i_elem = 0; i_elem < nv/2; ++i_elem) { \
+        elems[i_side][i_elem]->shape().visualize("default", str_cat("bad_elem", i_side, i_elem)); \
+      } \
+    } \
+    throw e; \
   }
+  TRY_CONNECT((connected = _connect_faces(faces, dir, context + "[connect elements]")))
   // the order of the following two line is important to make sure that true vertices are glued to true shapes
   if (connected && !is_distributed()) {
-    if (!shared_fake) next::Element_shape::connect(active_shapes, dir);
-    next::Element_shape::connect(shapes, dir);
+    if (!shared_fake) TRY_CONNECT((next::Element_shape::connect(active_shapes, dir)))
+    TRY_CONNECT((next::Element_shape::connect(shapes, dir)))
     if (!all_trees_connected) {
       std::array<std::vector<Tree*>, 2> trees;
       for (int i_side = 0; i_side < 2; ++i_side) {
         for (Element* elem : elems[i_side]) trees[i_side].push_back(elem->tree.get());
       }
-      _tree->connect(trees, dir);
+      TRY_CONNECT((_tree->connect(trees, dir)))
     }
   }
+  #undef TRY_CONNECT
 }
 
 void Accessible_mesh::_connect(std::array<Element*, 2> el_ar, Connection_direction direction, std::string context) {
