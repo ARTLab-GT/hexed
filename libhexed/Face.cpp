@@ -146,4 +146,12 @@ std::string Face::connection_descript() const {
   return "Not connected.";
 }
 
+std::string Face::association_descript() const {
+  if (_element) return "Associated with an `Element`";
+  if (_face_ref_coarse) return "Associated with a `Face_refinement`";
+  if (_boundary_connection) return "Associated with a `Boundary_connection`";
+  if (_remote_face_assoc) return "Associated with a `Remote_face`";
+  return "Not associated.";
+}
+
 }
