@@ -483,6 +483,42 @@ void Accessible_mesh::_fit_surface() {
 
   std::vector<Element*> new_elems;
   if (params.n_dim == 3) {
+    auto is_matched = [](next::Element_shape& shape) {
+      if (!shape.boundary_face_3d()) return false;
+      int bf = shape.boundary_face();
+      int i_dim = bf/2;
+      bool i_sign = bf%2;
+      for (int i_vert = 0; i_vert < 8; ++i_vert) if (i_vert/math::pow(2, 2 - i_dim)%2 == i_sign) {
+        if (shape.vertex(i_vert).snapped_edge != -1) return true;
+      }
+      for (int i_edge = 0; i_edge < 4; ++i_edge) {
+        if (shape.boundary_face_3d()->edge(i_edge).glued()) {
+          for (int i_vert = 0; i_vert < 2; ++i_vert) {
+            const auto& edge = shape.boundary_face_3d()->edge(i_edge).glued_to();
+            if (edge->vertex(i_vert).snapped_edge != -1) return true;
+          }
+        }
+      }
+      return false;
+    };
+    // propaged "matched" status to hanging vertices to prevent cross-refined (2-on-2) connections
+    for (bool changed = true; changed;) {
+      changed = false;
+      for (Int i_element = 0; i_element < elems_sz; ++i_element) {
+        auto& elem = elem_view[i_element];
+        if (elem.fake_shape()) if (elem.fake_shape()->boundary_face_3d()) {
+          for (int i_vert = 0; i_vert < 8; ++i_vert) {
+            auto& vert = elem.fake_shape()->vertex(i_vert);
+            if (vert.snapped_edge == -1 && vert.is_surface()) if (vert.glued()) {
+              if (is_matched(*vert.element_glued_to())) {
+                vert.snapped_edge = -3;
+                changed = true;
+              }
+            }
+          }
+        }
+      }
+    }
     for (Int i_element = 0; i_element < elems_sz; ++i_element) {
       auto& elem = elem_view[i_element];
       for (int i_face = 0; i_face < 6; ++i_face) elem.face_record[i_face] = -1;
@@ -491,19 +527,7 @@ void Accessible_mesh::_fit_surface() {
           int bf = elem.fake_shape()->boundary_face();
           int i_dim = bf/2;
           bool i_sign = bf%2;
-          bool matched = false;
-          for (int i_vert = 0; i_vert < 8; ++i_vert) if (i_vert/math::pow(2, 2 - i_dim)%2 == i_sign) {
-            matched = matched || elem.fake_shape()->vertex(i_vert).snapped_edge != -1;
-          }
-          for (int i_edge = 0; i_edge < 4; ++i_edge) {
-            if (elem.fake_shape()->boundary_face_3d()->edge(i_edge).glued()) {
-              for (int i_vert = 0; i_vert < 2; ++i_vert) {
-                const auto& edge = elem.fake_shape()->boundary_face_3d()->edge(i_edge).glued_to();
-                matched = matched || edge->vertex(i_vert).snapped_edge != -1;
-              }
-            }
-          }
-          if (!matched) continue;
+          if (!is_matched(*elem.fake_shape())) continue;
           std::vector<Int> matched_to(4);
           for (int i_edge = 0; i_edge < 4; ++i_edge) {
             auto& edge = elem.fake_shape()->boundary_face_3d()->edge(i_edge);
@@ -907,19 +931,6 @@ void Accessible_mesh::_fit_surface() {
             }
           }
           if (has_extrude) {
-            for (int i_side = 0; i_side < 2; ++i_side) {
-              for (int i_elem = 0; i_elem < n_fine; ++i_elem) printers::error(get_i_face(*old_elements[i_side][i_elem]), " ");
-              printers::error("; ");
-            }
-            for (int i_side = 0; i_side < 2; ++i_side) {
-              for (int i_elem = 0; i_elem < n_fine; ++i_elem) printers::error(old_elements[i_side][i_elem], " ");
-              printers::error("; ");
-            }
-            for (int i_side = 0; i_side < 2; ++i_side) {
-              for (int i_elem = 0; i_elem < n_fine; ++i_elem) printers::error(new_elements[i_side][i_elem], " ");
-              printers::error("; ");
-            }
-            printers::error("\n");
             HEXED_ASSERT(any_connected == all_connected,
                          "If any of the elements are already connected then they all must be.")
             if (!any_connected) _connect(new_elements, dir, "secondary hanging replacment");

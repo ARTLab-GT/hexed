@@ -583,8 +583,20 @@ void Solver::calc_jacobian() {
     Array<double> nrml1 = temp_storage(0, params.n_dim)*(con.face(1).nominal_area()*math::sign(!dir.flip_normal(1)));
     double error = (nrml0 - nrml1).norm()/con.face(0).nominal_area();
     if (!(error < 1e-8)) {
-      printers::error("normal mismatch (error = ", error, "): ", dir, "\n", nrml0, nrml1,
-                      "nominal area = ", con.face(0).nominal_area());
+      std::string message = str_cat("normal mismatch (error = ", error, "): ", dir, "\n", nrml0, nrml1,
+                                    "nominal area = ", con.face(0).nominal_area(),
+                                    "\nface0 associated with ", con.face(0).association_descript(),
+                                    "\nface1 associated with ", con.face(1).association_descript(),
+                                    "\nrank ", world_rank(),
+                                    "\n");
+      if (!bad) {
+        for (int i_side = 0; i_side < 2; ++i_side) {
+          Element* elem = con.face(i_side).find_element();
+          if (elem) elem->shape().visualize("default", str_cat("bad_elem", i_side, "_rank", world_rank()));
+          message += str_cat(elem, " ");
+        }
+      }
+      printers::error(message, "\n\n");
       bad = true;
     }
   }
