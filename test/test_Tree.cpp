@@ -1055,7 +1055,7 @@ TEST_CASE("Tree") {
                    graft1->children()[3]->unique_children()[0],
                    graft1->children()[3]->unique_children()[1],
                  }));
-    tree.delete_grafts(); // `graft0` and `graft1` now invalid
+    container.delete_grafts(); // `graft0` and `graft1` now invalid
     tree.children()[1]->unrefine(0);
     REQUIRE(tree.children()[0]->info().find_neighbor(2).address() == nullptr);
     graft0 = tree.children()[1]->graft(hexed::Array<int>::make(0, 1), hexed::Array<hexed::Int>::make(-1, 1));
@@ -1579,7 +1579,7 @@ TEST_CASE("Tree") {
                 REQUIRE(graft->children()[inds[1][i]]->info().find_neighbor(dir.i_face(1)).address()
                         == tree.children()[inds[0][i]]);
               }
-              tree.delete_grafts();
+              container3.delete_grafts();
             }
           }
         }
@@ -1639,7 +1639,7 @@ TEST_CASE("Tree") {
       REQUIRE(graft2->children()[3]->info().find_neighbor(3).address() == tree.children()[3]);
       REQUIRE(graft2->children()[6]->info().find_neighbor(3).address() == tree.children()[2]);
       REQUIRE(graft2->children()[7]->info().find_neighbor(3).address() == tree.children()[2]);
-      tree.visualize("default", "original_tree");
+      container_orig.visualize("default", "original_tree");
 
       REQUIRE(tree.total_index() == 0);
       REQUIRE(tree.n_total() == 24);
@@ -1669,13 +1669,12 @@ TEST_CASE("Tree") {
       REQUIRE(tree.children()[3]->n_total() == 1);
       REQUIRE(tree.children()[7]->total_index() == 23);
       REQUIRE(tree.children()[7]->n_total() == 1);
-      REQUIRE(tree.find_index(0) == &tree);
-      REQUIRE(tree.find_index(5) == tree.children()[1]->unique_children()[0]->unique_children()[1]);
-      REQUIRE(tree.find_index(2) == tree.children()[1]);
-      REQUIRE(tree.children()[1]->find_index(5) == tree.children()[1]->unique_children()[0]->unique_children()[1]);
-      REQUIRE(tree.find_index(7) == graft1);
-      REQUIRE(tree.find_index(24) == nullptr);
-      REQUIRE(tree.children()[2]->find_index(5) == nullptr);
+      REQUIRE(container_orig.find_index(0) == &tree);
+      REQUIRE(container_orig.find_index(5) == tree.children()[1]->unique_children()[0]->unique_children()[1]);
+      REQUIRE(container_orig.find_index(2) == tree.children()[1]);
+      REQUIRE(container_orig.find_index(5) == tree.children()[1]->unique_children()[0]->unique_children()[1]);
+      REQUIRE(container_orig.find_index(7) == graft1);
+      REQUIRE(container_orig.find_index(24) == nullptr);
       tree.children()[2]->set_status(3);
 
       if (hexed::world_size() > 0) container_orig.send(*tree.children()[1], 1);
@@ -1684,7 +1683,7 @@ TEST_CASE("Tree") {
       container_copy.read("test");
       if (hexed::world_size() > 0) container_copy.recv(1);
       hexed::Tree& tree_copy = container_copy.front();
-      tree_copy.visualize("default", "reconstructed_tree");
+      container_copy.visualize("default", "reconstructed_tree");
       REQUIRE(tree_copy.n_dim == 3);
       REQUIRE(tree_copy.nominal_size() == Catch::Approx(.6));
       REQUIRE_THAT(tree_copy.origin(), Catch::Matchers::RangeEquals(hexed::Mat<3>{-.1, -.2, -.3},

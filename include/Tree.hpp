@@ -234,14 +234,22 @@ class Tree : public Mortal {
     Int size() const;
     void update_indices();
     void delete_local_graft(Tree& t);
+    //! \details If `before` ever returns `true`, recursion will be aborted
+    //! (no further descendents of that tree will be traversed).
+    //! Traversal of subsequent tree branches not descended from that tree will continue.
+    void traverse_some(std::function<bool(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
+                       bool include_fake = false);
     void traverse(std::function<void(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
                   bool include_fake = false);
-    void traverse(Tree&, std::function<void(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
-                  bool include_fake = false);
     Tree* find_index(Int index);
+    void visualize(std::string format, std::string name);
+    //! \brief Deletes and disconnects all grafted trees, including their descendent. Can only be called on the root.
+    void delete_grafts();
     private:
     void _update_inds(Int& n_recv, Int& i_elem, Tree&);
     void _delete_local_graft(Tree& t);
+    void _traverse(Tree&, std::function<bool(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
+                   bool include_fake = false);
     int _n_dim;
     Dynamic_window _dyn_win;
     std::map<Mpi_ptr, std::shared_ptr<Tree>> _trees;
@@ -451,8 +459,6 @@ class Tree : public Mortal {
   Tree* graft(Array<int> ref_level, Array<Int> coords);
   void connect(std::array<std::vector<Tree*>, 2>, Connection_direction);
   void connect(std::array<Tree*, 2>, Connection_direction);
-  //! \brief Deletes and disconnects all grafted trees, including their descendent. Can only be called on the root.
-  void delete_grafts();
   //!\}
 
   //! \name traversing functions
@@ -467,10 +473,6 @@ class Tree : public Mortal {
    * You are only guaranteed to get _an_ element that contains the point.
    */
   Tree* find_leaf(Mat<> nominal_position);
-  //! \brief Finds a `Tree` instance with a specific total or leaf index.
-  //! \details If there is not tree with the specified index descended from `this`, returns `nullptr`.
-  Tree* find_index(Int index);
-  void visualize(std::string format, std::string name);
   //!\}
 
   /*! \name flood fill algorithm
@@ -507,13 +509,6 @@ class Tree : public Mortal {
   //
   //! \brief Converts between face indices and neighbor search directions.
   static Array<int> get_direction(int i_face, int n_dim);
-  //! \brief Calls `task` on every tree in index order.
-  //! \details If `include_fake` is `true`, this will include certain "fake trees"
-  //! which are automatically created to facilitate hanging-node graft connections
-  //! but are not assigned `total_index` values or accessible by neighbor-finding algorithms.
-  //! By default, these trees are skipped.
-  void traverse(std::function<void(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
-                bool include_fake = false);
 
   private:
   struct _Transformation {

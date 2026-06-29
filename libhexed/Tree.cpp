@@ -699,6 +699,21 @@ void Tree::Container::check_tree_pointers(std::map<Mpi_ptr, int>* send_record) {
       }
     }
   }, [](Tree&){}, true);
+  traverse([&](Tree& tree) {
+    Address tree_addr(tree);
+    for (int i_ptr = 0; i_ptr < n_Mpi_ptr(_n_dim); ++i_ptr) {
+      Address neighbor_addr = tree._storage.reader().get_address(i_ptr);
+      if (!neighbor_addr) continue;
+      Info neighbor_info = neighbor_addr.info();
+      bool found = false;
+      for (int j_ptr = 0; j_ptr < n_Mpi_ptr(_n_dim); ++j_ptr) {
+        if (neighbor_info->get_address(j_ptr) == tree_addr) {found = true; break;}
+      }
+      HEXED_ASSERT(found, str_cat("Tree ", tree_addr, " has pointer to ", neighbor_addr,
+                                  " in role ", Mpi_ptr_role(_n_dim, i_ptr),
+                                  " but that tree has no pointer back."))
+    }
+  }, [](Tree&){}, true);
   printers::log("end check_tree_pointers\n");
 }
 
@@ -1186,14 +1201,6 @@ Tree& Tree::Container::recv(int rank) {
   #else
   HEXED_THROW("Sending trees requires MPI.") throw;
   #endif
-}
-
-Tree* Tree::Container::find_index(Int index) {
-  for (auto& pair : _trees) {
-    Tree* tree = pair.second->find_index(index);
-    if (tree) return tree;
-  }
-  return nullptr;
 }
 
 Array<int> Tree::Reader::ref_level() const {
@@ -1778,27 +1785,76 @@ void Tree::Container::_delete_local_graft(Tree& t) {
 
 void Tree::Container::traverse(std::function<void(Tree&)> before, std::function<void(Tree&)> after,
                                bool include_fake) {
+  traverse_some([&before](Tree& t){before(t); return false;}, after, include_fake);
+}
+
+void Tree::Container::traverse_some(std::function<bool(Tree&)> before, std::function<void(Tree&)> after,
+                                    bool include_fake) {
   // all this is designed to work with `send` without creating lingering `shared_ptr`s
   // or accessing dangling references
   std::vector<Address> to_process;
   for (auto& pair : _trees) to_process.emplace_back(*pair.second);
-  for (Address& addr : to_process) traverse(addr.local(), before, after, include_fake);
+  for (Address& addr : to_process) _traverse(addr.local(), before, after, include_fake);
 }
 
-void Tree::Container::traverse(Tree& tree, std::function<void(Tree&)> before, std::function<void(Tree&)> after,
+void Tree::Container::delete_grafts() {
+  auto task = [](Tree& t) {
+    for (int i_face = 0; i_face < 2*t.n_dim; ++i_face) t._set_connection(i_face, {});
+    t._storage.set_graft_child(Address());
+  };
+  traverse([](Tree&){}, task, true);
+}
+
+Tree* Tree::Container::find_index(Int index) {
+  Tree* found = nullptr;
+  auto test_index = [&found, index](Tree& t){
+    if (found) return true;
+    Int i = t.info()->total_index();
+    Int n = t.info()->n_total();
+    if (index < i || index >= i + n) return true;
+    if (t.info()->total_index() == index) found = &t;
+    return false;
+  };
+  traverse_some(test_index);
+  return found;
+}
+
+void Tree::Container::visualize(std::string format, std::string name) {
+  Int n_trees = 0;
+  traverse([&n_trees](Tree& t){++n_trees;});
+  auto vis = Visualizer::create(format, _n_dim, _n_dim, name, {}, 0., Visualizer::block, false, n_trees,
+                                2, 0, 0);
+  std::vector<Int> shape(_n_dim, 2);
+  shape.insert(shape.begin(), _n_dim);
+  auto task = [&vis, shape](Tree& t) {
+    Array<double> pos(shape);
+    for (int i_point = 0; i_point < t._n_vert(); ++i_point) {
+      for (int i_dim = 0; i_dim < t.n_dim; ++i_dim) {
+        int rc = math::row_coordinate(t.n_dim, 2, i_dim, i_point);
+        pos(i_dim)[i_point] = t.nominal_position()[i_dim] + rc*t.nominal_shape()[i_dim];
+      }
+    }
+    vis->write_block(pos, Array<double>({}));
+  };
+  traverse(task);
+}
+
+void Tree::Container::_traverse(Tree& tree, std::function<bool(Tree&)> before, std::function<void(Tree&)> after,
                                bool include_fake) {
   Info info = tree.info();
-  if (include_fake || !info->is_fake()) before(tree);
-  if (!info->is_fake()) {
-    for (Address child : info.unique_children()) {
-      if (child.is_local()) traverse(child.local(), before, after, include_fake);
+  bool halt = false;
+  if (include_fake || !info->is_fake()) halt = before(tree);
+  if (!halt) {
+    if (!info->is_fake()) {
+      for (Address child : info.unique_children()) {
+        if (child.is_local()) _traverse(child.local(), before, after, include_fake);
+      }
     }
+    Address gc = info->graft_child();
+    if (gc.is_local()) _traverse(gc.local(), before, after, include_fake);
   }
-  Address gc = info->graft_child();
-  if (gc.is_local()) traverse(gc.local(), before, after, include_fake);
   if (include_fake || !info->is_fake()) after(tree);
 }
-
 
 std::array<std::vector<Element*>, 2> Tree::Connection_neighbors::elements() {
   std::array<std::vector<Element*>, 2> elems;
@@ -1982,30 +2038,6 @@ Tree* Tree::graft(Array<int> ref_level, Array<Int> coords) {
   return g.get();
 }
 
-void Tree::delete_grafts() {
-  auto task = [](Tree& t) {
-    for (int i_face = 0; i_face < 2*t.n_dim; ++i_face) t._set_connection(i_face, {});
-    t._storage.set_graft_child(Address());
-  };
-  traverse([](Tree&){}, task, true);
-}
-
-void Tree::traverse(std::function<void(Tree&)> before, std::function<void(Tree&)> after, bool include_fake) {
-  before(*this);
-  if (_storage.has_children()) {
-    for (int i_child = 0; i_child < _n_vert(); ++i_child) if (_storage.reader().child_addr(i_child).is_local()) {
-      bool already_done = false;
-      for (int j_child = 0; j_child < i_child; ++j_child) {
-        already_done = already_done || _storage.reader().child_addr(j_child) == _storage.reader().child_addr(i_child);
-      }
-      if (!already_done) _storage.child_ptr(i_child)->traverse(before, after, include_fake);
-    }
-  }
-  Address gc = include_fake ? _storage.reader().graft_child() : info().real_graft_child().address();
-  if (gc.is_local()) gc.local().traverse(before, after, include_fake);
-  after(*this);
-}
-
 Tree::Connection Tree::_get_connection(int i_face) {
   return _storage.reader().connection(i_face);
 }
@@ -2157,44 +2189,6 @@ Tree* Tree::find_leaf(Mat<> nom_pos) {
     if (leaf) return leaf;
   }
   return this;
-}
-
-Tree* Tree::find_index(Int index) {
-  Int i = _storage.reader().total_index();
-  Int n = _storage.reader().n_total();
-  if (index < i || index >= i + n) return nullptr;
-  if (index == i) return this;
-  for (Address c : info().unique_children()) {
-    if (c.is_local()) {
-      Tree* result = c.local().find_index(index);
-      if (result) return result;
-    }
-  }
-  Address graft_child = info().real_graft_child().address();
-  if (graft_child.is_local()) return graft_child.local().find_index(index);
-  return nullptr;
-}
-
-void Tree::visualize(std::string format, std::string name) {
-  auto vis = Visualizer::create(format, n_dim, n_dim, name, {}, 0., Visualizer::block, false, (Int)n_total(), 2, 0, 0);
-  Int n_written = 0;
-  std::vector<Int> shape(n_dim, 2);
-  shape.insert(shape.begin(), n_dim);
-  auto task = [&vis, &n_written, shape](Tree& t) {
-    ++n_written;
-    Array<double> pos(shape);
-    for (int i_point = 0; i_point < t._n_vert(); ++i_point) {
-      for (int i_dim = 0; i_dim < t.n_dim; ++i_dim) {
-        int rc = math::row_coordinate(t.n_dim, 2, i_dim, i_point);
-        pos(i_dim)[i_point] = t.nominal_position()[i_dim] + rc*t.nominal_shape()[i_dim];
-      }
-    }
-    vis->write_block(pos, Array<double>({}));
-  };
-  traverse(task);
-  for (; n_written < n_total(); ++n_written) {
-    vis->write_block(Array<double>::make_uniform(shape, 0.), Array<double>({}));
-  }
 }
 
 int Tree::get_status() {

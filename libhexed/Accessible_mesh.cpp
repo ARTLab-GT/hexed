@@ -1964,11 +1964,7 @@ void Accessible_mesh::connect_new() {
                             n->ref_level(), "coords = ", n->coords(), "");
           }
           printers::error("\n");
-          _container.traverse([](Tree& tree) {
-            if (!tree.info().parent().is_local()) {
-              tree.visualize("default", str_cat("tree_branch", &tree, "_rank", world_rank()));
-            }
-          });
+          _container.visualize("default", str_cat("tree_rank", world_rank()));
           bad = true;
           continue;
         }
@@ -2910,7 +2906,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
       if (elems[i_elem].is_extruded()) elems[i_elem].record = 2;
     }
     purge();
-    _tree->delete_grafts();
+    _container.delete_grafts();
     int n_orig [2];
     // count how many elements there are before adding, so we know where the new ones start
     for (bool is_deformed : {0, 1}) n_orig[is_deformed] = _dereferenced_elems[is_deformed].size();
@@ -3059,7 +3055,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
           }
         }
       };
-      _tree->traverse(task);
+      _container.traverse(task);
       for (bool is_deformed : {0, 1}) refine_by_record(is_deformed, 0, _dereferenced_elems[is_deformed].size());
     } while (changed);
     purge();
