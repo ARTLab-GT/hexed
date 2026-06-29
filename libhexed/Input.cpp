@@ -312,6 +312,7 @@ std::vector<std::shared_ptr<Flow_bc>> Input::make_extremal_bcs() {
 }
 
 void Input::update() {
+  HEXED_ASSERT(inter.variables->get<int>("final_meshing_done"), "Meshing has not been completed.")
   bool avw = inter.variables->get<int>("capture_shocks");
   bool avc = inter.variables->get<double>("art_visc_constant") > 0;
   bool be = !inter.variables->get<int>("steady") && inter.variables->get<int>("implicit");

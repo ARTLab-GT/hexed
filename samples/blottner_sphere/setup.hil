@@ -31,4 +31,4 @@ contour2 = {wall_distance - 1e-4}
 working_dir = {hexed_out_setup}
 vis_field_vars = vis_field_vars + {uncertainy = uncertainty; snapping_problem = snapping_problem;}
 
-$setup
+$setup_restart

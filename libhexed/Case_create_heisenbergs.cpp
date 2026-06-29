@@ -212,7 +212,10 @@ void hexed::Case::_create_heisenbergs() {
   });
 
   /*"
-   * Creates the mesh, performs initial refinement, and incorporates the surface geometry.
+   * First phase of meshing.
+   * Creates the mesh, performs initial refinement, and incorporates the surface geometry,
+   * but does not perform the final refinement sweeps or initialize wall distance
+   * (which is performed by \ref mesh_final).
    * You can define 0 or more string variables named `geom0`, `geom1`, `geom2`, ...
    * containing paths to geometry definition files.
    * Paths can be absolute or relative to execution directory (not \ref working_dir).
@@ -237,8 +240,10 @@ void hexed::Case::_create_heisenbergs() {
    *   Units are read from the file and converted.
    *   Files must be in ASCII format (there is also a binary format, although this is less common).
    *   Both GNU/Linux and Windows line endings are accepted.
+   * \attention After `mesh_initial`, you must call \ref mesh_final to finish meshing before you can solve.
+   * \note `mesh_initial` is benefits significantly from multithreading, but not from MPI.
   "*/
-  _create_heisenberg<std::string>("mesh", true, [this]() {
+  _create_heisenberg<std::string>("mesh_initial", true, [this]() {
     if (world_rank() == 0) {
       printers::info("Meshing...\n");
       auto refine_isotropic = [&](std::string short_name, std::string long_name, bool bbox, bool newline) {
@@ -289,10 +294,6 @@ void hexed::Case::_create_heisenbergs() {
       _solver().mesh().balance_load();
     }
     _solver().calc_jacobian();
-    if (_vari("capture_shocks")) {
-      _solver().init_wall_dist();
-      _solver().update_wall_dist(_vari("wall_dist_iters_initial"));
-    }
     Int n_elem = _solver().mesh().n_elements();
     #if HEXED_USE_MPI
     {
@@ -300,6 +301,22 @@ void hexed::Case::_create_heisenbergs() {
       MPI_Reduce(&sendbuf, &n_elem, 1, mpi_Int, MPI_SUM, 0, MPI_COMM_WORLD);
     }
     #endif
+    _input.inter.variables->assign<int>("initial_meshing_done", true);
+    return "";
+  });
+
+  /*"
+   * Performs final refinement sweeps and computes wall distance if necessary.
+   * This must be performed after \ref mesh_initial and before \ref update.
+   * This benefits significantly from MPI but not from multithreading.
+  "*/
+  _create_heisenberg<std::string>("mesh_final", true, [this]() {
+    HEXED_ASSERT(_vari("initial_meshing_done"), "Must complete `mesh_init` before `mesh_final`.")
+    if (_vari("capture_shocks")) {
+      _solver().init_wall_dist();
+      _solver().update_wall_dist(_vari("wall_dist_iters_initial"));
+    }
+    Int n_elem = 0;
     for (int i_ref = 0 - (_vari("n_dim") == 3); i_ref < _vari("max_final_refine_iters"); ++i_ref) {
       // In 3D there will be one smoothing refinement sweep with no refinement criteria
       // before the final refinement sweeps
@@ -335,6 +352,7 @@ void hexed::Case::_create_heisenbergs() {
     _input.synch_variables();
     _solver().update_preti_iters();
     _solver().print_preti_iters();
+    _input.inter.variables->assign<int>("final_meshing_done", true);
     return "";
   });
 

@@ -159,6 +159,7 @@ initialize = {
     time_stage = 0
     init_monitors
     $write_init
+    initialization_done = true
 }
 
 {"
@@ -187,10 +188,24 @@ solve = {
     println({total wall clock time = } + wall_time + {s = } + format_time(wall_time))
 }
 
+{"
+Performs the portion of setup which doesn't benefit significantly from MPI acceleration (but does benefit from multithreading),
+and then writes to a restart file.
+If you then restart the simulation with \ref restart, it will automatically finish the setup (although calling \ref solve in the same script will not).
+This is more efficient for running on clusters that force threads and MPI ranks to be bound to cores,
+because you can `setup_restart` with multiple threads but one rank and then \ref restart with multiple ranks but no threading.
+"}
+setup_restart = {
+    $start
+    mesh_initial
+    $write_init
+}
+
 {" Performs all the setup that has to be done before \ref solve (notably meshing and flowfield initialization) "}
 setup = {
     $start
-    mesh
+    mesh_initial
+    mesh_final
     $initialize
 }
 
@@ -221,7 +236,11 @@ read_restart = {
     println { done}
     create_solver
     read_mesh
-    hexed_mesh_init = true
+    case0 = {}
+    case1 = {mesh_final}
+    $$({case} + !final_meshing_done)
+    case1 = initialize
+    $$({case} + !initialization_done)
     read_state
     synch_variables
     println {done}
@@ -263,7 +282,6 @@ you __must__ set this variable yourself if \ref steady = \ref false and \ref imp
 "}
 time_step_done = {((unsteady_residual_momentum + unsteady_residual_density + unsteady_residual_energy)/3 < .1*(init_unsteady_residual_momentum + init_unsteady_residual_density + init_unsteady_residual_energy)/3)}
 
-hexed_mesh_init = false
 hexed_failed = false
 
 {"Call this macro (usually from \ref runtime_cmd "runtime_cmd.hil") to gracefully terminate the simulation."}
