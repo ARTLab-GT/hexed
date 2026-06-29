@@ -1953,18 +1953,17 @@ void Accessible_mesh::connect_new() {
         try {
           neighbs = t_info.find_connection_neighbors(i_face);
         } catch (const assert::Exception& e) {
-          t.visualize("default", str_cat("bad_tree_rank", world_rank(), "index", t_info->element_index()));
+          t_info.visualize("default", str_cat("bad_tree_rank", world_rank(), "index", t_info->element_index()));
+          printers::error(e.message(), "\ni_face = ", i_face);
           auto neighb_vec = t_info.find_neighbors(i_face);
           for (int i_neighb = 0; i_neighb < int(neighb_vec.size()); ++i_neighb) {
             auto& n = neighb_vec[i_neighb];
             printers::info("elem index: ", n->element_index(), " ", n->coords(), "\n");
-            if (n.address().is_local()) {
-              n.address().local().visualize("default", str_cat("bad_neighbor", i_neighb));
-            } else {
-              printers::error("bad_neighbor", i_neighb, ": rank = ", n.address().rank(), "; ref level = ",
-                              n->ref_level(), "; coords = ", n->coords(), ";\n");
-            }
+            n.visualize("default", str_cat("bad_neighbor_rank", world_rank(), "_n", i_neighb));
+            printers::error("bad_neighbor", i_neighb, ": rank = ", n.address().rank(), "\nref level = ",
+                            n->ref_level(), "coords = ", n->coords(), "");
           }
+          printers::error("\n");
           _container.traverse([](Tree& tree) {
             if (!tree.info().parent().is_local()) {
               tree.visualize("default", str_cat("tree_branch", &tree, "_rank", world_rank()));
@@ -2012,7 +2011,7 @@ void Accessible_mesh::connect_new() {
     }
   }
   if (is_distributed()) world_barrier();
-  HEXED_ASSERT(!bad, "bad")
+  HEXED_ASSERT(!bad, "At least one neighbor search failed.")
 
   #if HEXED_USE_MPI
   if (is_distributed()) {
@@ -3324,6 +3323,7 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
     surf_geom = geometry;
   }
   _container.read(file_name);
+  _container.check_tree_pointers();
   int has_elems = bool(_container.size());
   if (has_elems) {
     _tree = _container.find_index(0); // make `_tree` the root iff we have it
