@@ -345,7 +345,6 @@ void hexed::Case::_create_heisenbergs() {
       n_elem = result.n_elements;
       if (i_ref >= 0 && result.changed == false) break;
     }
-    _input.inter.variables->assign("hexed_mesh_init", 1);
     _input.inter.variables->assign<int>("n_elements", n_elem);
     if (world_rank() == 0) {
       printers::info.print(true, false,
@@ -713,7 +712,6 @@ void hexed::Case::_create_heisenbergs() {
    *    (where \ref flow_iters defaults to 1 for simulations without shock-capturing).
   "*/
   _create_heisenberg<std::string>("update", true, [this]() {
-    HEXED_ASSERT(_vari("hexed_mesh_init"), "attempt to update flow when mesh has not been created", assert::User_error)
     _input.inter.variables->assign("total_smear_iters", 0);
     _input.update();
     bool needs_monitors = _input.inter.variables->get<int>("steady") || !_input.inter.variables->get<int>("implicit");
