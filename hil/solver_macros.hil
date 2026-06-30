@@ -236,6 +236,8 @@ read_restart = {
     println { done}
     create_solver
     read_mesh
+    n_target_procs = 0
+    balance_load
     case0 = {}
     case1 = {mesh_final}
     $$({case} + !final_meshing_done)

@@ -316,6 +316,7 @@ void hexed::Case::_create_heisenbergs() {
       _solver().init_wall_dist();
       _solver().update_wall_dist(_vari("wall_dist_iters_initial"));
     }
+    world_barrier();
     Int n_elem = 0;
     for (int i_ref = 0 - (_vari("n_dim") == 3); i_ref < _vari("max_final_refine_iters"); ++i_ref) {
       // In 3D there will be one smoothing refinement sweep with no refinement criteria
@@ -323,7 +324,7 @@ void hexed::Case::_create_heisenbergs() {
       // because the initial mesh may trigger the smoothing criteria
       std::vector<std::function<bool(Element&, int)>> crits;
       if (i_ref == -1) {
-        if (world_rank() == 0) printers::info("  Smoothing refinement_sweep... ");
+        if (world_rank() == 0) printers::info("  Smoothing refinement sweep... ");
         crits = {[](Element&, int){return false;}, [](Element&, int){return false;}};
       } else {
         if (world_rank() == 0) printers::info("  Final refinement sweep ", i_ref, "... ");
