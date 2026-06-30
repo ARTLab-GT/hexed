@@ -241,9 +241,9 @@ read_restart = {
     case0 = {}
     case1 = {mesh_final}
     $$({case} + !final_meshing_done)
+    case0 = {read_state}
     case1 = initialize
     $$({case} + !initialization_done)
-    read_state
     synch_variables
     println {done}
     println({    Monitor window: } + monitor_window)
