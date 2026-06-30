@@ -311,6 +311,7 @@ void hexed::Case::_create_heisenbergs() {
    * This benefits significantly from MPI but not from multithreading.
   "*/
   _create_heisenberg<std::string>("mesh_final", true, [this]() {
+    world_barrier();
     HEXED_ASSERT(_vari("initial_meshing_done"), "Must complete `mesh_init` before `mesh_final`.")
     if (_vari("capture_shocks")) {
       _solver().init_wall_dist();
@@ -571,6 +572,7 @@ void hexed::Case::_create_heisenbergs() {
     int n_target = _vari("n_target_procs");
     MPI_Bcast(&n_target, 1, MPI_INT, 0, MPI_COMM_WORLD);
     _solver().mesh().balance_load(n_target);
+    _solver().calc_jacobian();
     #endif
     return "";
   });

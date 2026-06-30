@@ -610,6 +610,7 @@ void Solver::calc_jacobian() {
 }
 
 void Solver::init_wall_dist() {
+  printers::log("start init_wall_dist\n");
   auto& elems = acc_mesh->elements();
   #if !HEXED_USE_MPI
   #pragma omp parallel for
@@ -618,9 +619,11 @@ void Solver::init_wall_dist() {
     Array<double>({params.n_qpoint()}, elems[i_elem].laplacian_av_coef()) = 0.;
     Array<double>({params.n_var, params.n_qpoint()}, elems[i_elem].residual_cache()) = 0.;
   }
+  printers::log("end init_wall_dist\n");
 }
 
 void Solver::update_wall_dist(Int n_iter) {
+  printers::log("start update_wall_dist\n");
   if (world_rank() == 0) printers::info("  Updating wall distance estimate...\n");
   Stopwatch_tree::Starter starter(stopwatch["compute wall distance"]);
   auto state_bc = [&]() {
@@ -684,6 +687,7 @@ void Solver::update_wall_dist(Int n_iter) {
     }
   }
   if (world_rank() == 0) printers::info(" done.\n");
+  printers::log("end update_wall_dist\n");
 }
 
 void Solver::initialize(std::string(expr)) {
