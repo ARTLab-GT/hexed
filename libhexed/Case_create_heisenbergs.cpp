@@ -491,7 +491,8 @@ void hexed::Case::_create_heisenbergs() {
 
   /*"
    * Reads the mesh from a Hexed mesh file (which you can create using \ref write_mesh).
-   * This can be used in place of \ref mesh, but you will still have to call \ref init_state or \ref read_state to initialize the flow state.
+   * This can be used in place of \ref mesh_initial and \ref mesh_final,
+   * but you will still have to call \ref init_state or \ref read_state to initialize the flow state.
    * The file name of the mesh file given by \ref input_data with `.mesh.h5` appended.
   "*/
   _create_heisenberg<std::string>("read_mesh", true, [this]() {
@@ -555,14 +556,14 @@ void hexed::Case::_create_heisenbergs() {
 
   /*"
    * Redistributes the element load equally across the first \ref n_target_procs MPI ranks.
-   * Note that \ref mesh and \ref adapt automatically rebalance the load accross all ranks,
+   * Note that \ref mesh_initial, \ref mesh_final,  and \ref adapt automatically rebalance the load accross all ranks,
    * so usually you do not need to call this yourself.
    * The use case that motivated `balance_load` is to downsize to a smaller number of ranks before calling \ref write
    * so that you can then restart the simulation with fewer compute nodes.
    * Note that the value of `n_target_procs` will persist accross multiple calls to `balance_load` or restarts,
    * but it will only affect the behavior in explicit evaluations of `balance_load`,
    * not the automatic rebalancing that happens after adaptation sweeps.
-   * Must not be called before \ref mesh or \ref read_mesh.
+   * Must not be called before \ref mesh_initial or \ref read_mesh.
    * Note that if your goal is to run iterations with some ranks idle,
    * you will have to explicitly call `balance_load` after every adaptation sweep.
   "*/
