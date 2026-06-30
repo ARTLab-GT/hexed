@@ -18,7 +18,7 @@ whereas others are \ref heisenberg "Heisenberg variables" for which you do not u
 
 A good example of a basic simulation is the oblique shock case located in [samples/oblique_shock](https://github.com/ARTLab-GT/hexed/tree/main/samples/oblique_shock).
 In this directory, you should see two files---`run.hil` is the input script (name and extension are arbitrary),
-and `geom.csv` is a CSV file containing coordinates for a wedge geometry (see \ref mesh for more information).
+and `geom.csv` is a CSV file containing coordinates for a wedge geometry (see \ref mesh_initial for more information).
 To run this case, just type `hexecute run.hil`.
 You should see text output that looks something like:
 ~~~{.unparsed}

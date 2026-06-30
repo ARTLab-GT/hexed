@@ -48,6 +48,8 @@ class Face : public Mortal {
   int mask() const;
   double nominal_area() const;
   Element* find_element();
+  std::string connection_descript() const;
+  std::string association_descript() const;
 
   private:
   Storage_params _params;

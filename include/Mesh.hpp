@@ -54,6 +54,7 @@ class Mesh {
    */
   virtual void set_surface(std::shared_ptr<Surface_geom> geometry, std::shared_ptr<Flow_bc> surface_bc,
                            Eigen::VectorXd flood_fill_start = Eigen::VectorXd::Zero(3)) = 0;
+  virtual void set_uncert() = 0;
   /*! \brief Updates tree mesh based on user-supplied (un)refinement criteria.
    * \details Evaluates `refine_criterion` and `unrefine_criterion` on every element in the tree (if a tree exists).
    * Whenever `refine_criterion` is `true` and `unrefine_criterion` is `false`, that element is refined.
@@ -112,7 +113,6 @@ class Mesh {
   //! \name MPI
   //!\{
   virtual void balance_load(int n_target_procs = 0) = 0;
-  virtual void gather_load() = 0;
   //!\}
 };
 

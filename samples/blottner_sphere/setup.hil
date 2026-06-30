@@ -1,10 +1,10 @@
 n_dim = 3
 reference_length = .0635
 reference_area = pi*reference_length^2
-domain_size = 2*reference_length
-domain_center0 = -reference_length
-domain_center1 =  reference_length
-domain_center2 =  reference_length
+domain_size = 4*reference_length
+domain_center0 = -2*reference_length
+domain_center1 =  2*reference_length
+domain_center2 =  2*reference_length
 flood_fill_start0 = -1.7*reference_length
 flood_fill_start1 =  1.7*reference_length
 flood_fill_start2 =  1.7*reference_length
@@ -13,7 +13,6 @@ extremal_bc10 = {nonpenetration}
 extremal_bc01 = {pressure_outflow}
 geom0 = {quarter.iges}
 max_sharp_reynolds = huge
-max_geom_refine_iters = 0
 
 freestream_temperature = 136.1*rankine
 viscosity_model = air_viscosity
@@ -30,5 +29,6 @@ contour1 = {pos1 - pos2}
 contour2 = {wall_distance - 1e-4}
 
 working_dir = {hexed_out_setup}
+vis_field_vars = vis_field_vars + {uncertainy = uncertainty; snapping_problem = snapping_problem;}
 
-$setup
+$setup_restart

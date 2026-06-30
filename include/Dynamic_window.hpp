@@ -36,6 +36,8 @@ class Dynamic_window {
   inline Int n_gaps() const {return _gaps.size();}
   Int capacity() const;
   inline Int segment_size() const {return _seg_sz;}
+  static void lock(int rank, bool shared);
+  static void unlock(int rank);
 
   private:
   void _allocate();

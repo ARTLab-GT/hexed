@@ -572,6 +572,7 @@ void Solver::calc_jacobian() {
     if (con.inside().is_deformed()) con.ghost().normal() = con.inside().normal();
   }
   // check that all the normals agree on both faces of every connection
+  bool bad = false;
   for (Neighbor_connection& con : acc_mesh->neighbor_connections(1)) {
     auto dir = con.get_direction();
     Array<double> temp_storage = Array<double>::make_uniform({params.n_var, params.n_face_qpoint()}, 0.);
@@ -581,16 +582,35 @@ void Solver::calc_jacobian() {
     Array<double> nrml0 = con.face(0).normal()*(con.face(0).nominal_area()*math::sign(!dir.flip_normal(0)));
     Array<double> nrml1 = temp_storage(0, params.n_dim)*(con.face(1).nominal_area()*math::sign(!dir.flip_normal(1)));
     double error = (nrml0 - nrml1).norm()/con.face(0).nominal_area();
-    HEXED_ASSERT(error < 1e-8,
-                 str_cat("normal mismatch (error = ", error, "): ", dir, "\n", nrml0, nrml1,
-                         "nominal area = ", con.face(0).nominal_area()))
+    if (!(error < 1e-8)) {
+      std::string message = str_cat("normal mismatch (error = ", error, "): ", dir, "\n", nrml0, nrml1,
+                                    "nominal area = ", con.face(0).nominal_area(),
+                                    "\nface0 associated with ", con.face(0).association_descript(),
+                                    "\nface1 associated with ", con.face(1).association_descript(),
+                                    "\nrank ", world_rank(),
+                                    "\n");
+      if (!bad) {
+        for (int i_side = 0; i_side < 2; ++i_side) {
+          Element* elem = con.face(i_side).find_element();
+          if (elem) elem->shape().visualize("default", str_cat("bad_elem", i_side, "_rank", world_rank()));
+          message += str_cat(elem, " ");
+        }
+      }
+      printers::error(message, "\n\n");
+      bad = true;
+    }
   }
   _preti_masks[0]->desired_iters = 1;
   _preti_masks[0]->repeat = true;
   _init_face_state();
+  if (bad) {
+    acc_mesh->visualize("default", _namespace->get<std::string>("working_dir") + "bad_mesh");
+    HEXED_THROW("Face normal mismatch.")
+  }
 }
 
 void Solver::init_wall_dist() {
+  printers::log("start init_wall_dist\n");
   auto& elems = acc_mesh->elements();
   #if !HEXED_USE_MPI
   #pragma omp parallel for
@@ -599,9 +619,11 @@ void Solver::init_wall_dist() {
     Array<double>({params.n_qpoint()}, elems[i_elem].laplacian_av_coef()) = 0.;
     Array<double>({params.n_var, params.n_qpoint()}, elems[i_elem].residual_cache()) = 0.;
   }
+  printers::log("end init_wall_dist\n");
 }
 
 void Solver::update_wall_dist(Int n_iter) {
+  printers::log("start update_wall_dist\n");
   if (world_rank() == 0) printers::info("  Updating wall distance estimate...\n");
   Stopwatch_tree::Starter starter(stopwatch["compute wall distance"]);
   auto state_bc = [&]() {
@@ -665,6 +687,7 @@ void Solver::update_wall_dist(Int n_iter) {
     }
   }
   if (world_rank() == 0) printers::info(" done.\n");
+  printers::log("end update_wall_dist\n");
 }
 
 void Solver::initialize(std::string(expr)) {
@@ -1575,7 +1598,6 @@ bool Solver::fix_nonphysical() {
     stopwatch["fix nonphysical"].pause();
     visualize_field("vtkhdf", str_cat(wd, "nonphysical"), vis_expr);
     if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
-    //{
       visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter), vis_expr);
       _last_fix_vis_iter = total_iter;
     }
@@ -1589,10 +1611,9 @@ bool Solver::fix_nonphysical() {
     if (iter && is_physical()) n_iters = std::min(n_iters, 2*iter);
     else n_iters = std::numeric_limits<int>::max(); // need this again in case the flow was physical before
     if (world_rank() == 0) printers::warn("    nonphysical iteration ", iter, "\n");
-    for (int inner = 0; inner < 100; ++inner, ++iter) smear();
+    for (int inner = 0; inner < 20; ++inner, ++iter) smear();
   }
   if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
-  //{
     std::string wd = _namespace->get<std::string>("working_dir");
     std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
     visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter, "_after"), vis_expr);
