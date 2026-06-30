@@ -236,12 +236,15 @@ read_restart = {
     println { done}
     create_solver
     read_mesh
+    case0 = {}
+    case1 = {read_state}
+    $$({case} + !!initialization_done)
     n_target_procs = 0
     balance_load
     case0 = {}
     case1 = {mesh_final}
     $$({case} + !final_meshing_done)
-    case0 = {read_state}
+    case0 = {}
     case1 = initialize
     $$({case} + !initialization_done)
     synch_variables
