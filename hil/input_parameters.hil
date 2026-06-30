@@ -568,8 +568,7 @@ The default value of `geom_refine_if` will refine elements if their uncertainty 
 \ref geom_rtol * \ref reference_length + \ref geom_atol ,
 unless their refinement level exceeds \ref max_ref_level or their nominal edge length is less than \ref min_elem_size.
 "}
-geom_refine_if = {(uncertainty > (geom_rtol*reference_length + geom_atol)*general_tolerance & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_elem_size)*($size_tolerance))}
-geom_refine_if = {((uncertainty > geom_tol*general_tolerance | snapping_problem) & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_elem_size)*($size_tolerance))}
+geom_refine_if = {((uncertainty > geom_tol*general_tolerance | snapping_problem | (has_wall & nominal_size > ($max_surf_elem_size))) & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_elem_size)}
 {"Coarsening criterion for geometry-based refinement."}
 geom_unrefine_if = {false}
 
@@ -796,13 +795,23 @@ The default value is adequate for almost all cases, but there are rare situation
 heat_flux_coercion = 2.
 
 {"
-When performing geometry-based refinement with \ref geom_refine_if,
+When performing refinement (geometry-based or adaptive)
 elements will not be refined if their nominal edge length is less than this.
 The default value renders this parameter irrelevant for viscous flows
 and sets it to 1% of the \ref reference_length for inviscid flows.
 Note that this is an expression, so if you modify it, be sure to set it to a string.
 "}
-min_elem_size = {(1e-2*reference_length*(viscosity_model == {}))}
+min_elem_size = {(1e-2*reference_length*(viscosity_model == {})*($size_tolerance))}
+
+{"
+Expression defining the maximum nominal size for elements on the surface during geometry refinement.
+Sometimes, for simple geometry, the surface smoothness criteria will be met with a very coarse mesh.
+This causes nearly the entire mesh to consist of deformed elements, which is suboptimal for performance.
+`max_surf_elem_size` prevents this by setting a reasonable upper bound.
+If you set \ref reference_length to an extreme value, you may have to modify this expression.
+\see \ref geom_refine_if
+"}
+max_surf_elem_size = {(0.2*reference_length*($size_tolerance))}
 
 {"
 When performing numerical operations on the surface geometry,
