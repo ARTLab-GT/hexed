@@ -294,7 +294,7 @@ void Accessible_mesh::_fit_surface() {
   _offset_vertices(.01, false);
   {
     printers::info("    Pre-edge-matching mesh optimization...\n");
-    _optimize(1, 10, true);
+    _optimize();
     printers::info("    done\n");
   }
   #pragma omp parallel for
@@ -968,7 +968,7 @@ void Accessible_mesh::_fit_surface() {
   }
   {
     printers::info("    Post-edge-matching mesh optimization...\n");
-    _optimize(1, 10, true);
+    _optimize();
     printers::info("    done\n");
   }
   Int n_failed = 0;
@@ -986,7 +986,7 @@ void Accessible_mesh::_fit_surface() {
   }
   if (n_failed) {
     printers::info("    Snap-failure mitigation optimization...\n");
-    _optimize(1, 10, true);
+    _optimize();
     printers::info("    done\n");
   }
   Int n_total_failure = 0;
@@ -1171,7 +1171,7 @@ void Accessible_mesh::_fit_surface() {
   _container.update_indices();
 }
 
-void Accessible_mesh::_optimize(int min_pow, int max_pow, bool check_snapping) {
+void Accessible_mesh::_optimize() {
   Stopwatch_tree::Starter sw_opt(_stopwatch["update"]["fit surface"]["optimization"]);
   auto verts = _blocks.verts();
   auto bverts = _blocks.boundary_verts();
@@ -1202,7 +1202,6 @@ void Accessible_mesh::_optimize(int min_pow, int max_pow, bool check_snapping) {
   for (auto& vert : bverts) {
     vert.record[2*params.n_dim] = 1;
   }
-  Convergence_monitor obj_monitor(.2);
   Convergence_monitor dist_monitor(.2);
   std::vector<next::Vertex*> mobile_verts;
   for (auto& vert : verts) if (vert.mobile()) mobile_verts.push_back(&vert);
@@ -1219,50 +1218,9 @@ void Accessible_mesh::_optimize(int min_pow, int max_pow, bool check_snapping) {
     objective += next::Vertex::objective(def_elems[i_elem].active_shape());
   }
   double starting_objective = objective;
-  for (Int i_relax = 0;
-       i_relax < 1000 && (i_relax < 30
-                         || (snaps_failed == 0 && ! obj_monitor.converged({.rel=1e-3}, {.rel=1e-2}, {.rel=1e-2}))
-                         || (snaps_failed != 0 && !dist_monitor.converged({.rel=1e-3}, {.rel=1e-2}, {.rel=1e-2})));
-       ++i_relax) {
-    #if 0
-    {
-      auto faces = _blocks.faces_3d();
-      for (auto& f : faces) {
-        for (int i_edge = 0; i_edge < 4; ++i_edge) f.edge(i_edge).reset();
-      }
-      for (auto& f : faces) {
-        for (int i_edge = 0; i_edge < 4; ++i_edge) f.reset();
-      }
-      auto edges = _blocks.edges_2d();
-      #pragma omp parallel for
-      for (auto& e : edges) e.reset();
-      next::Block::visualize("default", "relax_iter" + to_string(i_relax),
-                             _blocks.faces_3d().cast<const next::Block&>(), double(i_relax));
-      std::string fname = "vertex_nearest" + to_string(i_relax);
-      auto vis = Visualizer::create("default", 3, 1, fname, {"snapped_edge", "last_snap_failed", "last_step_rejected"}, (double)i_relax, Visualizer::block);
-      auto vis2 = Visualizer::create("default", 3, 1, "vertex_grad" + to_string(i_relax), {}, (double)i_relax, Visualizer::block);
-      for (auto& vert : verts) if (vert.mobile()) {
-        Array<double> pos({3, 2});
-        Mat<3> p0 = vert.unwarped_point();
-        Mat<3> p1 = _get_snapping_target(vert, p0);
-        for (int i_dim = 0; i_dim < 3; ++i_dim) {
-          pos(i_dim)[0] = p0(i_dim);
-          pos(i_dim)[1] = p1(i_dim);
-        }
-        Array<double> data({3, 2});
-        data(0) = vert.snapped_edge;
-        data(1) = vert.last_snap_failed();
-        data(2) = vert.last_step_rejected();
-        vis->write_block(pos, data);
-        Mat<3> vg = vert.last_grad();
-        for (int i_dim = 0; i_dim < 3; ++i_dim) {
-          pos(i_dim)[1] = p0(i_dim) + vg(i_dim);
-        }
-        vis2->write_block(pos, Array<double>({0, 2}));
-      }
-    }
-    visualize_deformed("default", "elem_mesh" + to_string(i_relax), (double)i_relax);
-    #endif
+  Int snaps_succeeded_iter = std::numeric_limits<Int>::max();
+  for (Int i_relax = 0; i_relax < 1000; ++i_relax) {
+    //visualize_deformed("default", "elem_mesh" + to_string(i_relax), (double)i_relax);
     double total_iters = 0;
     {
       Stopwatch_tree::Starter sw_relax(_stopwatch["update"]["fit surface"]["optimization"]["relaxation"]);
@@ -1341,7 +1299,6 @@ void Accessible_mesh::_optimize(int min_pow, int max_pow, bool check_snapping) {
       for (auto& vert : verts) total_iters += vert.last_improve_iters();
       _stopwatch["update"]["fit surface"]["optimization"]["assessment"].work_units_completed += verts.size();
     }
-    obj_monitor.add_sample(i_relax, objective - starting_objective);
     dist_monitor.add_sample(i_relax, total_dist);
     message = format_str(
       800,
@@ -1356,6 +1313,10 @@ void Accessible_mesh::_optimize(int min_pow, int max_pow, bool check_snapping) {
     if (watch.time() > last_time) {
       last_time += .1;
       printers::info.print(false, true, message);
+    }
+    if (snaps_failed == 0 || dist_monitor.converged({.rel=1e-3}, {.rel=1e-2}, {.rel=1e-2})) {
+      snaps_succeeded_iter = std::min(snaps_succeeded_iter, i_relax);
+      if (i_relax >= snaps_succeeded_iter + 50) break;
     }
   }
   printers::info.print(false, true, message);

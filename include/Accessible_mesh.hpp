@@ -90,7 +90,7 @@ class Accessible_mesh : public Mesh {
                  std::function<double(next::Vertex&, next::Vertex&, next::Edge&)> cost,
                  std::function<void(next::Vertex&)> snap);
   void _fit_surface();
-  void _optimize(int min_pow, int max_pow, bool check_snapping);
+  void _optimize();
 
   public:
   //! \brief how far must the center of an element be from the geometry relative to the nominal size
