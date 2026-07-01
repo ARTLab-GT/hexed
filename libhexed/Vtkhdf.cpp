@@ -2,9 +2,8 @@
 #include <Row_index.hpp>
 #include <math.hpp>
 #include <assert.hpp>
-#include <Eigen/Dense>
+#include <Printer.hpp>
 #if HEXED_USE_MPI
-#include <mpi.h>
 #include <H5FDmpio.h>
 #endif
 
@@ -32,6 +31,7 @@ Vtkhdf::Vtkhdf(int n_dim_geom, int n_dim_topo, std::string file_name,
 , _parallel{parallel}
 , _node_inds(math::pow(2, n_dim_topo), n_dim_topo)
 {
+  printers::log("start construct Vtkhdf\n");
   HEXED_ASSERT(!parallel || HEXED_USE_MPI, "`parallel = true` requires MPI support.")
   HEXED_ASSERT(_n_dim_topo > 0 && _n_dim_topo <= 3, "invalid topological dimensionality")
   HEXED_ASSERT(_n_dim_geom >= 1 && _n_dim_geom <= 3, "invalid geometric dimensionality")
@@ -182,6 +182,7 @@ Vtkhdf::Vtkhdf(int n_dim_geom, int n_dim_topo, std::string file_name,
     }
     H5Gclose(pd);
   }
+  printers::log("end construct Vtkhdf\n");
 }
 
 void Vtkhdf::_write_slice_1d(hid_t dset, hid_t dtype, const void* data, hsize_t local_n, hsize_t file_offset) {
@@ -215,6 +216,7 @@ void Vtkhdf::_write_slice_2d(hid_t dset, hid_t dtype, const void* data, hsize_t 
 }
 
 Vtkhdf::~Vtkhdf() {
+  printers::log("start destroy Vtkhdf\n");
   // write partition metadata
   int rank = 0, nranks = 1;
   #if HEXED_USE_MPI
@@ -247,9 +249,11 @@ Vtkhdf::~Vtkhdf() {
                "total vertices written does not match specification");
   HEXED_ASSERT(_n_cells == _exp_cells,
                "total cells written does not match specification");
+  printers::log("end destroy Vtkhdf\n");
 }
 
 void Vtkhdf::write_block(Array<double> pos, Array<double> vars) {
+  printers::log("start Vtkhdf::write_block\n");
   HEXED_ASSERT(pos.order() == _n_dim_topo + 1, "input arrays have wrong order")
   int row_size = pos.shape()[1];
   if (_row_size > 0) {
@@ -308,6 +312,7 @@ void Vtkhdf::write_block(Array<double> pos, Array<double> vars) {
   _n_conn  += conn.size();
   _n_cells += n_cells_here;
   ++_n_blocks_written;
+  printers::log("end Vtkhdf::write_block\n");
 }
 
 void Vtkhdf::write_unstruct(Array<Int> elements, Array<double> pos, Array<double> vars) {

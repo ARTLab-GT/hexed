@@ -1219,7 +1219,7 @@ void Accessible_mesh::_optimize() {
   }
   double starting_objective = objective;
   Int snaps_succeeded_iter = std::numeric_limits<Int>::max();
-  for (Int i_relax = 0; i_relax < 1000; ++i_relax) {
+  for (Int i_relax = 0; i_relax < 300; ++i_relax) {
     //visualize_deformed("default", "elem_mesh" + to_string(i_relax), (double)i_relax);
     double total_iters = 0;
     {
