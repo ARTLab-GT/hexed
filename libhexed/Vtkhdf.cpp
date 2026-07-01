@@ -112,13 +112,7 @@ Vtkhdf::Vtkhdf(int n_dim_geom, int n_dim_topo, std::string file_name,
   // open/create file
   hid_t fapl = H5Pcreate(H5P_FILE_ACCESS);
   #if HEXED_USE_MPI
-  if (_parallel) {
-    H5Pset_fapl_mpio(fapl, MPI_COMM_WORLD, MPI_INFO_NULL);
-    // require HDF5 >= 1.10: mark all metadata ops as collective so H5Dget_space etc. don't
-    // serialize independently between ranks when called from write_block/write_unstruct
-    H5Pset_all_coll_metadata_ops(fapl, true);
-    H5Pset_coll_metadata_write(fapl, true);
-  }
+  if (_parallel) H5Pset_fapl_mpio(fapl, MPI_COMM_WORLD, MPI_INFO_NULL);
   #endif
   _file = H5Fcreate((_file_name + ".vtkhdf").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, fapl);
   H5Pclose(fapl);
@@ -143,10 +137,10 @@ Vtkhdf::Vtkhdf(int n_dim_geom, int n_dim_topo, std::string file_name,
     H5Aclose(attr); H5Sclose(dsp); H5Tclose(str_type);
   }
 
-  // dataset transfer property list — use collective I/O so all ranks participate in each H5Dwrite
+  // dataset transfer property list — independent I/O so ranks can write different numbers of blocks
   _dxpl = H5Pcreate(H5P_DATASET_XFER);
   #if HEXED_USE_MPI
-  if (_parallel) H5Pset_dxpl_mpio(_dxpl, H5FD_MPIO_COLLECTIVE);
+  if (_parallel) H5Pset_dxpl_mpio(_dxpl, H5FD_MPIO_INDEPENDENT);
   #endif
 
   // helper: create a 1D dataset

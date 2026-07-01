@@ -1806,6 +1806,11 @@ class Vis_evaluator {
     }
     if (world_rank() == 0) printers::info("]");
     printers::log("end visualize ", name, "\n");
+    // synchronize before destroying `visualizer`: with MPIO, H5Fclose is collective and will
+    // deadlock if fast ranks (few elements) reach it while slow ranks are still in write_block
+    #if HEXED_USE_MPI
+    if (parallel) MPI_Barrier(MPI_COMM_WORLD);
+    #endif
   }
 
   private:
