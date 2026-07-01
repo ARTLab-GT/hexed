@@ -1708,7 +1708,7 @@ bool Solver::fix_nonphysical() {
     if (iter && is_physical()) n_iters = std::min(n_iters, 2*iter);
     else n_iters = std::numeric_limits<int>::max(); // need this again in case the flow was physical before
     if (world_rank() == 0) printers::warn("    nonphysical iteration ", iter, "\n");
-    for (int inner = 0; inner < 20; ++inner, ++iter) smear();
+    for (int inner = 0; inner < 100; ++inner, ++iter) smear();
   }
   if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
     std::string wd = _namespace->get<std::string>("working_dir");
