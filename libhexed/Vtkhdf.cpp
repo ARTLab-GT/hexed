@@ -4,6 +4,7 @@
 #include <assert.hpp>
 #include <Printer.hpp>
 #if HEXED_USE_MPI
+#include <mpi.h>
 #include <H5FDmpio.h>
 #endif
 
@@ -111,7 +112,13 @@ Vtkhdf::Vtkhdf(int n_dim_geom, int n_dim_topo, std::string file_name,
   // open/create file
   hid_t fapl = H5Pcreate(H5P_FILE_ACCESS);
   #if HEXED_USE_MPI
-  if (_parallel) H5Pset_fapl_mpio(fapl, MPI_COMM_WORLD, MPI_INFO_NULL);
+  if (_parallel) {
+    H5Pset_fapl_mpio(fapl, MPI_COMM_WORLD, MPI_INFO_NULL);
+    // require HDF5 >= 1.10: mark all metadata ops as collective so H5Dget_space etc. don't
+    // serialize independently between ranks when called from write_block/write_unstruct
+    H5Pset_all_coll_metadata_ops(fapl, true);
+    H5Pset_coll_metadata_write(fapl, true);
+  }
   #endif
   _file = H5Fcreate((_file_name + ".vtkhdf").c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, fapl);
   H5Pclose(fapl);
@@ -136,10 +143,10 @@ Vtkhdf::Vtkhdf(int n_dim_geom, int n_dim_topo, std::string file_name,
     H5Aclose(attr); H5Sclose(dsp); H5Tclose(str_type);
   }
 
-  // dataset transfer property list
+  // dataset transfer property list — use collective I/O so all ranks participate in each H5Dwrite
   _dxpl = H5Pcreate(H5P_DATASET_XFER);
   #if HEXED_USE_MPI
-  if (_parallel) H5Pset_dxpl_mpio(_dxpl, H5FD_MPIO_INDEPENDENT);
+  if (_parallel) H5Pset_dxpl_mpio(_dxpl, H5FD_MPIO_COLLECTIVE);
   #endif
 
   // helper: create a 1D dataset
@@ -168,7 +175,8 @@ Vtkhdf::Vtkhdf(int n_dim_geom, int n_dim_topo, std::string file_name,
   _dset_off   = make_1d(_root, "Offsets", H5T_NATIVE_LONG, hsize_t(global_cells + nranks));
   _dset_types = make_1d(_root, "Types",   H5T_NATIVE_UCHAR, hsize_t(global_cells));
 
-  // cache file-side dataspaces now (collective in PHDF5) so write_block/write_unstruct don't need to
+  // cache file-side dataspaces — all H5Dget_space calls happen here collectively in the constructor,
+  // not per-block in write_block/write_unstruct where ranks may call them a different number of times
   _fspace_points = H5Dget_space(_dset_points);
   _fspace_conn   = H5Dget_space(_dset_conn);
   _fspace_off    = H5Dget_space(_dset_off);
@@ -273,7 +281,7 @@ void Vtkhdf::write_block(Array<double> pos, Array<double> vars) {
     HEXED_ASSERT(vars.shape()[0] == _n_var, "`vars` has wrong number of rows")
     HEXED_ASSERT(pos(0).same_shape(vars(0)), "`pos` and `vars` must have compatible shape")
   }
-  int n_point    = math::pow(row_size, _n_dim_topo);
+  int n_point     = math::pow(row_size, _n_dim_topo);
   int n_elem_vert = math::pow(2, _n_dim_topo);
   int n_cells_here = math::pow(row_size - 1, _n_dim_topo);
 
@@ -299,19 +307,20 @@ void Vtkhdf::write_block(Array<double> pos, Array<double> vars) {
     off.push_back(local_conn + (int)_n_conn); // cumulative within partition
   }
 
-  // build points array (n_point rows × 3 cols)
+  // build points array (n_point rows x 3 cols)
   std::vector<double> pts(n_point * 3);
   for (int i_point = 0; i_point < n_point; ++i_point) {
-    for (int i_dim = 0; i_dim < 3; ++i_dim)
+    for (int i_dim = 0; i_dim < 3; ++i_dim) {
       pts[i_point*3 + i_dim] = (i_dim < _n_dim_geom) ? pos(i_dim)[i_point] : 0.0;
+    }
   }
 
   // write to file
   _write_slice_2d(_dset_points, _fspace_points, H5T_NATIVE_DOUBLE, pts.data(), n_point, _vert_offset + _n_verts);
-  _write_slice_1d(_dset_conn,  _fspace_conn, H5T_NATIVE_LONG,   conn.data(), conn.size(), _conn_offset + _n_conn);
-  // Offsets: write _n_cells_here values at _off_offset + 1 + _n_cells (skip the leading 0 already written)
-  _write_slice_1d(_dset_off,   _fspace_off, H5T_NATIVE_LONG,   off.data(),  off.size(),  _off_offset + 1 + _n_cells);
-  _write_slice_1d(_dset_types, _fspace_types, H5T_NATIVE_UCHAR,  types.data(), types.size(), _cell_offset + _n_cells);
+  _write_slice_1d(_dset_conn,   _fspace_conn,   H5T_NATIVE_LONG,   conn.data(), conn.size(), _conn_offset + _n_conn);
+  // Offsets: write n_cells_here values at _off_offset + 1 + _n_cells (skip the leading 0 already written)
+  _write_slice_1d(_dset_off,    _fspace_off,    H5T_NATIVE_LONG,   off.data(),  off.size(),  _off_offset + 1 + _n_cells);
+  _write_slice_1d(_dset_types,  _fspace_types,  H5T_NATIVE_UCHAR,  types.data(), types.size(), _cell_offset + _n_cells);
   for (int i_var = 0; i_var < _n_var; ++i_var) {
     std::vector<double> vdata(n_point);
     for (int i = 0; i < n_point; ++i) vdata[i] = vars(i_var)[i];
@@ -347,22 +356,23 @@ void Vtkhdf::write_unstruct(Array<Int> elements, Array<double> pos, Array<double
   off.reserve(n_elem);
   int local_conn = 0;
   for (int i_elem = 0; i_elem < n_elem; ++i_elem) {
-    for (int i_vert = 0; i_vert < n_elem_vert; ++i_vert)
+    for (int i_vert = 0; i_vert < n_elem_vert; ++i_vert) {
       conn.push_back(elements(i_elem)[_permutation[i_vert]] + _n_verts);
+    }
     local_conn += n_elem_vert;
     off.push_back(local_conn + (int)(_n_conn)); // absolute within partition
   }
 
   // points
   std::vector<double> pts(n_vert * 3);
-  for (int i = 0; i < n_vert; ++i)
-    for (int d = 0; d < 3; ++d)
-      pts[i*3 + d] = (d < _n_dim_geom) ? pos(d)[i] : 0.0;
+  for (int i = 0; i < n_vert; ++i) {
+    for (int d = 0; d < 3; ++d) pts[i*3 + d] = (d < _n_dim_geom) ? pos(d)[i] : 0.0;
+  }
 
   _write_slice_2d(_dset_points, _fspace_points, H5T_NATIVE_DOUBLE, pts.data(), n_vert, _vert_offset + _n_verts);
-  _write_slice_1d(_dset_conn,  _fspace_conn, H5T_NATIVE_LONG,   conn.data(), conn.size(), _conn_offset + _n_conn);
-  _write_slice_1d(_dset_off,   _fspace_off, H5T_NATIVE_LONG,   off.data(),  off.size(),  _off_offset + 1 + _n_cells);
-  _write_slice_1d(_dset_types, _fspace_types, H5T_NATIVE_UCHAR,  types.data(), types.size(), _cell_offset + _n_cells);
+  _write_slice_1d(_dset_conn,   _fspace_conn,   H5T_NATIVE_LONG,   conn.data(), conn.size(), _conn_offset + _n_conn);
+  _write_slice_1d(_dset_off,    _fspace_off,    H5T_NATIVE_LONG,   off.data(),  off.size(),  _off_offset + 1 + _n_cells);
+  _write_slice_1d(_dset_types,  _fspace_types,  H5T_NATIVE_UCHAR,  types.data(), types.size(), _cell_offset + _n_cells);
   for (int i_var = 0; i_var < _n_var; ++i_var) {
     std::vector<double> vdata(n_vert);
     for (int i = 0; i < n_vert; ++i) vdata[i] = vars(i_var)[i];
