@@ -168,10 +168,16 @@ Vtkhdf::Vtkhdf(int n_dim_geom, int n_dim_topo, std::string file_name,
   _dset_off   = make_1d(_root, "Offsets", H5T_NATIVE_LONG, hsize_t(global_cells + nranks));
   _dset_types = make_1d(_root, "Types",   H5T_NATIVE_UCHAR, hsize_t(global_cells));
 
+  // cache file-side dataspaces now (collective in PHDF5) so write_block/write_unstruct don't need to
+  _fspace_points = H5Dget_space(_dset_points);
+  _fspace_conn   = H5Dget_space(_dset_conn);
+  _fspace_off    = H5Dget_space(_dset_off);
+  _fspace_types  = H5Dget_space(_dset_types);
+
   // write the leading 0 of this partition's Offsets slice
   {
     long zero = 0;
-    _write_slice_1d(_dset_off, H5T_NATIVE_LONG, &zero, 1, _off_offset);
+    _write_slice_1d(_dset_off, _fspace_off, H5T_NATIVE_LONG, &zero, 1, _off_offset);
   }
 
   // PointData datasets
@@ -179,14 +185,14 @@ Vtkhdf::Vtkhdf(int n_dim_geom, int n_dim_topo, std::string file_name,
     hid_t pd = H5Gcreate(_root, "PointData", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
     for (int i = 0; i < _n_var; ++i) {
       _dset_vars.push_back(make_1d(pd, _var_names[i].c_str(), H5T_NATIVE_DOUBLE, hsize_t(global_verts)));
+      _fspace_vars.push_back(H5Dget_space(_dset_vars.back()));
     }
     H5Gclose(pd);
   }
   printers::log("end construct Vtkhdf\n");
 }
 
-void Vtkhdf::_write_slice_1d(hid_t dset, hid_t dtype, const void* data, hsize_t local_n, hsize_t file_offset) {
-  hid_t fspace = H5Dget_space(dset);
+void Vtkhdf::_write_slice_1d(hid_t dset, hid_t fspace, hid_t dtype, const void* data, hsize_t local_n, hsize_t file_offset) {
   hid_t mspace = H5Screate_simple(1, &local_n, nullptr);
   if (local_n > 0) {
     H5Sselect_hyperslab(fspace, H5S_SELECT_SET, &file_offset, nullptr, &local_n, nullptr);
@@ -194,11 +200,10 @@ void Vtkhdf::_write_slice_1d(hid_t dset, hid_t dtype, const void* data, hsize_t 
     H5Sselect_none(fspace); H5Sselect_none(mspace);
   }
   H5Dwrite(dset, dtype, mspace, fspace, _dxpl, data);
-  H5Sclose(mspace); H5Sclose(fspace);
+  H5Sclose(mspace);
 }
 
-void Vtkhdf::_write_slice_2d(hid_t dset, hid_t dtype, const void* data, hsize_t rows, hsize_t file_row_offset) {
-  hid_t fspace = H5Dget_space(dset);
+void Vtkhdf::_write_slice_2d(hid_t dset, hid_t fspace, hid_t dtype, const void* data, hsize_t rows, hsize_t file_row_offset) {
   hid_t mspace;
   if (rows > 0) {
     hsize_t mdims[2] = {rows, 3};
@@ -212,7 +217,7 @@ void Vtkhdf::_write_slice_2d(hid_t dset, hid_t dtype, const void* data, hsize_t 
     H5Sselect_none(fspace); H5Sselect_none(mspace);
   }
   H5Dwrite(dset, dtype, mspace, fspace, _dxpl, data);
-  H5Sclose(mspace); H5Sclose(fspace);
+  H5Sclose(mspace);
 }
 
 Vtkhdf::~Vtkhdf() {
@@ -224,14 +229,19 @@ Vtkhdf::~Vtkhdf() {
   #endif
   {
     long n_pts = _exp_verts, n_cells = _exp_cells, n_conn = _exp_conn;
-    hid_t dset;
-    dset = H5Dopen(_root, "NumberOfPoints",          H5P_DEFAULT);
-    _write_slice_1d(dset, H5T_NATIVE_LONG, &n_pts,   1, rank); H5Dclose(dset);
-    dset = H5Dopen(_root, "NumberOfCells",           H5P_DEFAULT);
-    _write_slice_1d(dset, H5T_NATIVE_LONG, &n_cells, 1, rank); H5Dclose(dset);
-    dset = H5Dopen(_root, "NumberOfConnectivityIds", H5P_DEFAULT);
-    _write_slice_1d(dset, H5T_NATIVE_LONG, &n_conn,  1, rank); H5Dclose(dset);
+    hid_t dset, fspace;
+    dset = H5Dopen(_root, "NumberOfPoints",          H5P_DEFAULT); fspace = H5Dget_space(dset);
+    _write_slice_1d(dset, fspace, H5T_NATIVE_LONG, &n_pts,   1, rank); H5Sclose(fspace); H5Dclose(dset);
+    dset = H5Dopen(_root, "NumberOfCells",           H5P_DEFAULT); fspace = H5Dget_space(dset);
+    _write_slice_1d(dset, fspace, H5T_NATIVE_LONG, &n_cells, 1, rank); H5Sclose(fspace); H5Dclose(dset);
+    dset = H5Dopen(_root, "NumberOfConnectivityIds", H5P_DEFAULT); fspace = H5Dget_space(dset);
+    _write_slice_1d(dset, fspace, H5T_NATIVE_LONG, &n_conn,  1, rank); H5Sclose(fspace); H5Dclose(dset);
   }
+  H5Sclose(_fspace_points);
+  H5Sclose(_fspace_conn);
+  H5Sclose(_fspace_off);
+  H5Sclose(_fspace_types);
+  for (hid_t s : _fspace_vars) H5Sclose(s);
   H5Dclose(_dset_points);
   H5Dclose(_dset_conn);
   H5Dclose(_dset_off);
@@ -297,15 +307,15 @@ void Vtkhdf::write_block(Array<double> pos, Array<double> vars) {
   }
 
   // write to file
-  _write_slice_2d(_dset_points, H5T_NATIVE_DOUBLE, pts.data(), n_point, _vert_offset + _n_verts);
-  _write_slice_1d(_dset_conn,  H5T_NATIVE_LONG,   conn.data(), conn.size(), _conn_offset + _n_conn);
+  _write_slice_2d(_dset_points, _fspace_points, H5T_NATIVE_DOUBLE, pts.data(), n_point, _vert_offset + _n_verts);
+  _write_slice_1d(_dset_conn,  _fspace_conn, H5T_NATIVE_LONG,   conn.data(), conn.size(), _conn_offset + _n_conn);
   // Offsets: write _n_cells_here values at _off_offset + 1 + _n_cells (skip the leading 0 already written)
-  _write_slice_1d(_dset_off,   H5T_NATIVE_LONG,   off.data(),  off.size(),  _off_offset + 1 + _n_cells);
-  _write_slice_1d(_dset_types, H5T_NATIVE_UCHAR,  types.data(), types.size(), _cell_offset + _n_cells);
+  _write_slice_1d(_dset_off,   _fspace_off, H5T_NATIVE_LONG,   off.data(),  off.size(),  _off_offset + 1 + _n_cells);
+  _write_slice_1d(_dset_types, _fspace_types, H5T_NATIVE_UCHAR,  types.data(), types.size(), _cell_offset + _n_cells);
   for (int i_var = 0; i_var < _n_var; ++i_var) {
     std::vector<double> vdata(n_point);
     for (int i = 0; i < n_point; ++i) vdata[i] = vars(i_var)[i];
-    _write_slice_1d(_dset_vars[i_var], H5T_NATIVE_DOUBLE, vdata.data(), n_point, _vert_offset + _n_verts);
+    _write_slice_1d(_dset_vars[i_var], _fspace_vars[i_var], H5T_NATIVE_DOUBLE, vdata.data(), n_point, _vert_offset + _n_verts);
   }
 
   _n_verts += n_point;
@@ -349,14 +359,14 @@ void Vtkhdf::write_unstruct(Array<Int> elements, Array<double> pos, Array<double
     for (int d = 0; d < 3; ++d)
       pts[i*3 + d] = (d < _n_dim_geom) ? pos(d)[i] : 0.0;
 
-  _write_slice_2d(_dset_points, H5T_NATIVE_DOUBLE, pts.data(), n_vert, _vert_offset + _n_verts);
-  _write_slice_1d(_dset_conn,  H5T_NATIVE_LONG,   conn.data(), conn.size(), _conn_offset + _n_conn);
-  _write_slice_1d(_dset_off,   H5T_NATIVE_LONG,   off.data(),  off.size(),  _off_offset + 1 + _n_cells);
-  _write_slice_1d(_dset_types, H5T_NATIVE_UCHAR,  types.data(), types.size(), _cell_offset + _n_cells);
+  _write_slice_2d(_dset_points, _fspace_points, H5T_NATIVE_DOUBLE, pts.data(), n_vert, _vert_offset + _n_verts);
+  _write_slice_1d(_dset_conn,  _fspace_conn, H5T_NATIVE_LONG,   conn.data(), conn.size(), _conn_offset + _n_conn);
+  _write_slice_1d(_dset_off,   _fspace_off, H5T_NATIVE_LONG,   off.data(),  off.size(),  _off_offset + 1 + _n_cells);
+  _write_slice_1d(_dset_types, _fspace_types, H5T_NATIVE_UCHAR,  types.data(), types.size(), _cell_offset + _n_cells);
   for (int i_var = 0; i_var < _n_var; ++i_var) {
     std::vector<double> vdata(n_vert);
     for (int i = 0; i < n_vert; ++i) vdata[i] = vars(i_var)[i];
-    _write_slice_1d(_dset_vars[i_var], H5T_NATIVE_DOUBLE, vdata.data(), n_vert, _vert_offset + _n_verts);
+    _write_slice_1d(_dset_vars[i_var], _fspace_vars[i_var], H5T_NATIVE_DOUBLE, vdata.data(), n_vert, _vert_offset + _n_verts);
   }
 
   _n_verts += n_vert;
