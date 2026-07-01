@@ -627,7 +627,7 @@ Adaptive coarsening criterion.
 The default value is designed to coarsen elements
 if the resulting agglomerated element will not then satisfy \ref adapt_refine_if .
 "}
-adapt_unrefine_if = {((($spectral_unref_criterion & $flux_unref_criterion) | $shape_unref_criterion | has_sharp_extremal_bc) & $({aniso_ref_level} + i_dim) > init_ref_level)}
+adapt_unrefine_if = {((($spectral_unref_criterion & $flux_unref_criterion) | $shape_unref_criterion | (has_sharp_extremal_bc & !has_shock)) & $({aniso_ref_level} + i_dim) > init_ref_level)}
 
 adapt_residual_factor = .5
 residual_stagnation_tol = 1e-2
