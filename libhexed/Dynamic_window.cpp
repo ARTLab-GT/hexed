@@ -61,6 +61,18 @@ Int Dynamic_window::capacity() const {
   return c;
 }
 
+void Dynamic_window::lock(int rank, bool shared) {
+  #if HEXED_USE_MPI
+  MPI_Win_lock(shared ? MPI_LOCK_SHARED : MPI_LOCK_EXCLUSIVE, rank, 0, Mpi::dynamic_window());
+  #endif
+}
+
+void Dynamic_window::unlock(int rank) {
+  #if HEXED_USE_MPI
+  MPI_Win_unlock(rank, Mpi::dynamic_window());
+  #endif
+}
+
 void Dynamic_window::_allocate() {
   std::byte* d;
   #if HEXED_USE_MPI

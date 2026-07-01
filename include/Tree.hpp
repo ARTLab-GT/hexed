@@ -60,11 +60,19 @@ class Tree : public Mortal {
     Mpi_ptr _remote;
     friend bool operator==(const Address, const Address);
     friend bool operator==(const Address, const Tree*);
+    friend std::string to_string(Address);
   };
+
+  //! \brief Stores the minimal data of an `Address` but can hold an invalid `remote` without causing a segfault
+  struct Address_data {
+    int rank;
+    Mpi_ptr remote;
+  };
+
   struct Connection {
     inline Connection(std::array<Address, 2> t, Connection_direction d) : trees{t}, direction{d} {}
     inline Connection() : direction{{0, 0}, {0, 0}} {}
-    inline operator bool() const {return trees[0] && trees[1];}
+    inline operator bool() const {HEXED_ASSERT(bool(trees[0]) == bool(trees[1]), "Only one tree is non-null.") return trees[0] && trees[1];}
     std::array<Address, 2> trees;
     Connection_direction direction;
   };
@@ -92,6 +100,8 @@ class Tree : public Mortal {
     Int total_index() const;
     int status() const;
     int target_rank() const;
+    Address get_address(int i_addr); //!< \brief Provides access to all `n_Mpi_ptr()` addresses viewed by this Reader.
+    Address_data get_address_data(int i_addr); //!< \brief like `get_address()` but safe for invalid addresses
     private:
     std::byte* _data;
     int _n_dim;
@@ -216,18 +226,30 @@ class Tree : public Mortal {
       return *tree;
     }
     Tree& front();
+    void check_tree_pointers(std::map<Mpi_ptr, int>* send_record = nullptr);
     void write(std::string file_name, bool parallel = false);
     void read(std::string file_name);
     void send(Address, int rank);
     Tree& recv(int rank);
     Int size() const;
     void update_indices();
+    void delete_local_graft(Tree& t);
+    //! \details If `before` ever returns `true`, recursion will be aborted
+    //! (no further descendents of that tree will be traversed).
+    //! Traversal of subsequent tree branches not descended from that tree will continue.
+    void traverse_some(std::function<bool(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
+                       bool include_fake = false);
     void traverse(std::function<void(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
                   bool include_fake = false);
-    void traverse(Tree&, std::function<void(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
-                  bool include_fake = false);
     Tree* find_index(Int index);
+    void visualize(std::string format, std::string name);
+    //! \brief Deletes and disconnects all grafted trees, including their descendent. Can only be called on the root.
+    void delete_grafts();
     private:
+    void _update_inds(Int& n_recv, Int& i_elem, Tree&);
+    void _delete_local_graft(Tree& t);
+    void _traverse(Tree&, std::function<bool(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
+                   bool include_fake = false);
     int _n_dim;
     Dynamic_window _dyn_win;
     std::map<Mpi_ptr, std::shared_ptr<Tree>> _trees;
@@ -241,6 +263,8 @@ class Tree : public Mortal {
     Storage& operator=(const Storage&) = delete;
     Storage& operator=(Storage&&) = delete;
     virtual ~Storage() = default;
+    void set_tree_address(Tree*);
+    void set_address(int i_addr, Address);
     void set_ref_level(Array<int>);
     void set_coords(Array<Int>);
     std::shared_ptr<Tree> child_ptr(int i_child);
@@ -264,12 +288,13 @@ class Tree : public Mortal {
     void set_total_index(Int);
     void set_status(int);
     void set_target_rank(int);
-    std::byte* data();
     int size() const;
     static int size(int n_dim);
     inline Reader reader() {return _reader;}
     inline const Reader& reader() const {return _reader;}
     inline Dynamic_window::Segment& window_segment() {return _segment;}
+    void copy_to(std::byte* destination);
+    void copy_from(std::byte* destination);
     private:
     int _n_dim;
     Dynamic_window::Segment _segment;
@@ -434,10 +459,6 @@ class Tree : public Mortal {
   Tree* graft(Array<int> ref_level, Array<Int> coords);
   void connect(std::array<std::vector<Tree*>, 2>, Connection_direction);
   void connect(std::array<Tree*, 2>, Connection_direction);
-  //! \brief Deletes and disconnects all grafted trees, including their descendent. Can only be called on the root.
-  void delete_grafts();
-  //! \brief Updates the `leaf_index()` and `n_leaves()` of the entire tree. Can only be called on the root.
-  void update_indices();
   //!\}
 
   //! \name traversing functions
@@ -452,10 +473,6 @@ class Tree : public Mortal {
    * You are only guaranteed to get _an_ element that contains the point.
    */
   Tree* find_leaf(Mat<> nominal_position);
-  //! \brief Finds a `Tree` instance with a specific total or leaf index.
-  //! \details If there is not tree with the specified index descended from `this`, returns `nullptr`.
-  Tree* find_index(Int index);
-  void visualize(std::string format, std::string name);
   //!\}
 
   /*! \name flood fill algorithm
@@ -492,13 +509,6 @@ class Tree : public Mortal {
   //
   //! \brief Converts between face indices and neighbor search directions.
   static Array<int> get_direction(int i_face, int n_dim);
-  //! \brief Calls `task` on every tree in index order.
-  //! \details If `include_fake` is `true`, this will include certain "fake trees"
-  //! which are automatically created to facilitate hanging-node graft connections
-  //! but are not assigned `total_index` values or accessible by neighbor-finding algorithms.
-  //! By default, these trees are skipped.
-  void traverse(std::function<void(Tree&)> before, std::function<void(Tree&)> after = [](Tree&){},
-                bool include_fake = false);
 
   private:
   struct _Transformation {
@@ -516,12 +526,12 @@ class Tree : public Mortal {
     _Transformation trans;
     Array<int> ref_level;
     Array<Int> coords;
+    bool connection;
   };
   std::vector<Tree*> _refine(std::vector<bool>); // performs refinement but not collapsing/interchange
   void _collapse_aniso_ref();
   void _interchange_aniso_ref();
   inline int _n_vert() const {return math::pow(2, n_dim);}
-  void _update_inds(Int& n_recv, Int& i_elem);
   Connection _get_connection(int i_face);
   void _set_connection(int i_face, Connection);
   Address _get_fake_parent(int i_face);
@@ -550,6 +560,7 @@ bool operator!=(const Tree::Info&, const Tree*);
 bool operator!=(const Tree*, const Tree::Info&);
 bool operator!=(const Tree::Address, const Tree::Info&);
 bool operator!=(const Tree::Info&, const Tree::Address);
+std::string to_string(Tree::Address);
 
 }
 #endif

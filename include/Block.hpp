@@ -92,6 +92,7 @@ class Vertex : public Block {
   Sequence<Edge&> edges() {return _edges.theirs().dereference();}
   Sequence<Element_shape&> elements() {return _elems.theirs().dereference();}
   inline bool glued() const {return _glued_to;}
+  inline Element_shape* element_glued_to() {return _glued_to.get();}
   //! \brief Computes the position of the vertex without any face/edge warping.
   Mat<3> unwarped_point(bool orig = false) const;
 
@@ -389,10 +390,7 @@ class Surface_face : public Boundary_block {
   std::vector<int> element_coords(std::vector<int>) const override;
   std::vector<Vertex*> vertices() override;
 
-  /*! \brief sets `interior()` to minimize the Laplacian.
-   * \details Specifically, the Laplacian of each physical coordinate as a function of the reference coordinates
-   * is minimized in the \f$ L^2 \f$ norm.
-   */
+  //! \brief sets `interior()` to interpolate the edges via the Serendipity basis functions.
   void reset() override;
   void set_points(Array<double> points) override;
 

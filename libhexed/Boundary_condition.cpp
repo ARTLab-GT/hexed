@@ -75,7 +75,7 @@ void Riemann_invariants::apply_state(Boundary_connection& con) {
     double accoustic [2] {};
     double entropy = 0;
     Array<double> veloc_tang({nd});
-    double nrml_mach;
+    double nrml_mach = 0.;
     Array<double> turb_vars({2});
     for (int i_side = 0; i_side < 2; ++i_side) {
       double mass = state(i_side)[nd];

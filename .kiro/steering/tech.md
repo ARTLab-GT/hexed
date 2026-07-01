@@ -63,8 +63,9 @@ python3 build.py --build_dir=build_debug
 - Test binary: `{build_dir}/bin/hexed_test`
 - Test sources: `test/test_*.cpp`
 - Sanitizers (ASan, UBSan, LSan) are enabled by default in debug mode
-- Command: **Run tests using the build script! Never attempt to run the test binary directly.**
+- Command: **Run tests using the build script! Do not attempt to run the test binary directly.**
   Depending on the cached option values, you may need to pass `--run_tests=true` to the build script.
+  If you want to run the tests with only 1 MPI rank, use `--mpi_command="mpirun -np 1"`.
 - Filters: Some of the unit tests are slow, so if you're testing a change with narrow scope, you should use test filters to speed it up.
   Filters are passed with the `--test_args` build option.
   For example, to run the test case `Tree`, you could do `python3 build.py --build_dir=build_debug --test_args=Tree`.

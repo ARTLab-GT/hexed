@@ -90,7 +90,7 @@ class Accessible_mesh : public Mesh {
                  std::function<double(next::Vertex&, next::Vertex&, next::Edge&)> cost,
                  std::function<void(next::Vertex&)> snap);
   void _fit_surface();
-  void _optimize(int min_pow, int max_pow, bool check_snapping);
+  void _optimize();
 
   public:
   //! \brief how far must the center of an element be from the geometry relative to the nominal size
@@ -128,6 +128,7 @@ class Accessible_mesh : public Mesh {
   void set_surface(std::shared_ptr<Surface_geom> geometry, std::shared_ptr<Flow_bc> surface_bc,
                    Eigen::VectorXd flood_fill_start = Eigen::VectorXd::Zero(3)) override;
   void set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>> bcs) override;
+  void set_uncert() override;
   bool update(std::function<bool(Element&)> refine_criterion = criteria::always,
               std::function<bool(Element&)> unrefine_criterion = criteria::never) override;
   Adaptation_result plan_adaptation(std::function<bool(Element&, int)> refine_criterion,
@@ -195,7 +196,6 @@ class Accessible_mesh : public Mesh {
   void visualize(std::string format, std::string file_name, double time = 0) override;
   inline const Stopwatch_tree& stopwatch_tree() const override {return _stopwatch;}
   void balance_load(int n_target_procs = 0) override;
-  void gather_load() override;
 };
 
 }

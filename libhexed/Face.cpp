@@ -136,12 +136,27 @@ double Face::nominal_area() const {
 Element* Face::find_element() {
   if (_element) {
     return _element.get();
-  } else if (_boundary_connection) {
+  } else if (_boundary_connection || _remote_face_assoc) {
     return nullptr;
   } else if (_face_ref_coarse) {
     return _face_ref_coarse->coarse().find_element();
   }
   HEXED_THROW("`Face` must be associated to call `find_element()`.") throw;
+}
+
+std::string Face::connection_descript() const {
+  if (_neighbor_connection) return "Connected to a `Neighbor_connection`";
+  if (_face_ref_fine) return "Connected to a `Face_refinement`";
+  if (_remote_face_con) return "Connected to a `Remote_face`";
+  return "Not connected.";
+}
+
+std::string Face::association_descript() const {
+  if (_element) return "Associated with an `Element`";
+  if (_face_ref_coarse) return "Associated with a `Face_refinement`";
+  if (_boundary_connection) return "Associated with a `Boundary_connection`";
+  if (_remote_face_assoc) return "Associated with a `Remote_face`";
+  return "Not associated.";
 }
 
 }
