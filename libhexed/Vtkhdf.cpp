@@ -265,7 +265,6 @@ Vtkhdf::~Vtkhdf() {
 }
 
 void Vtkhdf::write_block(Array<double> pos, Array<double> vars) {
-  printers::log("start Vtkhdf::write_block\n");
   HEXED_ASSERT(pos.order() == _n_dim_topo + 1, "input arrays have wrong order")
   int row_size = pos.shape()[1];
   if (_row_size > 0) {
@@ -325,7 +324,6 @@ void Vtkhdf::write_block(Array<double> pos, Array<double> vars) {
   _n_conn  += conn.size();
   _n_cells += n_cells_here;
   ++_n_blocks_written;
-  printers::log("end Vtkhdf::write_block\n");
 }
 
 void Vtkhdf::write_unstruct(Array<Int> elements, Array<double> pos, Array<double> vars) {
