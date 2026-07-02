@@ -1708,7 +1708,7 @@ bool Solver::fix_nonphysical() {
     if (iter && is_physical()) n_iters = std::min(n_iters, 2*iter);
     else n_iters = std::numeric_limits<int>::max(); // need this again in case the flow was physical before
     if (world_rank() == 0) printers::warn("    nonphysical iteration ", iter, "\n");
-    for (int inner = 0; inner < 100; ++inner, ++iter) smear();
+    smear(100);
   }
   if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
     std::string wd = _namespace->get<std::string>("working_dir");
@@ -1721,7 +1721,17 @@ bool Solver::fix_nonphysical() {
   return true;
 }
 
-void Solver::smear() {
+void Solver::smear(int n_iter) {
+  int offset0 = Storage_params::residual_cache_offset(params.n_var, params.row_size)*params.n_qpoint();
+  auto& elems = acc_mesh->elements();
+  #if !HEXED_USE_MPI
+  #pragma omp parallel for
+  #endif
+  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+    int offset1 = offset0 + (2 + elems[i_elem].deformed())*params.n_dof();
+    double* data = elems[i_elem].state();
+    std::memcpy(data + offset0, data + offset1, params.n_dof()*sizeof(double));
+  }
   Kernel_options opts {
     .stopwatch = stopwatch["fix nonphysical"],
     .dt = 0.,
@@ -1729,10 +1739,15 @@ void Solver::smear() {
   };
   double max_safety = _namespace->get<double>("fix_nonphysical_max_safety");
   max_dt_fix_nonphysical(_kernel_mesh(), opts, max_safety, max_safety, true);
-  apply_state_smear_bcs();
-  opts.dt = 1.;
-  compute_fix_nonphysical(_kernel_mesh(), opts, [this](){apply_flux_smear_bcs();});
-  stopwatch["fix nonphysical"].work_units_completed += acc_mesh->elements().size();
+  for (int i_iter = 0; i_iter < n_iter; ++i_iter) {
+    apply_state_smear_bcs();
+    opts.dt = 1.;
+    double wall_shock_width = _namespace->get<double>("wall_shock_width");
+    double shock_width_growth = _namespace->get<double>("shock_width_growth");
+    compute_fix_nonphysical(_kernel_mesh(), opts, [this](){apply_flux_smear_bcs();}, wall_shock_width,
+                            shock_width_growth);
+  }
+  stopwatch["fix nonphysical"].work_units_completed += n_iter*acc_mesh->elements().size();
 }
 
 //! \cond

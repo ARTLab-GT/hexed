@@ -332,7 +332,7 @@ void Input::update() {
             printers::warn.print(true, false, "Warning:");
             printers::warn(" artificial viscosity equations exploded. Recomputing artificial viscisity...");
           }
-          for (int i = 0; i < 100; ++i) _solver->smear();
+          _solver->smear(100);
           _solver->init_art_visc();
           for (int i = 0; i < inter.variables->get<int>("fix_art_visc_iters"); ++i) {
             art_visc_ok = _solver->update_art_visc_smoothness();
