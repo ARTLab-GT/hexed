@@ -1305,7 +1305,7 @@ void Solver::update() {
       #endif
     }
     _namespace->assign("total_iteration", _namespace->get<int>("total_iteration") + 1);
-    _smear_factor = std::max(1., .995*_smear_factor);
+    _smear_factor = std::max(1., std::min(5., .99*_smear_factor));
   }
   if (!is_implicit(_time_scheme)) {
     _namespace->assign("flow_time", _namespace->get<double>("flow_time") + total_dt);
