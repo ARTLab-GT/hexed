@@ -1,3 +1,6 @@
 input_data = {hexed_out_setup/latest}
-working_dir = {hexed_out}
-$restart
+input_data = {hexed_out/iter0000010000}
+working_dir = {hexed_out1}
+$read_restart
+vis_freq = 1000
+$solve

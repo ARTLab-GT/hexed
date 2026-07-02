@@ -96,7 +96,7 @@ av_diff_max_safety = .3
 {"Like \ref max_safety, but for the Eikonal equation for computing wall distance."}
 wall_dist_max_safety = .4
 {"Like \ref max_safety, but for the diffusion equation used for fixing nonphysical flow states."}
-fix_nonphysical_max_safety = .2
+fix_nonphysical_max_safety = .4
 {"Safety factor on the computation of the Chebyshev acceleration time steps which is independent of the PDE being solved or its respective time step safety factor.
 Either this or the individual PDE safety factor being too large can cause instability."}
 cheby_safety = .9
