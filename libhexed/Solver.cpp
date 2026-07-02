@@ -1702,7 +1702,8 @@ bool Solver::fix_nonphysical() {
     if (world_rank() == 0) printers::info("\n");
   }
   compute_write_face(_kernel_mesh());
-  for (Int iter = 0, n_iters = std::numeric_limits<Int>::max(); iter < n_iters;) {
+  int n_inner = 100;
+  for (int iter = 0, n_iters = std::numeric_limits<int>::max(); iter < n_iters; iter += n_inner) {
     HEXED_ASSERT(iter < 100'000, format_str("failed to fix nonphysical state in %i iterations", iter),
                  assert::Numerical_exception)
     if (iter && is_physical()) n_iters = std::min(n_iters, 2*iter);
@@ -1737,11 +1738,11 @@ void Solver::smear(int n_iter) {
     .dt = 0.,
     .i_stage = 0,
   };
+  opts.dt = 1.;
   double max_safety = _namespace->get<double>("fix_nonphysical_max_safety");
   max_dt_fix_nonphysical(_kernel_mesh(), opts, max_safety, max_safety, true);
   for (int i_iter = 0; i_iter < n_iter; ++i_iter) {
     apply_state_smear_bcs();
-    opts.dt = 1.;
     double wall_shock_width = _namespace->get<double>("wall_shock_width");
     double shock_width_growth = _namespace->get<double>("shock_width_growth");
     compute_fix_nonphysical(_kernel_mesh(), opts, [this](){apply_flux_smear_bcs();}, wall_shock_width,
