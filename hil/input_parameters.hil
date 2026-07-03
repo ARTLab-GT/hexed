@@ -282,6 +282,7 @@ shock_width_growth = 0.1
 {"For any refinement operation (including initial meshing and AMR),
 elements will not be refined if doing so would result in a cell Reynolds number below this value."}
 min_cell_reynolds = 0.1
+max_shock_width_rel = 0.1
 
 {"
 If \ref true, artificial viscosity determined in an elementwise fashion

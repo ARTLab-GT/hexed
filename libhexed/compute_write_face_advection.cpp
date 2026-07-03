@@ -6,7 +6,7 @@ namespace hexed {
 
 void compute_write_face_advection(Kernel_mesh& mesh, int offset) {
   SETUP
-  (*kernel_factory<Spatial<Advection, false>::Write_face>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.n_var, 0., 1.,
+  (*kernel_factory<Spatial<Advection, false>::Write_face>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.n_var, 0., 1., 1.,
                                                           offset))(mesh.elems);
   if (mesh.is_distributed) {
     (*kernel_factory<Spatial<Advection, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 1, 0, false, mesh.n_var,

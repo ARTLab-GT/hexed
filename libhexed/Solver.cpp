@@ -795,6 +795,7 @@ void Solver::diffuse_art_visc(double diff_time) {
   };
   double wall_shock_width = _namespace->get<double>("wall_shock_width");
   double shock_width_growth = _namespace->get<double>("shock_width_growth");
+  double max_shock_width = _namespace->get<double>("max_shock_width_rel")*_namespace->get<double>("reference_length");
   max_dt_smooth_av(_kernel_mesh(), opts, diff_safety, diff_safety, true);
   // initialize residual to zero (will compute RMS over all real time steps)
   compute_write_face_smooth_av(_kernel_mesh());
@@ -807,7 +808,7 @@ void Solver::diffuse_art_visc(double diff_time) {
       apply_avc_diff_bcs();
       opts.dt = s;
       compute_smooth_av(km, opts, [this](){apply_avc_diff_flux_bcs();}, diff_time, s, wall_shock_width,
-                        shock_width_growth);
+                        shock_width_growth, max_shock_width);
     }
   }
 }
@@ -836,6 +837,7 @@ bool Solver::update_art_visc_smoothness() {
 
   double wall_shock_width = _namespace->get<double>("wall_shock_width");
   double shock_width_growth = _namespace->get<double>("shock_width_growth");
+  double max_shock_width = _namespace->get<double>("max_shock_width_rel")*_namespace->get<double>("reference_length");
   max_dt_advection(_kernel_mesh(), opts, adv_safety, 1., true);
   for (int i_offset : {0, 1}) {
     HEXED_ASSERT(_preti_masks.size(), "meshing mask list is empty");
@@ -861,7 +863,7 @@ bool Solver::update_art_visc_smoothness() {
         sw_adv["boundary conditions"].work_units_completed += acc_mesh->elements().size();
         #endif
         opts.i_stage = i;
-        compute_advection(km, opts, wall_shock_width, shock_width_growth, i_offset);
+        compute_advection(km, opts, wall_shock_width, shock_width_growth, max_shock_width, i_offset);
       }
       #if HEXED_OBSESSIVE_TIMING
       sw_adv["cartesian"].work_units_completed += acc_mesh->categorized_elements(0).size();
@@ -894,6 +896,7 @@ bool Solver::update_art_visc_smoothness() {
     }
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
       double l = wall_shock_width + wall_dist[i_qpoint]*shock_width_growth;
+      l = l*max_shock_width/(l + max_shock_width);
       double speed_sq = 2*state[(nd + 1)*nq + i_qpoint]/state[nd*nq + i_qpoint];
       forcing[i_qpoint] = l*std::sqrt(forcing[i_qpoint]*std::abs(speed_sq))*state[nd*nq + i_qpoint];
     }
@@ -930,6 +933,7 @@ bool Solver::update_art_visc_smoothness() {
     double min_int_ener = huge;
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
       double l = wall_shock_width + wall_dist[i_qpoint]*shock_width_growth;
+      l = l*max_shock_width/(l + max_shock_width);
       double f = mult*forcing[i_qpoint];
       double new_av = std::abs(l*us_max*f/(l*us_max + f));
       resid += math::pow(av[i_qpoint] - new_av, 2)*qpoint_weights(i_qpoint)*volume;
