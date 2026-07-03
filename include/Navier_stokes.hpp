@@ -236,6 +236,8 @@ class Navier_stokes {
                                       + gradient(i_energy, all)/mass - veloc.transpose()*veloc_grad;
         flux_diff_phys(i_energy, all) = -veloc.transpose()*stress - total_conductivity*int_ener_grad;
         #else
+        //Mat<1, n_dim> int_ener_grad = gradient(i_energy, all) - veloc.transpose()*veloc_grad;
+        //flux_diff_phys(i_energy, all) = -veloc.transpose()*stress - total_conductivity*int_ener_grad;
         flux_diff_phys(i_energy, all) = -veloc.transpose()*stress - total_conductivity*gradient(n_dim + 1, all);
         #endif
         flux_diff = flux_diff_phys*normal; // flux in reference space

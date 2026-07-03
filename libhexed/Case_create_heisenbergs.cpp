@@ -435,6 +435,7 @@ void hexed::Case::_create_heisenbergs() {
       bool result = elem.has_shock;
       result = result && elem.mean_shape(basis)[i_dim]
                          > shock_refinement_floor*(wall_shock_width + shock_width_growth*elem.wall_distance());
+      #if 0
       if (result) {
         auto sub = _input.inter.make_sub();
         vis_variables::element(*sub.variables, elem);
@@ -442,6 +443,7 @@ void hexed::Case::_create_heisenbergs() {
         sub.exec("return = $adapt_refine_if");
         result = result && sub.variables->get<int>("return");
       }
+      #endif
       return result;
     };
     auto result = _solver().mesh().plan_adaptation(refine_if, [](Element& elem, int){return !elem.has_shock;}, false);
