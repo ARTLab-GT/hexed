@@ -442,6 +442,7 @@ void hexed::Case::_create_heisenbergs() {
         sub.exec("return = $adapt_refine_if");
         result = result && sub.variables->get<int>("return");
       }
+      elem.was_fixed = false;
       return result;
     };
     auto result = _solver().mesh().plan_adaptation(refine_if, [](Element& elem, int){return !elem.has_shock;}, false);

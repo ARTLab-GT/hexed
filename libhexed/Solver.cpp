@@ -337,7 +337,6 @@ Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
 , _namespace{space}
 , _preti_level{0}
 , _time_scheme{time_scheme}
-, _smear_factor{1.}
 {
   add_equation(stopwatch, "flow equations", use_ldg());
   stopwatch.emplace("artificial viscosity equations", "(element*(nominal iteration))");
@@ -948,7 +947,7 @@ bool Solver::update_art_visc_smoothness() {
       double mach_sq = veloc_sq/sound_sq;
       max_mach_sq = std::isfinite(mach_sq) ? std::max(mach_sq, max_mach_sq) : max_mach_sq;
     }
-    elements[i_elem].has_shock = avg_av > thresh*compare && max_mach_sq > .9;
+    elements[i_elem].has_shock = avg_av > thresh*compare && max_mach_sq > .9 || elements[i_elem].was_fixed;
   }
   _namespace->assign("art_visc_residual", std::sqrt(resid));
   // update the face state
@@ -1305,7 +1304,6 @@ void Solver::update() {
       #endif
     }
     _namespace->assign("total_iteration", _namespace->get<int>("total_iteration") + 1);
-    _smear_factor = std::max(1., std::min(5., .99*_smear_factor));
   }
   if (!is_implicit(_time_scheme)) {
     _namespace->assign("flow_time", _namespace->get<double>("flow_time") + total_dt);
@@ -1640,7 +1638,7 @@ void Solver::compute_lts_constraints() {
 bool Solver::is_physical() {
   Stopwatch_tree::Starter starter(stopwatch["fix nonphysical"]["check"]);
   auto& km = _preti_masks[_preti_level]->kernel_mesh;
-  auto& elems = km.elems;
+  auto& elems = acc_mesh->elements();
   const int nd = params.n_dim;
   const int nq = params.n_qpoint();
   const int nfq = params.n_face_qpoint();
@@ -1651,14 +1649,19 @@ bool Solver::is_physical() {
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
     double* data = elem.state();
+    bool elem_is_phys = true;
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
-      is_phys = is_phys && data[nd*nq + i_qpoint] > 0. && data[(nd + 1)*nq + i_qpoint] > 0.;
+      elem_is_phys = elem_is_phys && data[nd*nq + i_qpoint] > 0. && data[(nd + 1)*nq + i_qpoint] > 0.;
     }
     for (int i_face = 0; i_face < 2*nd; ++i_face) {
       double* data = elem.face(i_face, false);
       for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
-        is_phys = is_phys && data[nd*nfq + i_qpoint] > 0. && data[(nd + 1)*nfq + i_qpoint] > 0.;
+        elem_is_phys = elem_is_phys && data[nd*nfq + i_qpoint] > 0. && data[(nd + 1)*nfq + i_qpoint] > 0.;
       }
+    }
+    if (!elem_is_phys) {
+      is_phys = false;
+      elem.was_fixed = true;
     }
   }
   #if !HEXED_USE_MPI
@@ -1689,23 +1692,21 @@ bool Solver::fix_nonphysical() {
   int total_iter = _namespace->get<int>("total_iteration");
   if (world_rank() == 0) {
     printers::warn.print(true, false, "Warning: ");
-    printers::warn("Nonphysical flow state detected (solver iteration ", total_iter,
-                   ", smear factor = ", _smear_factor, "). Attempting to fix...\n");
+    printers::warn("Nonphysical flow state detected (solver iteration ", total_iter, "). Attempting to fix...\n");
   }
   if (_namespace->get<int>("vis_field")) {
     std::string wd = _namespace->get<std::string>("working_dir");
     std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
     stopwatch["fix nonphysical"].pause();
-    visualize_field("vtkhdf", str_cat(wd, "nonphysical"), vis_expr);
     if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
       visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter), vis_expr);
       _last_fix_vis_iter = total_iter;
+      if (world_rank() == 0) printers::info("\n");
     }
     stopwatch["fix nonphysical"].start();
-    if (world_rank() == 0) printers::info("\n");
   }
   compute_write_face(_kernel_mesh());
-  int n_inner = 100;
+  int n_inner = 10;
   for (int iter = 0, n_iters = std::numeric_limits<int>::max(); iter < n_iters; iter += n_inner) {
     HEXED_ASSERT(iter < 100'000, format_str("failed to fix nonphysical state in %i iterations", iter),
                  assert::Numerical_exception)
@@ -1720,7 +1721,6 @@ bool Solver::fix_nonphysical() {
     visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter, "_after"), vis_expr);
     _last_fix_vis_iter = total_iter;
   }
-  _smear_factor *= 2.;
   _namespace->assign<int>("last_fix_nonphysical_iter", total_iter);
   if (world_rank() == 0) printers::warn("done\n");
   return true;
@@ -1752,8 +1752,8 @@ void Solver::smear(int n_iter) {
     apply_state_smear_bcs();
     double wall_shock_width = _namespace->get<double>("wall_shock_width");
     double shock_width_growth = _namespace->get<double>("shock_width_growth");
-    compute_fix_nonphysical(_kernel_mesh(), opts, [this](){apply_flux_smear_bcs();}, _smear_factor*wall_shock_width,
-                            _smear_factor*shock_width_growth);
+    compute_fix_nonphysical(_kernel_mesh(), opts, [this](){apply_flux_smear_bcs();}, wall_shock_width,
+                            shock_width_growth);
   }
   stopwatch["fix nonphysical"].work_units_completed += n_iter*acc_mesh->elements().size();
 }
