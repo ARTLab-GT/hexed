@@ -947,7 +947,7 @@ bool Solver::update_art_visc_smoothness() {
       double mach_sq = veloc_sq/sound_sq;
       max_mach_sq = std::isfinite(mach_sq) ? std::max(mach_sq, max_mach_sq) : max_mach_sq;
     }
-    elements[i_elem].has_shock = avg_av > thresh*compare && max_mach_sq > .9 || elements[i_elem].was_fixed;
+    elements[i_elem].has_shock = avg_av > thresh*compare && max_mach_sq > .9;
   }
   _namespace->assign("art_visc_residual", std::sqrt(resid));
   // update the face state
@@ -1661,7 +1661,6 @@ bool Solver::is_physical() {
     }
     if (!elem_is_phys) {
       is_phys = false;
-      elem.was_fixed = true;
     }
   }
   #if !HEXED_USE_MPI
@@ -1706,7 +1705,7 @@ bool Solver::fix_nonphysical() {
     stopwatch["fix nonphysical"].start();
   }
   compute_write_face(_kernel_mesh());
-  int n_inner = 10;
+  int n_inner = 1;
   for (int iter = 0, n_iters = std::numeric_limits<int>::max(); iter < n_iters; iter += n_inner) {
     HEXED_ASSERT(iter < 100'000, format_str("failed to fix nonphysical state in %i iterations", iter),
                  assert::Numerical_exception)

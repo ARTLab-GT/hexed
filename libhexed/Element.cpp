@@ -25,7 +25,6 @@ Element::Element(Storage_params params_arg, Tree& t, bool is_def)
 , flux_uncert{0.}
 , has_shock{false}
 , is_target{false}
-, was_fixed{false}
 {
   tree.pair(t.elem);
   for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
