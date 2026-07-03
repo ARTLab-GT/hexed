@@ -927,6 +927,7 @@ bool Solver::update_art_visc_smoothness() {
     double avg_av = 0;
     double compare = 0;
     double max_mach_sq = 0;
+    double min_int_ener = huge;
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
       double l = wall_shock_width + wall_dist[i_qpoint]*shock_width_growth;
       double f = mult*forcing[i_qpoint];
@@ -943,11 +944,12 @@ bool Solver::update_art_visc_smoothness() {
       compare = std::max(compare, l*std::sqrt(mmtm_sq + .01*scale));
       double veloc_sq = mmtm_sq/math::pow(state[nd*nq + i_qpoint], 2);
       const double heat_rat = 1.4;
-      double sound_sq = heat_rat*(heat_rat - 1.)*(state[(nd + 1)*nq + i_qpoint]/state[nd*nq + i_qpoint] - .5*veloc_sq);
-      double mach_sq = veloc_sq/sound_sq;
+      double int_ener = state[(nd + 1)*nq + i_qpoint]/state[nd*nq + i_qpoint] - .5*veloc_sq;
+      min_int_ener = std::isfinite(int_ener) ? std::min(min_int_ener, int_ener) : -1.;
+      double mach_sq = veloc_sq/(heat_rat*(heat_rat - 1.)*int_ener);
       max_mach_sq = std::isfinite(mach_sq) ? std::max(mach_sq, max_mach_sq) : max_mach_sq;
     }
-    elements[i_elem].has_shock = avg_av > thresh*compare && max_mach_sq > .9;
+    elements[i_elem].has_shock = (min_int_ener > 0) ? (avg_av > thresh*compare && max_mach_sq > .9) : true;
   }
   _namespace->assign("art_visc_residual", std::sqrt(resid));
   // update the face state
