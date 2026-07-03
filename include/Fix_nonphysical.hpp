@@ -16,6 +16,7 @@ class Fix_nonphysical {
   template <int n_dim, int row_size>
   class Pde {
     public:
+    static constexpr bool use_jacobian = false;
     static constexpr bool has_diffusion = true;
     static constexpr bool has_convection = false;
     static constexpr bool has_source = false;
@@ -67,16 +68,7 @@ class Fix_nonphysical {
     }
 
     void write_update(Mat<n_update> update, int stride, double* data, bool critical) const {
-      double l = _wall_shock_width + _shock_width_growth*data[Storage_params::laplacian_av_offset(_n_var)*stride];
-      double ts_ratio = data[Storage_params::tss_offset(_n_var)*stride]/(l*l);
-      for (int i_var = 0; i_var < n_update; ++i_var) {
-        double& d = data[i_var*stride];
-        d += update(i_var);
-        if (critical) {
-          double prev = data[(Storage_params::residual_cache_offset(_n_var, row_size) + i_var)*stride];
-          d = (d + ts_ratio*prev)/(1 + ts_ratio);
-        }
-      }
+      for (int i_var = 0; i_var < n_update; ++i_var) data[i_var*stride] += update(i_var);
     }
 
     static Mat<n_extrap> grad_vars(Mat<n_extrap> extrap_vars) {

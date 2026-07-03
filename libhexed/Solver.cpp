@@ -1705,10 +1705,7 @@ bool Solver::fix_nonphysical() {
     if (world_rank() == 0) printers::info("\n");
   }
   compute_write_face(_kernel_mesh());
-  int n_inner = std::min<int>(100*_smear_factor*_smear_factor, 2000);
-  #if HEXED_USE_MPI
-  MPI_Bcast(&n_inner, 1, MPI_INT, 0, MPI_COMM_WORLD);
-  #endif
+  int n_inner = 100;
   for (int iter = 0, n_iters = std::numeric_limits<int>::max(); iter < n_iters; iter += n_inner) {
     HEXED_ASSERT(iter < 100'000, format_str("failed to fix nonphysical state in %i iterations", iter),
                  assert::Numerical_exception)
@@ -1732,6 +1729,8 @@ bool Solver::fix_nonphysical() {
 void Solver::smear(int n_iter) {
   int offset0 = Storage_params::residual_cache_offset(params.n_var, params.row_size)*params.n_qpoint();
   auto& elems = acc_mesh->elements();
+  double max_safety = _namespace->get<double>("fix_nonphysical_max_safety");
+  double max_cfl = -2/basis.min_eig_diffusion()*max_safety/params.n_dim;
   #if !HEXED_USE_MPI
   #pragma omp parallel for
   #endif
@@ -1739,6 +1738,8 @@ void Solver::smear(int n_iter) {
     int offset1 = offset0 + (2 + elems[i_elem].deformed())*params.n_dof();
     double* data = elems[i_elem].state();
     std::memcpy(data + offset0, data + offset1, params.n_dof()*sizeof(double));
+    double* tss = elems[i_elem].time_step_scale();
+    for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) tss[i_qpoint] = max_cfl;
   }
   Kernel_options opts {
     .stopwatch = stopwatch["fix nonphysical"],
@@ -1746,8 +1747,7 @@ void Solver::smear(int n_iter) {
     .i_stage = 0,
   };
   opts.dt = 1.;
-  double max_safety = _namespace->get<double>("fix_nonphysical_max_safety");
-  max_dt_fix_nonphysical(_kernel_mesh(), opts, max_safety, max_safety, true);
+  //max_dt_fix_nonphysical(_kernel_mesh(), opts, max_safety, max_safety, true);
   for (int i_iter = 0; i_iter < n_iter; ++i_iter) {
     apply_state_smear_bcs();
     double wall_shock_width = _namespace->get<double>("wall_shock_width");

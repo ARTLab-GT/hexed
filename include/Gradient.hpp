@@ -11,6 +11,7 @@ class Gradient {
   int _read_offset;
   int _write_offset;
   public:
+  static constexpr bool use_jacobian = true;
   static constexpr bool has_diffusion = true; // just to make the spatial kernel compute the gradient
   static constexpr bool has_convection = false;
   static constexpr bool has_source = true;

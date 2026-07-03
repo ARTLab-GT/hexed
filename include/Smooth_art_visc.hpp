@@ -18,6 +18,7 @@ class Smooth_art_visc {
   const double _wall_shock_width;
   const double _shock_width_growth;
   public:
+  static constexpr bool use_jacobian = true;
   static constexpr bool has_diffusion = true;
   static constexpr bool has_convection = false;
   static constexpr bool has_source = true;
