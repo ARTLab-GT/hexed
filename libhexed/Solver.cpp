@@ -1657,7 +1657,10 @@ bool Solver::is_physical() {
     double* data = elem.state();
     bool elem_is_phys = true;
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
-      elem_is_phys = elem_is_phys && data[nd*nq + i_qpoint] > 0. && data[(nd + 1)*nq + i_qpoint] > 0.;
+      elem_is_phys = elem_is_phys && data[nd*nq + i_qpoint] > 0.;
+      double mmtm_sq = 0;
+      for (int i_dim = 0; i_dim < nd; ++i_dim) mmtm_sq += math::pow(data[i_dim*nq + i_qpoint], 2);
+      elem_is_phys = elem_is_phys && data[(nd + 1)*nq + i_qpoint] > .5*mmtm_sq/data[nd*nq + i_qpoint];
     }
     for (int i_face = 0; i_face < 2*nd; ++i_face) {
       double* data = elem.face(i_face, false);

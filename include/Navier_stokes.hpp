@@ -74,9 +74,10 @@ class Navier_stokes {
 
     static Mat<n_extrap> grad_vars(Mat<n_extrap> extrap_vars) {
       #if !HEXED_LAMINAR_CONSERVED_GRAD
-      extrap_vars(Eigen::seqN(0, n_dim)) /= extrap_vars(n_dim);
-      extrap_vars(Eigen::seqN(n_dim + 1, n_extrap - (n_dim + 1))) /= extrap_vars(n_dim);
-      extrap_vars(n_dim + 1) -= .5*extrap_vars(Eigen::seqN(0, n_dim)).squaredNorm();
+      double int_ener = extrap_vars(i_energy) - .5*extrap_vars(Eigen::seqN(0, n_dim)).squaredNorm()/extrap_vars(i_mass);
+      extrap_vars(Eigen::seqN(0, n_dim)) /= int_ener;
+      extrap_vars(i_energy) = -extrap_vars(i_mass)/int_ener;
+      extrap_vars(Eigen::seqN(i_turb_kin_ener, n_extrap - i_turb_kin_ener)) /= extrap_vars(i_mass);
       #endif
       return extrap_vars;
     }
@@ -173,7 +174,7 @@ class Navier_stokes {
         #if HEXED_LAMINAR_CONSERVED_GRAD
         Mat<n_dim, n_dim> veloc_grad = (gradient(seq, all) - veloc*gradient(i_mass, all))/mass;
         #else
-        Mat<n_dim, n_dim> veloc_grad = gradient(seq, all);
+        Mat<n_dim, n_dim> veloc_grad = gradient(seq, all)/int_ener - veloc*gradient(i_energy, all);
         #endif
         double divergence = veloc_grad.trace();
         Mat<n_dim, n_dim> rotation = .5*(veloc_grad - veloc_grad.transpose());
@@ -236,9 +237,8 @@ class Navier_stokes {
                                       + gradient(i_energy, all)/mass - veloc.transpose()*veloc_grad;
         flux_diff_phys(i_energy, all) = -veloc.transpose()*stress - total_conductivity*int_ener_grad;
         #else
-        //Mat<1, n_dim> int_ener_grad = gradient(i_energy, all) - veloc.transpose()*veloc_grad;
-        //flux_diff_phys(i_energy, all) = -veloc.transpose()*stress - total_conductivity*int_ener_grad;
-        flux_diff_phys(i_energy, all) = -veloc.transpose()*stress - total_conductivity*gradient(n_dim + 1, all);
+        Mat<1, n_dim> int_ener_grad = gradient(i_energy, all)*int_ener*int_ener;
+        flux_diff_phys(i_energy, all) = -veloc.transpose()*stress - total_conductivity*int_ener_grad;
         #endif
         flux_diff = flux_diff_phys*normal; // flux in reference space
       }
