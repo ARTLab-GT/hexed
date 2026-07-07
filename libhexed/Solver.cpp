@@ -131,12 +131,28 @@ void Solver::apply_state_bcs() {
     int bc_sn = bc_cons[i_con]->boundary_condition();
     acc_mesh->boundary_condition(bc_sn).apply_state(*bc_cons[i_con]);
     Array<double> ghost = bc_cons[i_con]->ghost().flow_state()(0);
+    Array<double> ghost_gv = bc_cons[i_con]->ghost().flow_state()(1);
     Array<double> inside = bc_cons[i_con]->inside().flow_state()(0);
     for (int i_var = 0; i_var < params.n_var; ++i_var) {
       for (int i_qpoint = 0; i_qpoint < params.n_face_qpoint(); ++i_qpoint) {
         if (!std::isfinite(ghost(i_var)[i_qpoint])) ghost(i_var)[i_qpoint] = inside(i_var)[i_qpoint];
       }
     }
+    #if HEXED_LAMINAR_CONSERVED_GRAD
+    ghost_gv = ghost;
+    #else
+    Array<double> kin_ener({params.n_qpoint()});
+    kin_ener = 0.;
+    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+      ghost_gv(i_dim) = ghost(i_dim)/ghost(params.n_dim);
+      kin_ener += .5*ghost_gv(i_dim)*ghost_gv(i_dim);
+    }
+    ghost_gv(params.n_dim) = ghost(params.n_dim);
+    for (int i_var = params.n_dim + 1; i_var < params.n_var; ++i_var) {
+      ghost_gv(i_var) = ghost(i_var)/ghost(params.n_dim);
+    }
+    ghost_gv(params.n_dim + 1) -= kin_ener;
+    #endif
   }
 }
 
@@ -182,6 +198,7 @@ void Solver::apply_state_smear_bcs() {
         if (!std::isfinite(ghost(i_var)[i_qpoint])) ghost(i_var)[i_qpoint] = inside(i_var)[i_qpoint];
       }
     }
+    bc_cons[i_con]->ghost().flow_state()(1) = bc_cons[i_con]->ghost().flow_state()(0);
   }
 }
 
@@ -221,6 +238,7 @@ void Solver::apply_avc_diff_bcs() {
   for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
     int bc_sn = bc_cons[i_con].boundary_condition();
     acc_mesh->boundary_condition(bc_sn).apply_diffusion(bc_cons[i_con]);
+    bc_cons[i_con].ghost().flow_state()(1) = bc_cons[i_con].ghost().flow_state()(0);
   }
 }
 
@@ -649,9 +667,10 @@ void Solver::update_wall_dist(Int n_iter) {
     #pragma omp parallel for
     #endif
     for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
-      Array<double> ghost = bc_cons[i_con]->ghost().flow_state()(0);
+      Array<double> ghost = bc_cons[i_con]->ghost().flow_state(); // note that we send both inviscid and viscous
       Array<double> inside = bc_cons[i_con]->inside().flow_state()(0);
-      ghost = double(math::sign(bc_cons[i_con]->boundary_condition() < 2*params.n_dim))*inside;
+      ghost(0) = double(math::sign(bc_cons[i_con]->boundary_condition() < 2*params.n_dim))*inside;
+      ghost(1) = ghost(0);
     }
   };
   auto flux_bc = [&]() {
@@ -689,6 +708,9 @@ void Solver::update_wall_dist(Int n_iter) {
         opts.dt = math::chebyshev_step(n_cheby, i_cheby, cheby_safety);
         compute_eikonal(_preti_masks[0]->kernel_mesh, opts, safety, safety, state_bc, flux_bc, .1, 3., .0);
         stopwatch["compute wall distance"].work_units_completed += _kernel_mesh().elems.size();
+        Int i = i_iter*n_inner*n_cheby + j_iter*n_cheby + i_cheby;
+        _namespace->assign<double>("flow_time", i);
+        //visualize_field("default", str_cat("state_iter", i), "wall_distance = wall_distance; grad0 = residual_momentum1; grad1 = residual_density;");
       }
     }
     #if !HEXED_USE_MPI
@@ -1557,6 +1579,7 @@ void Solver::compute_spectral_uncertainty() {
       .i_stage = 0,
       .compute_residual = true,
     };
+    apply_state_bcs();
     compute_navier_stokes(_kernel_mesh(), opts, bc_fun, visc, therm_cond, stke_amb, std_amb);
     #if HEXED_USE_MPI
     double send_buf = total_sq_flux;
@@ -1748,11 +1771,10 @@ void Solver::smear(int n_iter) {
   }
   Kernel_options opts {
     .stopwatch = stopwatch["fix nonphysical"],
-    .dt = 0.,
+    .dt = 1.,
     .i_stage = 0,
   };
-  opts.dt = 1.;
-  //max_dt_fix_nonphysical(_kernel_mesh(), opts, max_safety, max_safety, true);
+  compute_write_face_fix_nonphysical(_kernel_mesh());
   for (int i_iter = 0; i_iter < n_iter; ++i_iter) {
     apply_state_smear_bcs();
     double wall_shock_width = _namespace->get<double>("wall_shock_width");
@@ -1760,6 +1782,7 @@ void Solver::smear(int n_iter) {
     compute_fix_nonphysical(_kernel_mesh(), opts, [this](){apply_flux_smear_bcs();}, wall_shock_width,
                             shock_width_growth);
   }
+  compute_write_face(_kernel_mesh());
   stopwatch["fix nonphysical"].work_units_completed += n_iter*acc_mesh->elements().size();
 }
 

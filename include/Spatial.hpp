@@ -38,19 +38,30 @@ class Spatial {
     Write_face(const Basis& basis, pde_args... args) : _eq(args...), boundary{basis.boundary()} {}
 
     //! apply to a single element
-    void operator()(const double* read, std::array<double*, 6> faces) {
+    void operator()(const double* read, std::array<double*, 6> faces, std::array<double*, 6> visc_faces) {
       constexpr int n_qpoint = math::pow(row_size, n_dim);
-      double extrap [Pde::n_extrap][n_qpoint];
+      constexpr int n_extrap = (1 + Pde::has_gradient)*Pde::n_extrap;
+      double extrap [n_extrap][n_qpoint];
       // fetch the extrapolation variables and store them in `time_rate`
       for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
-        Mat<Pde::n_extrap> grad_vars = _eq.fetch_extrap(n_qpoint, read + i_qpoint);
-        for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) extrap[i_var][i_qpoint] = grad_vars(i_var);
+        Mat<n_extrap> extrap_vars;
+        extrap_vars(Eigen::seqN(0, Pde::n_extrap)) = _eq.fetch_extrap(n_qpoint, read + i_qpoint);
+        if constexpr (Pde::has_gradient) {
+          extrap_vars(Eigen::seqN(Pde::n_extrap, Pde::n_extrap))
+          = _eq.grad_vars(extrap_vars(Eigen::seqN(0, Pde::n_extrap)));
+        }
+        for (int i_var = 0; i_var < n_extrap; ++i_var) extrap[i_var][i_qpoint] = extrap_vars(i_var);
       }
       for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
         for (Row_index ind(n_dim, row_size, i_dim); ind; ++ind) {
-          auto row_r = Row_rw<Pde::n_extrap, row_size>::read_row(extrap[0], ind);
-          Mat<2, Pde::n_extrap> bound = boundary*row_r;
-          Row_rw<Pde::n_extrap, row_size>::write_bound(bound, faces, ind);
+          auto row_r = Row_rw<n_extrap, row_size>::read_row(extrap[0], ind);
+          Mat<2, n_extrap> bound = boundary*row_r;
+          Mat<2, Pde::n_extrap> b = bound(all, Eigen::seqN(0, Pde::n_extrap));
+          Row_rw<Pde::n_extrap, row_size>::write_bound(b, faces, ind);
+          if constexpr (Pde::has_gradient) {
+            b = bound(all, Eigen::seqN(Pde::n_extrap, Pde::n_extrap));
+            Row_rw<Pde::n_extrap, row_size>::write_bound(b, visc_faces, ind);
+          }
         }
       }
     }
@@ -64,8 +75,12 @@ class Spatial {
         Kernel_element& elem {elements[i_elem]};
         double* read = elem.state();
         std::array<double*, 6> faces {};
-        for (int i_face = 0; i_face < 2*n_dim; ++i_face) faces[i_face] = elem.face(i_face, false);
-        operator()(read, faces);
+        std::array<double*, 6> visc_faces {};
+        for (int i_face = 0; i_face < 2*n_dim; ++i_face) {
+          faces[i_face] = elem.face(i_face, false);
+          visc_faces[i_face] = elem.face(i_face, true);
+        }
+        operator()(read, faces, visc_faces);
       }
     }
   };
@@ -452,7 +467,9 @@ class Spatial {
         if constexpr (Pde::has_diffusion) {
           for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
             Mat<Pde::n_extrap> grad_vars = Pde::grad_vars(_eq.fetch_extrap(n_qpoint, state + i_qpoint));
-            for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) (&time_rate[0][0][i_qpoint])[i_var*n_qpoint] = grad_vars(i_var);
+            for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) {
+              (&time_rate[0][0][i_qpoint])[i_var*n_qpoint] = grad_vars(i_var);
+            }
           }
           for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
             for (Row_index ind(n_dim, row_size, i_dim); ind; ++ind) {
@@ -666,7 +683,7 @@ class Spatial {
 
         // write updated state to face storage.
         // For viscous, don't bother since we still have to add the numerical flux term
-        if constexpr (!Pde::has_diffusion) write_face(state, faces);
+        if constexpr (!Pde::has_diffusion) write_face(state, faces, visc_faces);
       }
     }
   };
@@ -757,7 +774,7 @@ class Spatial {
         // *now* we can extrapolate state to faces
         std::array<double*, 6> faces;
         for (int i_face = 0; i_face < 2*n_dim; ++i_face) faces[i_face] = elem.face(i_face, false);
-        write_face(state, faces);
+        write_face(state, faces, visc_faces);
       }
     }
   };
@@ -794,14 +811,19 @@ class Spatial {
         int sign [2] {1, 1}; // records whether the normal vector on each side needs to be flipped to obey sign convention
         // fetch face data
         for (int i_side = 0; i_side < 2; ++i_side) {
-          double* f = con.state[i_side][0];
-          for (int i_dof = 0; i_dof < Pde::n_extrap*n_fqpoint; ++i_dof) {
-            face[i_side][i_dof] = f[i_dof];
+          for (int is_visc = 0; is_visc < 1 + Pde::has_diffusion; ++is_visc) {
+            double* f = con.state[i_side][is_visc];
+            for (int i_dof = 0; i_dof < Pde::n_extrap*n_fqpoint; ++i_dof) {
+              face[2*is_visc + i_side][i_dof] = f[i_dof];
+            }
           }
         }
-        Face_permutation<n_dim, row_size> perm(dir, face[1]); // only used for deformed
+        Face_permutation<n_dim, row_size> perm0(dir, face[1]); // only used for deformed
+        Face_permutation<n_dim, row_size> perm1(dir, face[1 + 2*Pde::has_diffusion]);
         if constexpr (is_deformed) {
-          perm.match_faces(); // if order of quadrature points on both faces does not match, reorder face 1 to match face 0
+          // if order of quadrature points on both faces does not match, reorder face 1 to match face 0
+          perm0.match_faces();
+          if constexpr (Pde::has_diffusion) perm1.match_faces();
           for (int i_side : {0, 1}) sign[i_side] = 1 - 2*dir.flip_normal(i_side);
           double* n = con.normal;
           for (int i_dof = 0; i_dof < n_dim*n_fqpoint; ++i_dof) {
@@ -814,9 +836,9 @@ class Spatial {
           if constexpr (Pde::has_diffusion) {
             Mat<Pde::n_extrap> avg = Mat<Pde::n_extrap>::Zero();
             for (int i_side = 0; i_side < 2; ++i_side) {
-              Mat<Pde::n_extrap> f;
-              for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) f(i_var) = face[i_side][i_var*n_fqpoint + i_qpoint];
-              avg += .5*Pde::grad_vars(f);
+              for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) {
+                avg(i_var) += .5*face[2 + i_side][i_var*n_fqpoint + i_qpoint];
+              }
             }
             for (int i_side = 0; i_side < 2; ++i_side) {
               for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) {
@@ -855,8 +877,8 @@ class Spatial {
           }
         }
         if constexpr (is_deformed) {
-          perm.restore(); // restore data of face 1 to original order
-          if constexpr (Pde::has_diffusion) Face_permutation<n_dim, row_size>(dir, face[3]).restore();
+          perm0.restore(); // restore data of face 1 to original order
+          if constexpr (Pde::has_diffusion) perm1.restore();
         }
         // write data to actual face storage on heap
         for (int i_side = 0; i_side < 2; ++i_side) if (con.mask[i_side] >= _mask) {

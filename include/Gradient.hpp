@@ -14,6 +14,7 @@ class Gradient {
   static constexpr bool use_jacobian = true;
   static constexpr bool has_diffusion = true; // just to make the spatial kernel compute the gradient
   static constexpr bool has_convection = false;
+  static constexpr bool has_gradient = has_diffusion;
   static constexpr bool has_source = true;
   static constexpr bool needs_size = false;
   static constexpr int n_state = 1;

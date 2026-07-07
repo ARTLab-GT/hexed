@@ -25,6 +25,7 @@ class Advection {
   static constexpr bool use_jacobian = true;
   static constexpr bool has_diffusion = false;
   static constexpr bool has_convection = true;
+  static constexpr bool has_gradient = has_diffusion;
   static constexpr bool has_source = true;
   static constexpr bool needs_size = false;
   static constexpr int n_state = n_dim + _n_adv + 1;

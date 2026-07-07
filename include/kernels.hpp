@@ -18,6 +18,7 @@
 #include "compute_write_face.hpp"
 #include "compute_write_face_advection.hpp"
 #include "compute_write_face_smooth_av.hpp"
+#include "compute_write_face_fix_nonphysical.hpp"
 #include "max_dt_eikonal.hpp"
 #include "compute_eikonal.hpp"
 #include "compute_gradient.hpp"
