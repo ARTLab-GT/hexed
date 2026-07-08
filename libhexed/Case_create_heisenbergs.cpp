@@ -331,7 +331,7 @@ void hexed::Case::_create_heisenbergs() {
         if (world_rank() == 0) printers::info("  Final refinement sweep ", i_ref, "... ");
         crits = {_ref_crit("final_refine_if"), _ref_crit("final_unrefine_if")};
       }
-      auto result = _solver().mesh().plan_adaptation(crits[0], crits[1], true);
+      auto result = _solver().mesh().plan_adaptation(crits[0], crits[1], true, false);
       if (result.changed) _solver().mesh().execute_adaptation();
       _solver().calc_jacobian();
       if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
@@ -382,13 +382,14 @@ void hexed::Case::_create_heisenbergs() {
     if (allow_ref) {
       while (true) {
         _input.inter.variables->assign("hexed_tol_factor", tol_factor);
-        result = _solver().mesh().plan_adaptation(_ref_crit("adapt_refine_if"), _ref_crit("adapt_unrefine_if"), true);
+        result = _solver().mesh().plan_adaptation(_ref_crit("adapt_refine_if"), _ref_crit("adapt_unrefine_if"),
+                                                  true, false);
         if (tol_factor*_vard("general_tolerance")*std::min(_vard("spectral_tol"), _vard("flux_tol")) > 1e3) {
           printers::warn.print(true, false,
                                "\n  Only coarsening because excessive refinement could not be avoided "
                                "without excessive tolerance.");
           result = _solver().mesh().plan_adaptation([](Element&, int){return false;},
-                                                    _ref_crit("adapt_unrefine_if"), true);
+                                                    _ref_crit("adapt_unrefine_if"), true, false);
           break;
         }
         if (result.n_elements < _vard("max_n_elements")) {
@@ -402,7 +403,8 @@ void hexed::Case::_create_heisenbergs() {
         }
       }
     } else {
-      result = _solver().mesh().plan_adaptation([](Element&, int){return false;}, _ref_crit("adapt_unrefine_if"), true);
+      result = _solver().mesh().plan_adaptation([](Element&, int){return false;}, _ref_crit("adapt_unrefine_if"),
+                                                true, false);
     }
     _input.inter.variables->assign("hexed_tol_factor", tol_factor);
     if (result.changed) {
@@ -437,7 +439,8 @@ void hexed::Case::_create_heisenbergs() {
                          > shock_refinement_floor*(wall_shock_width + shock_width_growth*elem.wall_distance());
       return result;
     };
-    auto result = _solver().mesh().plan_adaptation(refine_if, [](Element& elem, int){return !elem.has_shock;}, false);
+    auto result = _solver().mesh().plan_adaptation(refine_if, [](Element& elem, int){return !elem.has_shock;},
+                                                   false, false);
     if (result.changed) {
       _solver().mesh().execute_adaptation();
       _solver().calc_jacobian();
@@ -453,7 +456,7 @@ void hexed::Case::_create_heisenbergs() {
   _create_heisenberg<std::string>("adapt_read", true, [this]() {
     if (world_rank() == 0) printers::info("Adapting mesh to latest refinement smoothing criteria...");
     auto criterion = [](Element&, int){return false;};
-    auto result = _solver().mesh().plan_adaptation(criterion, criterion, false);
+    auto result = _solver().mesh().plan_adaptation(criterion, criterion, false, true);
     if (result.changed) {
       _solver().mesh().execute_adaptation();
       _solver().calc_jacobian();

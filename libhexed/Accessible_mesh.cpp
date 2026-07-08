@@ -2460,7 +2460,7 @@ void Accessible_mesh::purge() {
 
 Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Element&, int)> refine_criterion,
                                                          std::function<bool(Element&, int)> unrefine_criterion,
-                                                         bool set_floor) {
+                                                         bool set_floor, bool force_smooth) {
   Stopwatch_tree::Starter starter(_stopwatch["adapt"]["plan"]);
   ++_stopwatch["adapt"].work_units_completed;
   ++_stopwatch["adapt"]["plan"].work_units_completed;
@@ -2503,7 +2503,7 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
       MPI_Allreduce(send_buf.data(), recv_buf.data(), 2, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
     }
     #endif
-    if (!recv_buf[0]) return {0, 0, recv_buf[1], !!recv_buf[0]};
+    if (!recv_buf[0] && !force_smooth) return {0, 0, recv_buf[1], !!recv_buf[0]};
   }
   _stopwatch["adapt"]["plan"]["smooth"].start();
   Int sweeps = 0;

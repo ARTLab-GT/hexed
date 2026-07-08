@@ -133,7 +133,7 @@ class Accessible_mesh : public Mesh {
               std::function<bool(Element&)> unrefine_criterion = criteria::never) override;
   Adaptation_result plan_adaptation(std::function<bool(Element&, int)> refine_criterion,
                                     std::function<bool(Element&, int)> unrefine_criterion,
-                                    bool set_floor) override;
+                                    bool set_floor, bool force_smooth) override;
   void execute_adaptation() override;
   inline Surface_geom& surface_geometry() {return *surf_geom;}
 
