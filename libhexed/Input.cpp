@@ -193,8 +193,8 @@ void Input::visualize(std::string suffix) {
       std::string fmt_rank_str = (format == "vtkhdf") ? "" : rank_str;
       for (bool edges : {false, true}) {
         std::string vis_expr;
-        if (!edges) vis_expr = inter.variables->get<std::string>("vis_" + strip_trailing_digits(v)
-                                                                 + "_vars");
+        std::string edge_str = (edges && strip_trailing_digits(v) != "contour") ? "_edges" : "";
+        vis_expr = inter.variables->get<std::string>(str_cat("vis_", strip_trailing_digits(v), edge_str, "_vars"));
         std::string name = v;
         if (edges) name = name + "_edges";
         if (!edges || (inter.variables->get<int>("vis_edges") && inter.variables->get<int>("n_dim")

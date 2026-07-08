@@ -746,10 +746,14 @@ This is actually 6 variables describing each face of the bounding box, similar t
 
 {"Expression defining the variables to include in the field visualization."}
 vis_field_vars = state_vars + wall_dist_expr + art_visc_expr + transport_expr
+{"Expression defining the variables to include in the field edge visualization."}
+vis_field_edges_vars = bounding_box_expr
 {"Expression defining the variables to include in the contour visualization."}
 vis_contour_vars = vis_field_vars
 {"Expression defining the variables to include in the surface visualization."}
 vis_surface_vars = state_vars + transport_expr + visc_stress_expr + heat_flux_expr + pressure_coef_expr + skin_friction_coef_expr + bl_nondim_expr
+{"Expression defining the variables to include in the surface edge visualization."}
+vis_surface_edges_vars = {}
 
 {"
 Each element will be visualized at sample points distributed in a uniformly-spaced structured block
