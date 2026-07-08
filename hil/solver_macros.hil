@@ -247,6 +247,7 @@ read_restart = {
     case0 = {}
     case1 = initialize
     $$({case} + !initialization_done)
+    adapt_read
     synch_variables
     println {done}
     println({    Monitor window: } + monitor_window)

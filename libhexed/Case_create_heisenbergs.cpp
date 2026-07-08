@@ -435,15 +435,6 @@ void hexed::Case::_create_heisenbergs() {
       bool result = elem.has_shock;
       result = result && elem.mean_shape(basis)[i_dim]
                          > shock_refinement_floor*(wall_shock_width + shock_width_growth*elem.wall_distance());
-      #if 0
-      if (result) {
-        auto sub = _input.inter.make_sub();
-        vis_variables::element(*sub.variables, elem);
-        sub.variables->assign("i_dim", i_dim);
-        sub.exec("return = $adapt_refine_if");
-        result = result && sub.variables->get<int>("return");
-      }
-      #endif
       return result;
     };
     auto result = _solver().mesh().plan_adaptation(refine_if, [](Element& elem, int){return !elem.has_shock;}, false);
@@ -456,6 +447,24 @@ void hexed::Case::_create_heisenbergs() {
     _solver().print_preti_iters();
     _input.inter.variables->assign<int>("n_elements", result.n_elements);
     if (world_rank() == 0) printers::info("done. ", result.n_elements, " elements\n");
+    return "";
+  });
+
+  _create_heisenberg<std::string>("adapt_read", true, [this]() {
+    if (world_rank() == 0) printers::info("Adapting mesh to latest refinement smoothing criteria...");
+    auto criterion = [](Element&, int){return false;};
+    auto result = _solver().mesh().plan_adaptation(criterion, criterion, false);
+    if (result.changed) {
+      _solver().mesh().execute_adaptation();
+      _solver().calc_jacobian();
+      _solver().compute_residual(false);
+      _solver().update_preti_iters();
+      _solver().print_preti_iters();
+      _input.inter.variables->assign<int>("n_elements", result.n_elements);
+    }
+    if (world_rank() == 0) {
+      printers::info("done. ", result.n_elements, " elements (", result.n_refine - result.n_coarsen, " added)\n");
+    }
     return "";
   });
 

@@ -417,12 +417,13 @@ Array<int> Tree::Info::needs_refine(bool only_elems) {
   needs = 0;
   for (int i_face = 0; i_face < 2*n_dim(); ++i_face) {
     auto result = _neighbor(get_direction(i_face, n_dim()));
-    int con_dim = result.trans.dir.i_dim[result.trans.i_side];
+    int con_dim = i_face/2;
     result.trans.reverse();
     auto neighbors = find_neighbors(i_face);
     for (auto n : neighbors) {
       if (!only_elems || n->element_index() >= 0) {
-        Array<int> desired_rl_diff = result.trans.transform(n.desired_refinement_level()) - desired_refinement_level();
+        Array<int> drl = desired_refinement_level();
+        Array<int> desired_rl_diff = result.trans.transform(n.desired_refinement_level()) - drl;
         int min_diff = 0;
         for (int i_dim = 0; i_dim < n_dim(); ++i_dim) if (i_dim != con_dim) {
           min_diff = std::min(min_diff, desired_rl_diff[i_dim]);
@@ -430,7 +431,9 @@ Array<int> Tree::Info::needs_refine(bool only_elems) {
         for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
           bool cross_mismatch = i_dim != con_dim && min_diff < 0 && desired_rl_diff[i_dim] > 0
                                 && _reader.desired_refinement(i_dim) <= 0;
-          needs[i_dim] = needs[i_dim] || desired_rl_diff[i_dim] > 1 || cross_mismatch;
+          bool aspect_mismatch = drl[con_dim] - drl[i_dim] > 2 && desired_rl_diff[i_dim] > 0
+                                 && !_reader.desired_refinement(i_dim);
+          needs[i_dim] = needs[i_dim] || desired_rl_diff[i_dim] > 1 || cross_mismatch || aspect_mismatch;
         }
       }
     }
