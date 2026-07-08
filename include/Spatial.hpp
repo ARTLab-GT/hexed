@@ -14,7 +14,7 @@
 
 namespace hexed {
 
-#define HEXED_STRICT_BR1 0
+#define HEXED_STRICT_BR1 1
 
 //! class to contain all the kernels in a scope
 //! parameterized by the type of element (deformed/cartesian) and the PDE
