@@ -1734,7 +1734,7 @@ bool Solver::fix_nonphysical() {
     stopwatch["fix nonphysical"].start();
   }
   compute_write_face(_kernel_mesh());
-  int n_inner = 1;
+  int n_inner = 100;
   for (int iter = 0, n_iters = std::numeric_limits<int>::max(); iter < n_iters; iter += n_inner) {
     HEXED_ASSERT(iter < 100'000, format_str("failed to fix nonphysical state in %i iterations", iter),
                  assert::Numerical_exception)
