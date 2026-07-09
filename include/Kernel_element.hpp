@@ -43,6 +43,9 @@ class Kernel_element {
   //! \brief Jacobian determinant of reference -> physical coordinate transform
   //! \details for Cartesian elements, returns `nullptr`
   virtual double* jacobian_determinant() = 0;
+  //! \brief Storage for the element average of the flow equation adjoint.
+  //! \details layout: [i_var]
+  virtual double* adjoint_data() = 0;
   //! \brief where the extrapolated face area-weighted normal vectors are stored
   //! \details for Cartesian elements, returns `nullptr`
   virtual double* kernel_face_normal(int i_face) = 0;

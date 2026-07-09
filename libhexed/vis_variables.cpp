@@ -18,6 +18,7 @@ void element(Namespace& space, Element& elem) {
   space.assign("is_deformed", int(elem.deformed()));
   space.assign("rms_residual", elem.residual);
   space.assign("tree_status", elem.tree->get_status());
+  space.assign("is_target_element", int(elem.is_target));
   auto params = elem.storage_params();
   Mat<3> center;
   center.setZero();
@@ -31,8 +32,22 @@ void element(Namespace& space, Element& elem) {
   center /= params.n_vertices();
   Gauss_legendre basis(params.row_size);
   Array<double> mean_shape = elem.mean_shape(basis);
+  Array<double> bbox({2, 3});
+  bbox(0) = huge;
+  bbox(1) = -huge;
+  for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
+    Mat<3> pos = elem.shape().vertex(i_vert).point({});
+    for (int minmax : {0, 1}) {
+      for (int i_dim = 0; i_dim < 3; ++i_dim) {
+        bbox(minmax)[i_dim] = math::extreme(minmax, bbox(minmax)[i_dim], pos(i_dim));
+      }
+    }
+  }
   for (int i_dim = 0; i_dim < 3; ++i_dim) {
     space.assign(str_cat("center", i_dim), center(i_dim));
+    for (int minmax : {0, 1}) {
+      space.assign(str_cat("bounding_box", i_dim, minmax), bbox(minmax)[i_dim]);
+    }
     space.assign(str_cat("aniso_ref_level", i_dim),
                  i_dim < params.n_dim ? elem.tree.value().anisotropic_refinement_level()[i_dim] : 0);
     space.assign(str_cat("nominal_shape", i_dim), i_dim < params.n_dim ? elem.nominal_shape(i_dim) : 0.);
@@ -120,6 +135,8 @@ void state(Namespace& space, Element& elem) {
   for (int i_force = 0; i_force < params.n_forcing; ++i_force) {
     space.assign("av_forcing" + to_string(i_force), forcing(i_force).copy());
   }
+  Array<double> adj = elem.adjoint();
+  for (int i_var = 0; i_var < params.n_var; ++i_var) space.assign(str_cat("adjoint", i_var), adj[i_var]);
 }
 
 void field(Namespace& space, Element& elem, const Basis& b) {

@@ -45,6 +45,7 @@ class Face : public Mortal {
   Array<double> normal();
   Array<double> fqpoint_data();
   Array<double> discontinuity(); //!< \details layout: [state, flux][n_var]
+  Array<double> adjoint(); //!< \details layout: [i_var]
   int mask() const;
   double nominal_area() const;
   Element* find_element();
@@ -67,12 +68,14 @@ class Face : public Mortal {
   int _n_state;
   int _n_normal;
   Array<double> _discontinuity; // separate from the other arrays because this one doesn't have rows of n_qpoint
+  Array<double> _storage; // owns the full contiguous buffer when data=nullptr; empty otherwise
   Array<double> _data;
   //! \todo change `Array` logic so that these aren't necessary
   Array<double> _flow_state;
   Array<double> _advection_state;
   Array<double> _full_state;
   Array<double> _normal;
+  Array<double> _adjoint;
 };
 
 }

@@ -96,7 +96,7 @@ av_diff_max_safety = .3
 {"Like \ref max_safety, but for the Eikonal equation for computing wall distance."}
 wall_dist_max_safety = .4
 {"Like \ref max_safety, but for the diffusion equation used for fixing nonphysical flow states."}
-fix_nonphysical_max_safety = .2
+fix_nonphysical_max_safety = .4
 {"Safety factor on the computation of the Chebyshev acceleration time steps which is independent of the PDE being solved or its respective time step safety factor.
 Either this or the individual PDE safety factor being too large can cause instability."}
 cheby_safety = .9
@@ -116,6 +116,11 @@ n_cheby_wall_dist = 8
 Updating the gradient too frequently can cause instability,
 whereas not updating it frequently enough will cause slow convergence."}
 n_wall_dist_inner_iters = 200
+
+{"Max safety for the approximate adjoint equations."}
+max_safety_adjoint = 0.1
+{"Which elements are marked as targets for adjoint-based senstivity estimation."}
+target_element_if = {has_wall}
 
 {"
 Maximum allowable time step.
@@ -277,6 +282,7 @@ shock_width_growth = 0.1
 {"For any refinement operation (including initial meshing and AMR),
 elements will not be refined if doing so would result in a cell Reynolds number below this value."}
 min_cell_reynolds = 0.1
+max_shock_width_rel = 0.1
 
 {"
 If \ref true, artificial viscosity determined in an elementwise fashion
@@ -598,7 +604,7 @@ Like \ref final_refine_if, this is also anisotropic.
 final_unrefine_if = {(!has_wall & (ref_level > init_ref_level))}
 
 {"The minimum ratio of the element size to the shock capturing width in \ref shock_adapt_freq "shock refinement"."}
-shock_refinement_floor = 2.
+shock_refinement_floor = 1.5
 {"For the purpose of shock refinement, elements will be considered to have shocks if their artificial viscosity forcing
 exceeds `shock_refinement_threshold` times the local shock capturing width times the local flow speed."}
 shock_refinement_threshold = 1e-2
@@ -622,7 +628,7 @@ Adaptive coarsening criterion.
 The default value is designed to coarsen elements
 if the resulting agglomerated element will not then satisfy \ref adapt_refine_if .
 "}
-adapt_unrefine_if = {((($spectral_unref_criterion & $flux_unref_criterion) | $shape_unref_criterion | has_sharp_extremal_bc) & $({aniso_ref_level} + i_dim) > init_ref_level)}
+adapt_unrefine_if = {((($spectral_unref_criterion & $flux_unref_criterion) | $shape_unref_criterion | (has_sharp_extremal_bc & !has_shock)) & $({aniso_ref_level} + i_dim) > init_ref_level)}
 
 adapt_residual_factor = .5
 residual_stagnation_tol = 1e-2
@@ -740,10 +746,14 @@ This is actually 6 variables describing each face of the bounding box, similar t
 
 {"Expression defining the variables to include in the field visualization."}
 vis_field_vars = state_vars + wall_dist_expr + art_visc_expr + transport_expr
+{"Expression defining the variables to include in the field edge visualization."}
+vis_field_edges_vars = bounding_box_expr
 {"Expression defining the variables to include in the contour visualization."}
 vis_contour_vars = vis_field_vars
 {"Expression defining the variables to include in the surface visualization."}
 vis_surface_vars = state_vars + transport_expr + visc_stress_expr + heat_flux_expr + pressure_coef_expr + skin_friction_coef_expr + bl_nondim_expr
+{"Expression defining the variables to include in the surface edge visualization."}
+vis_surface_edges_vars = {}
 
 {"
 Each element will be visualized at sample points distributed in a uniformly-spaced structured block

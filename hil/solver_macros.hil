@@ -247,6 +247,7 @@ read_restart = {
     case0 = {}
     case1 = initialize
     $$({case} + !initialization_done)
+    adapt_read
     synch_variables
     println {done}
     println({    Monitor window: } + monitor_window)
@@ -398,7 +399,7 @@ do = {
 }
 $loop
 hexed_adv_norm_expr = hexed_adv_norm_expr + {);}
-art_visc_internal_expr = art_visc_forcing_expr + art_visc_advection_expr + hexed_adv_norm_expr
+art_visc_internal_expr = art_visc_forcing_expr + art_visc_advection_expr + hexed_adv_norm_expr + {has_shock = has_shock;}
 {define arbitrary default transport parameters so that `transport_expr` doesn't break in inviscid flows}
 offset = 0.
 ref_temperature = 1.
@@ -435,6 +436,14 @@ bl_nondim_expr = {
     friction_velocity = sqrt(sqrt(visc_stress0^2 + visc_stress1^2 + visc_stress2^2)/density)
     y_plus = wall_spacing*friction_velocity*density/dynamic_viscosity
     roughness_plus = roughness_height*friction_velocity*density/dynamic_viscosity
+}
+bounding_box_expr = {
+    bounding_box00 = bounding_box00
+    bounding_box01 = bounding_box01
+    bounding_box10 = bounding_box10
+    bounding_box11 = bounding_box11
+    bounding_box20 = bounding_box20
+    bounding_box21 = bounding_box21
 }
 state_vars = momentum_expr + density_expr + energy_expr + velocity_expr + speed_expr + pressure_expr + temperature_expr + mach_expr
 compute_force = {

@@ -59,6 +59,24 @@ TEST_CASE("Element (Cartesian)") {
     REQUIRE(element.jacobian_determinant(i_qpoint) == 1.);
   }
 
+  SECTION("adjoint") {
+    auto adj = element.adjoint();
+    // dimensions: one value per state variable, no quadrature point axis
+    REQUIRE(adj.size() == params.n_var);
+    // adjoint must not overlap numeric_state
+    auto ns = element.numeric_state();
+    REQUIRE(adj.data() >= ns.data() + ns.size());
+    // adjoint must not overlap any face storage
+    // faces are laid out contiguously; face_size = face(1,false) - face(0,false)
+    int n_faces = 2*params.n_dim;
+    int face_size = element.face(1, false) - element.face(0, false);
+    for (int i = 0; i < n_faces; ++i) {
+      double* face_begin = element.face(i, false);
+      double* face_end   = face_begin + face_size;
+      REQUIRE((adj.data() + adj.size() < face_begin || adj.data() >= face_end));
+    }
+  }
+
   SECTION("is_sharp") {
     hexed::Gauss_lobatto basis(params.row_size);
     SECTION("3d") {

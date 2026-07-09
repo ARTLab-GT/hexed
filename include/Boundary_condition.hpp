@@ -30,6 +30,7 @@ class Flow_bc {
   virtual void apply_advection(Boundary_connection&);
   virtual void apply_diffusion(Boundary_connection&);
   virtual void flux_diffusion(Boundary_connection&);
+  virtual void apply_adjoint(Boundary_connection&);
   virtual void init_cache(Boundary_connection&);
   virtual inline int n_prescribed(int n_dim) const {return 0;}
   virtual inline void set_prescribed(Interpreter&, Boundary_connection&) {}

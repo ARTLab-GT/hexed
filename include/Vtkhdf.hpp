@@ -51,6 +51,12 @@ class Vtkhdf : public Visualizer {
   hid_t _dset_types  = -1;
   std::vector<hid_t> _dset_vars; // one per variable, in PointData group
   hid_t _dxpl = -1; // dataset transfer property list (parallel only)
+  // cached file-side dataspaces (opened once in constructor, reused in write_block/write_unstruct)
+  hid_t _fspace_points = -1;
+  hid_t _fspace_conn   = -1;
+  hid_t _fspace_off    = -1;
+  hid_t _fspace_types  = -1;
+  std::vector<hid_t> _fspace_vars;
   // parallel state
   bool _parallel = false;
   Int _vert_offset = 0;
@@ -62,8 +68,8 @@ class Vtkhdf : public Visualizer {
   std::vector<int> _permutation;
   unsigned char _cell_type;
   // helpers
-  void _write_slice_1d(hid_t dset, hid_t dtype, const void* data, hsize_t local_n, hsize_t file_offset);
-  void _write_slice_2d(hid_t dset, hid_t dtype, const void* data, hsize_t rows, hsize_t file_row_offset);
+  void _write_slice_1d(hid_t dset, hid_t fspace, hid_t dtype, const void* data, hsize_t local_n, hsize_t file_offset);
+  void _write_slice_2d(hid_t dset, hid_t fspace, hid_t dtype, const void* data, hsize_t rows, hsize_t file_row_offset);
 };
 
 }

@@ -4,8 +4,8 @@
 
 namespace hexed {
 
-void compute_advection(Kernel_mesh& mesh, Kernel_options opts, double wsw, double swg, int offset) {
-  COMPUTE_CONVECTION(Advection, wsw, swg, offset)
+void compute_advection(Kernel_mesh& mesh, Kernel_options opts, double wsw, double swg, double msw, int offset) {
+  COMPUTE_CONVECTION(Advection, wsw, swg, msw, offset)
 }
 
 }

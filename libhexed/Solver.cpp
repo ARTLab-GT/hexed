@@ -14,6 +14,8 @@
 #include <hexed/Array.hpp>
 #include <hexed/vis_variables.hpp>
 #include <hexed/Printer.hpp>
+#include <hexed/Navier_stokes.hpp>
+#include <hexed/Spatial.hpp>
 
 namespace hexed {
 
@@ -135,6 +137,24 @@ void Solver::apply_state_bcs() {
         if (!std::isfinite(ghost(i_var)[i_qpoint])) ghost(i_var)[i_qpoint] = inside(i_var)[i_qpoint];
       }
     }
+    #if HEXED_EXTRAP_GRAD_VARS
+    Array<double> ghost_gv = bc_cons[i_con]->ghost().flow_state()(1);
+    #if HEXED_LAMINAR_CONSERVED_GRAD
+    ghost_gv = ghost;
+    #else
+    Array<double> kin_ener({params.n_qpoint()});
+    kin_ener = 0.;
+    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+      ghost_gv(i_dim) = ghost(i_dim)/ghost(params.n_dim);
+      kin_ener += .5*ghost_gv(i_dim)*ghost_gv(i_dim);
+    }
+    ghost_gv(params.n_dim) = ghost(params.n_dim);
+    for (int i_var = params.n_dim + 1; i_var < params.n_var; ++i_var) {
+      ghost_gv(i_var) = ghost(i_var)/ghost(params.n_dim);
+    }
+    ghost_gv(params.n_dim + 1) -= kin_ener;
+    #endif
+    #endif
   }
 }
 
@@ -180,6 +200,9 @@ void Solver::apply_state_smear_bcs() {
         if (!std::isfinite(ghost(i_var)[i_qpoint])) ghost(i_var)[i_qpoint] = inside(i_var)[i_qpoint];
       }
     }
+    #if HEXED_EXTRAP_GRAD_VARS
+    bc_cons[i_con]->ghost().flow_state()(1) = bc_cons[i_con]->ghost().flow_state()(0);
+    #endif
   }
 }
 
@@ -219,6 +242,9 @@ void Solver::apply_avc_diff_bcs() {
   for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
     int bc_sn = bc_cons[i_con].boundary_condition();
     acc_mesh->boundary_condition(bc_sn).apply_diffusion(bc_cons[i_con]);
+    #if HEXED_EXTRAP_GRAD_VARS
+    bc_cons[i_con].ghost().flow_state()(1) = bc_cons[i_con].ghost().flow_state()(0);
+    #endif
   }
 }
 
@@ -607,6 +633,17 @@ void Solver::calc_jacobian() {
     acc_mesh->visualize("default", _namespace->get<std::string>("working_dir") + "bad_mesh");
     HEXED_THROW("Face normal mismatch.")
   }
+  Interpreter inter = _interpreter();
+  #if !HEXED_USE_MPI
+  #pragma omp parallel for
+  #endif
+  for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
+    auto& elem = elements[i_elem];
+    auto sub = inter.make_sub();
+    vis_variables::element(*sub.variables, elem);
+    sub.exec("hexed_is_target = " + _namespace->get<std::string>("target_element_if"));
+    elem.is_target = sub.variables->get<int>("hexed_is_target");
+  }
 }
 
 void Solver::init_wall_dist() {
@@ -636,9 +673,10 @@ void Solver::update_wall_dist(Int n_iter) {
     #pragma omp parallel for
     #endif
     for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
-      Array<double> ghost = bc_cons[i_con]->ghost().flow_state()(0);
+      Array<double> ghost = bc_cons[i_con]->ghost().flow_state(); // note that we send both inviscid and viscous
       Array<double> inside = bc_cons[i_con]->inside().flow_state()(0);
-      ghost = double(math::sign(bc_cons[i_con]->boundary_condition() < 2*params.n_dim))*inside;
+      ghost(0) = double(math::sign(bc_cons[i_con]->boundary_condition() < 2*params.n_dim))*inside;
+      ghost(1) = ghost(0);
     }
   };
   auto flux_bc = [&]() {
@@ -676,6 +714,9 @@ void Solver::update_wall_dist(Int n_iter) {
         opts.dt = math::chebyshev_step(n_cheby, i_cheby, cheby_safety);
         compute_eikonal(_preti_masks[0]->kernel_mesh, opts, safety, safety, state_bc, flux_bc, .1, 3., .0);
         stopwatch["compute wall distance"].work_units_completed += _kernel_mesh().elems.size();
+        Int i = i_iter*n_inner*n_cheby + j_iter*n_cheby + i_cheby;
+        _namespace->assign<double>("flow_time", i);
+        //visualize_field("default", str_cat("state_iter", i), "wall_distance = wall_distance; grad0 = residual_momentum1; grad1 = residual_density;");
       }
     }
     #if !HEXED_USE_MPI
@@ -782,6 +823,7 @@ void Solver::diffuse_art_visc(double diff_time) {
   };
   double wall_shock_width = _namespace->get<double>("wall_shock_width");
   double shock_width_growth = _namespace->get<double>("shock_width_growth");
+  double max_shock_width = _namespace->get<double>("max_shock_width_rel")*_namespace->get<double>("reference_length");
   max_dt_smooth_av(_kernel_mesh(), opts, diff_safety, diff_safety, true);
   // initialize residual to zero (will compute RMS over all real time steps)
   compute_write_face_smooth_av(_kernel_mesh());
@@ -794,7 +836,7 @@ void Solver::diffuse_art_visc(double diff_time) {
       apply_avc_diff_bcs();
       opts.dt = s;
       compute_smooth_av(km, opts, [this](){apply_avc_diff_flux_bcs();}, diff_time, s, wall_shock_width,
-                        shock_width_growth);
+                        shock_width_growth, max_shock_width);
     }
   }
 }
@@ -823,6 +865,7 @@ bool Solver::update_art_visc_smoothness() {
 
   double wall_shock_width = _namespace->get<double>("wall_shock_width");
   double shock_width_growth = _namespace->get<double>("shock_width_growth");
+  double max_shock_width = _namespace->get<double>("max_shock_width_rel")*_namespace->get<double>("reference_length");
   max_dt_advection(_kernel_mesh(), opts, adv_safety, 1., true);
   for (int i_offset : {0, 1}) {
     HEXED_ASSERT(_preti_masks.size(), "meshing mask list is empty");
@@ -848,7 +891,7 @@ bool Solver::update_art_visc_smoothness() {
         sw_adv["boundary conditions"].work_units_completed += acc_mesh->elements().size();
         #endif
         opts.i_stage = i;
-        compute_advection(km, opts, wall_shock_width, shock_width_growth, i_offset);
+        compute_advection(km, opts, wall_shock_width, shock_width_growth, max_shock_width, i_offset);
       }
       #if HEXED_OBSESSIVE_TIMING
       sw_adv["cartesian"].work_units_completed += acc_mesh->categorized_elements(0).size();
@@ -881,6 +924,7 @@ bool Solver::update_art_visc_smoothness() {
     }
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
       double l = wall_shock_width + wall_dist[i_qpoint]*shock_width_growth;
+      l = l*max_shock_width/(l + max_shock_width);
       double speed_sq = 2*state[(nd + 1)*nq + i_qpoint]/state[nd*nq + i_qpoint];
       forcing[i_qpoint] = l*std::sqrt(forcing[i_qpoint]*std::abs(speed_sq))*state[nd*nq + i_qpoint];
     }
@@ -914,8 +958,10 @@ bool Solver::update_art_visc_smoothness() {
     double avg_av = 0;
     double compare = 0;
     double max_mach_sq = 0;
+    double min_int_ener = huge;
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
       double l = wall_shock_width + wall_dist[i_qpoint]*shock_width_growth;
+      l = l*max_shock_width/(l + max_shock_width);
       double f = mult*forcing[i_qpoint];
       double new_av = std::abs(l*us_max*f/(l*us_max + f));
       resid += math::pow(av[i_qpoint] - new_av, 2)*qpoint_weights(i_qpoint)*volume;
@@ -930,11 +976,12 @@ bool Solver::update_art_visc_smoothness() {
       compare = std::max(compare, l*std::sqrt(mmtm_sq + .01*scale));
       double veloc_sq = mmtm_sq/math::pow(state[nd*nq + i_qpoint], 2);
       const double heat_rat = 1.4;
-      double sound_sq = heat_rat*(heat_rat - 1.)*(state[(nd + 1)*nq + i_qpoint]/state[nd*nq + i_qpoint] - .5*veloc_sq);
-      double mach_sq = veloc_sq/sound_sq;
+      double int_ener = state[(nd + 1)*nq + i_qpoint]/state[nd*nq + i_qpoint] - .5*veloc_sq;
+      min_int_ener = std::isfinite(int_ener) ? std::min(min_int_ener, int_ener) : -1.;
+      double mach_sq = veloc_sq/(heat_rat*(heat_rat - 1.)*int_ener);
       max_mach_sq = std::isfinite(mach_sq) ? std::max(mach_sq, max_mach_sq) : max_mach_sq;
     }
-    elements[i_elem].has_shock = avg_av > thresh*compare && max_mach_sq > .9;
+    elements[i_elem].has_shock = (min_int_ener > 0) ? (avg_av > thresh*compare && max_mach_sq > .9) : true;
   }
   _namespace->assign("art_visc_residual", std::sqrt(resid));
   // update the face state
@@ -944,6 +991,90 @@ bool Solver::update_art_visc_smoothness() {
   MPI_Allreduce(&send_buf, &is_ok, 1, MPI_INT, MPI_LAND, MPI_COMM_WORLD);
   #endif
   return is_ok;
+}
+
+void Solver::update_adjoint() {
+  int nv = params.n_var;
+  int nd = params.n_dim;
+  double max_safety = _namespace->get<double>("max_safety_adjoint");
+  auto& elems = acc_mesh->elements();
+  // propagate adjoint values to faces
+  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+    auto& elem = elems[i_elem];
+    Array<double> adj = elem.adjoint();
+    for (int i_face = 0; i_face < 2*nd; ++i_face) {
+      elem.face(i_face).adjoint() = adj;
+    }
+  }
+  Empty_sequence<int> empty_seq;
+  auto& km = _kernel_mesh();
+  using euler_t = Navier_stokes<false, laminar>;
+  using k_omega_t = Navier_stokes<false, k_omega>;
+  #define COMPUTE_TRANSFER(direction) \
+    if (km.is_distributed) { \
+      if (turb == k_omega) { \
+        (*kernel_factory<Spatial<k_omega_t::Pde, false>::Transfer_face_data>( \
+           km.n_dim, km.row_size, direction, 0, 0, 1, km.n_var, km.remote_face_data, km.requests) \
+        )(empty_seq); \
+      } else { \
+        (*kernel_factory<Spatial<euler_t::Pde, false>::Transfer_face_data>( \
+          km.n_dim, km.row_size, direction, 0, 0, 1, km.n_var, km.remote_face_data, km.requests) \
+        )(empty_seq); \
+      } \
+    }
+  COMPUTE_TRANSFER(0);
+  // prolong refined face adjoints
+  auto face_refs = acc_mesh->face_refinements();
+  for (auto& vec : face_refs) {
+    for (auto& ref : vec) {
+      Array<double> adj = ref.coarse().adjoint();
+      for (int i_fine = 0; i_fine < 2; ++i_fine) {
+        ref.fine()[i_fine]->adjoint() = adj;
+      }
+    }
+  }
+  // set boundary conditions
+  auto bc_cons = acc_mesh->boundary_connections();
+  for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
+    int bc_sn = bc_cons[i_con].boundary_condition();
+    acc_mesh->boundary_condition(bc_sn).apply_adjoint(bc_cons[i_con]);
+  }
+  // swap neighbor faces
+  Array<double> temp({nv});
+  for (bool is_def : {0, 1}) {
+    for (Neighbor_connection& con : acc_mesh->neighbor_connections(is_def)) {
+      temp = con.face(1).adjoint();
+      con.face(1).adjoint() = con.face(0).adjoint();
+      con.face(0).adjoint() = temp;
+    }
+  }
+  // restrict refined face adjoints
+  for (auto& vec : face_refs) {
+    for (int i_ref = vec.size() - 1; i_ref >= 0; --i_ref) {
+      Array<double> adj = vec[i_ref].coarse().adjoint();
+      adj = 0;
+      for (int i_fine = 0; i_fine < 2; ++i_fine) {
+        adj += .5*vec[i_ref].fine()[i_fine]->adjoint();
+      }
+    }
+  }
+  COMPUTE_TRANSFER(1);
+  #undef COMPUTE_TRANSFER
+  // compute element updates
+  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+    auto& elem = elems[i_elem];
+    Array<double> adj = elem.adjoint();
+    if (elem.is_target) {
+      adj = 0;
+      adj[nd + 1] = 1.;
+    } else {
+      Array<double> face_avg = Array<double>::make_uniform({nv}, 0.);
+      for (int i_face = 0; i_face < 2*nd; ++i_face) {
+        face_avg += elem.face(i_face).adjoint()/(2.*nd);
+      }
+      adj += max_safety*(face_avg - adj);
+    }
+  }
 }
 
 void Solver::_init_stage_storage(int stage) {
@@ -1454,6 +1585,7 @@ void Solver::compute_spectral_uncertainty() {
       .i_stage = 0,
       .compute_residual = true,
     };
+    apply_state_bcs();
     compute_navier_stokes(_kernel_mesh(), opts, bc_fun, visc, therm_cond, stke_amb, std_amb);
     #if HEXED_USE_MPI
     double send_buf = total_sq_flux;
@@ -1541,7 +1673,7 @@ void Solver::compute_lts_constraints() {
 bool Solver::is_physical() {
   Stopwatch_tree::Starter starter(stopwatch["fix nonphysical"]["check"]);
   auto& km = _preti_masks[_preti_level]->kernel_mesh;
-  auto& elems = km.elems;
+  auto& elems = acc_mesh->elements();
   const int nd = params.n_dim;
   const int nq = params.n_qpoint();
   const int nfq = params.n_face_qpoint();
@@ -1552,14 +1684,18 @@ bool Solver::is_physical() {
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
     double* data = elem.state();
+    bool elem_is_phys = true;
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
-      is_phys = is_phys && data[nd*nq + i_qpoint] > 0. && data[(nd + 1)*nq + i_qpoint] > 0.;
+      elem_is_phys = elem_is_phys && data[nd*nq + i_qpoint] > 0. && data[(nd + 1)*nq + i_qpoint] > 0.;
     }
     for (int i_face = 0; i_face < 2*nd; ++i_face) {
       double* data = elem.face(i_face, false);
       for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
-        is_phys = is_phys && data[nd*nfq + i_qpoint] > 0. && data[(nd + 1)*nfq + i_qpoint] > 0.;
+        elem_is_phys = elem_is_phys && data[nd*nfq + i_qpoint] > 0. && data[(nd + 1)*nfq + i_qpoint] > 0.;
       }
+    }
+    if (!elem_is_phys) {
+      is_phys = false;
     }
   }
   #if !HEXED_USE_MPI
@@ -1596,22 +1732,22 @@ bool Solver::fix_nonphysical() {
     std::string wd = _namespace->get<std::string>("working_dir");
     std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
     stopwatch["fix nonphysical"].pause();
-    visualize_field("vtkhdf", str_cat(wd, "nonphysical"), vis_expr);
     if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
       visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter), vis_expr);
       _last_fix_vis_iter = total_iter;
+      if (world_rank() == 0) printers::info("\n");
     }
     stopwatch["fix nonphysical"].start();
-    if (world_rank() == 0) printers::info("\n");
   }
   compute_write_face(_kernel_mesh());
-  for (Int iter = 0, n_iters = std::numeric_limits<Int>::max(); iter < n_iters;) {
+  int n_inner = 10;
+  for (int iter = 0, n_iters = std::numeric_limits<int>::max(); iter < n_iters; iter += n_inner) {
     HEXED_ASSERT(iter < 100'000, format_str("failed to fix nonphysical state in %i iterations", iter),
                  assert::Numerical_exception)
     if (iter && is_physical()) n_iters = std::min(n_iters, 2*iter);
     else n_iters = std::numeric_limits<int>::max(); // need this again in case the flow was physical before
     if (world_rank() == 0) printers::warn("    nonphysical iteration ", iter, "\n");
-    for (int inner = 0; inner < 20; ++inner, ++iter) smear();
+    smear(n_inner);
   }
   if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
     std::string wd = _namespace->get<std::string>("working_dir");
@@ -1624,18 +1760,36 @@ bool Solver::fix_nonphysical() {
   return true;
 }
 
-void Solver::smear() {
+void Solver::smear(int n_iter) {
+  int offset0 = Storage_params::residual_cache_offset(params.n_var, params.row_size)*params.n_qpoint();
+  auto& elems = acc_mesh->elements();
+  double max_safety = _namespace->get<double>("fix_nonphysical_max_safety");
+  double max_cfl = -2/basis.min_eig_diffusion()*max_safety/params.n_dim;
+  #if !HEXED_USE_MPI
+  #pragma omp parallel for
+  #endif
+  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+    int offset1 = offset0 + (2 + elems[i_elem].deformed())*params.n_dof();
+    double* data = elems[i_elem].state();
+    std::memcpy(data + offset0, data + offset1, params.n_dof()*sizeof(double));
+    double* tss = elems[i_elem].time_step_scale();
+    for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) tss[i_qpoint] = max_cfl;
+  }
   Kernel_options opts {
     .stopwatch = stopwatch["fix nonphysical"],
-    .dt = 0.,
+    .dt = 1.,
     .i_stage = 0,
   };
-  double max_safety = _namespace->get<double>("fix_nonphysical_max_safety");
-  max_dt_fix_nonphysical(_kernel_mesh(), opts, max_safety, max_safety, true);
-  apply_state_smear_bcs();
-  opts.dt = 1.;
-  compute_fix_nonphysical(_kernel_mesh(), opts, [this](){apply_flux_smear_bcs();});
-  stopwatch["fix nonphysical"].work_units_completed += acc_mesh->elements().size();
+  compute_write_face_fix_nonphysical(_kernel_mesh());
+  for (int i_iter = 0; i_iter < n_iter; ++i_iter) {
+    apply_state_smear_bcs();
+    double wall_shock_width = _namespace->get<double>("wall_shock_width");
+    double shock_width_growth = _namespace->get<double>("shock_width_growth");
+    compute_fix_nonphysical(_kernel_mesh(), opts, [this](){apply_flux_smear_bcs();}, wall_shock_width,
+                            shock_width_growth);
+  }
+  compute_write_face(_kernel_mesh());
+  stopwatch["fix nonphysical"].work_units_completed += n_iter*acc_mesh->elements().size();
 }
 
 //! \cond
@@ -1709,6 +1863,11 @@ class Vis_evaluator {
     }
     if (world_rank() == 0) printers::info("]");
     printers::log("end visualize ", name, "\n");
+    // synchronize before destroying `visualizer`: with MPIO, H5Fclose is collective and will
+    // deadlock if fast ranks (few elements) reach it while slow ranks are still in write_block
+    #if HEXED_USE_MPI
+    if (parallel) MPI_Barrier(MPI_COMM_WORLD);
+    #endif
   }
 
   private:

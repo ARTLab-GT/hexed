@@ -89,7 +89,7 @@ class Mesh {
   };
   virtual Adaptation_result plan_adaptation(std::function<bool(Element&, int)> refine_criterion,
                                             std::function<bool(Element&, int)> unrefine_criterion,
-                                            bool set_floor) = 0;
+                                            bool set_floor, bool force_smooth) = 0;
   virtual void execute_adaptation() = 0;
 
   //! \name observers

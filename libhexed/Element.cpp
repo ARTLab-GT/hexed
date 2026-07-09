@@ -10,10 +10,12 @@ Element::Element(Storage_params params_arg, Tree& t, bool is_def)
 , n_dim(params.n_dim)
 , n_dof(params.n_dof())
 , n_vert(params.n_vertices())
-, _data_size{params.n_dof_numeric() + (config::debug_variables + is_def*(n_dim*n_dim + 1))*params.n_qpoint() + n_dim}
-, face_size{(is_def*params.n_dim +
-             std::max(2*params.n_var, params.n_dim + params.n_advection(params.row_size)))*params.n_face_qpoint()}
-, data{Eigen::VectorXd::Zero(_data_size + 2*n_dim*face_size)}
+, _interior_size{params.n_dof_numeric() + (config::debug_variables + is_def*(n_dim*n_dim + 1))*params.n_qpoint() + n_dim}
+, _face_size{(is_def*params.n_dim +
+             std::max(2*params.n_var, params.n_dim + params.n_advection(params.row_size)))*params.n_face_qpoint()
+            + params.n_var}
+, _adjoint_size{params.n_var}
+, data{Eigen::VectorXd::Zero(_interior_size + 2*n_dim*_face_size + _adjoint_size)}
 , _vertex_data({3, params.n_vertices()})
 , _mask{0}
 , _is_def{is_def}
@@ -22,16 +24,16 @@ Element::Element(Storage_params params_arg, Tree& t, bool is_def)
 , residual{0.}
 , flux_uncert{0.}
 , has_shock{false}
+, is_target{false}
 {
   tree.pair(t.elem);
   for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
     for (int sign = 0; sign < 2; ++sign) {
-      _faces.emplace_back(params, i_dim, sign, is_def, data.data() + _data_size + (2*i_dim + sign)*face_size);
+      _faces.emplace_back(params, i_dim, sign, is_def, data.data() + _interior_size + (2*i_dim + sign)*_face_size);
       _faces.back().associate(*this);
     }
   }
   face_record.fill(0);
-  faces.fill(nullptr);
   // initialize local time step scaling to 1.
   for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) time_step_scale()[i_qpoint] = 1.;
   _vertex_data(0) = 0;
@@ -272,6 +274,10 @@ Array<double> Element::numeric_state() {
   return {{params.n_var_numeric(), params.n_qpoint()}, state()};
 }
 
+Array<double> Element::adjoint() {
+  return {{params.n_var}, adjoint_data()};
+}
+
 double* Element::time_step_scale() {
   return data.data() + params.n_dof();
 }
@@ -336,11 +342,7 @@ Array<double> Element::spectral_uncert() {
   return Array<double>({params.n_dim}, data.data() + offset);
 }
 
-void Element::set_face(int i_face, double* data) {
-  HEXED_ASSERT(!faces[i_face] || !data, "connecting an already-connected face");
-  faces[i_face] = data;
-}
-bool Element::is_connected(int i_face) {return faces[i_face] || _faces[i_face].connected();}
+bool Element::is_connected(int i_face) {return _faces[i_face].connected();}
 
 void Element::create_shape(next::Mesh_blocks& blocks, int boundary_face) {
   HEXED_ASSERT(blocks.n_dim == params.n_dim, "Dimensionality of `this` and `blocks` does not match.");
@@ -450,7 +452,11 @@ double* Element::residual_cache() {
 }
 
 double* Element::face(int i_face, bool is_ldg) {
-  return _faces[i_face].flow_state()(is_ldg).data();
+  return data.data() + _interior_size + i_face*_face_size + is_ldg*params.n_var*params.n_face_qpoint();
+}
+
+double* Element::adjoint_data() {
+  return data.data() + _interior_size + 2*n_dim*_face_size;
 }
 
 bool Element::deformed() const {return _is_def;}

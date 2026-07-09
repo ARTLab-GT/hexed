@@ -26,8 +26,10 @@ class Navier_stokes {
     const double _stke_amb;
     const double _std_amb;
     public:
+    static constexpr bool use_jacobian = true;
     static constexpr bool has_diffusion = visc;
     static constexpr bool has_convection = true;
+    static constexpr bool has_gradient = true;
     static constexpr bool has_source = visc && (turb != laminar);
     static constexpr bool needs_size = false;
     static constexpr int n_update = n_dim + 2 + 2*(turb == k_omega);
@@ -64,18 +66,14 @@ class Navier_stokes {
     }
 
     void write_update(Mat<n_update> update, int stride, double* data, bool critical) const {
-      for (int i_var = 0; i_var < n_update; ++i_var) {
-        if (std::abs(update(i_var)) < 1e60) {
-          data[i_var*stride] += update(i_var);
-        }
-      }
+      for (int i_var = 0; i_var < n_update; ++i_var) data[i_var*stride] += update(i_var);
     }
 
     static Mat<n_extrap> grad_vars(Mat<n_extrap> extrap_vars) {
       #if !HEXED_LAMINAR_CONSERVED_GRAD
-      extrap_vars(Eigen::seqN(0, n_dim)) /= extrap_vars(n_dim);
-      extrap_vars(Eigen::seqN(n_dim + 1, n_extrap - (n_dim + 1))) /= extrap_vars(n_dim);
-      extrap_vars(n_dim + 1) -= .5*extrap_vars(Eigen::seqN(0, n_dim)).squaredNorm();
+      extrap_vars(Eigen::seqN(0, n_dim)) /= extrap_vars(i_mass);
+      extrap_vars(Eigen::seqN(i_energy, n_extrap - i_energy)) /= extrap_vars(i_mass);
+      extrap_vars(i_energy) -= .5*extrap_vars(Eigen::seqN(0, n_dim)).squaredNorm();
       #endif
       return extrap_vars;
     }
@@ -216,8 +214,8 @@ class Navier_stokes {
           debug_variables(0) = mass*stke/omega_hat;
           debug_vars_set = true;
           prod_per_k = std::min(prod_per_k, 20.*mass*turb_diss);
-          Mat<n_dim_flux> grad_k = gradient(i_turb_kin_ener, all).transpose();
-          Mat<n_dim_flux> grad_omega = gradient(i_turb_diss, all).transpose();
+          Mat<n_dim> grad_k = gradient(i_turb_kin_ener, all).transpose();
+          Mat<n_dim> grad_omega = gradient(i_turb_diss, all).transpose();
           double grad_dot = grad_k.dot(grad_omega);
           double grad_k_omega_source = std::max(sigma_do*mass/turb_diss*grad_dot, 0.);
           double grad_omega_source = (dyn_visc_coef + sigma*mass*stke/turb_diss)

@@ -1219,7 +1219,7 @@ void Accessible_mesh::_optimize() {
   }
   double starting_objective = objective;
   Int snaps_succeeded_iter = std::numeric_limits<Int>::max();
-  for (Int i_relax = 0; i_relax < 1000; ++i_relax) {
+  for (Int i_relax = 0; i_relax < 300; ++i_relax) {
     //visualize_deformed("default", "elem_mesh" + to_string(i_relax), (double)i_relax);
     double total_iters = 0;
     {
@@ -2030,6 +2030,7 @@ void Accessible_mesh::connect_new() {
                 faces.emplace_back(&_remote_faces.back().face());
                 double* d = faces.back()->fqpoint_data().data();
                 _kernel_remote_face_data[0][rank].face_data.push_back(d);
+                _kernel_remote_face_data[0][rank].face_adjoint_data.push_back(faces.back()->adjoint().data());
                 HEXED_ASSERT(!faces.back()->connected(), "Remote face already connected.")
                 ++_kernel_remote_face_data[0][rank].n_faces;
                 ++n_cons[rank];
@@ -2064,6 +2065,8 @@ void Accessible_mesh::connect_new() {
             }
             double* d = _remote_faces.back().face().fqpoint_data().data();
             _kernel_remote_face_data[1][send_rank].face_data.push_back(d);
+            double* adj = _remote_faces.back().face().adjoint().data();
+            _kernel_remote_face_data[1][send_rank].face_adjoint_data.push_back(adj);
             ++_kernel_remote_face_data[1][send_rank].n_faces;
             ++n_cons;
           } else {
@@ -2457,7 +2460,7 @@ void Accessible_mesh::purge() {
 
 Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Element&, int)> refine_criterion,
                                                          std::function<bool(Element&, int)> unrefine_criterion,
-                                                         bool set_floor) {
+                                                         bool set_floor, bool force_smooth) {
   Stopwatch_tree::Starter starter(_stopwatch["adapt"]["plan"]);
   ++_stopwatch["adapt"].work_units_completed;
   ++_stopwatch["adapt"]["plan"].work_units_completed;
@@ -2500,7 +2503,7 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
       MPI_Allreduce(send_buf.data(), recv_buf.data(), 2, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
     }
     #endif
-    if (!recv_buf[0]) return {0, 0, recv_buf[1], !!recv_buf[0]};
+    if (!recv_buf[0] && !force_smooth) return {0, 0, recv_buf[1], !!recv_buf[0]};
   }
   _stopwatch["adapt"]["plan"]["smooth"].start();
   Int sweeps = 0;
@@ -2646,11 +2649,14 @@ void Accessible_mesh::execute_adaptation() {
         }
         if (is_def) new_elem->glue_shape(elem, coords);
       }
+      int n_unref = 0;
+      if (ref_unref) for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) n_unref += is_modified[i_dim];
       if (new_elem->record != 3 || elem.record != 2) {
         new_elem->record = 3;
         elem.record = 2;
         new_elem->refinement_floor() = elem.refinement_floor();
         new_elem->has_shock = new_elem->has_shock || elem.has_shock;
+        new_elem->adjoint() += elem.adjoint()*math::pow(.5, n_unref);
         Array<double> state = elem.numeric_state().copy();
         Array<double> faces({params.n_dim, params.n_var, params.n_face_qpoint()});
         int row_coords [3] {};
