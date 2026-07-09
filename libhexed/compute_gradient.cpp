@@ -20,14 +20,16 @@ void compute_gradient(Kernel_mesh& mesh, Kernel_options opts, std::function<void
   (*kernel_factory<Spatial<Gradient, false>::Write_face>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.n_var,
                                                          read_offset, write_offset))(mesh.elems);
   if (mesh.is_distributed) {
-    (*kernel_factory<Spatial<Gradient, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 1, 1, false, mesh.n_var, mesh.remote_face_data, mesh.requests))(empty_seq STOPWATCH("transfer"));
+    (*kernel_factory<Spatial<Gradient, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 1, HEXED_EXTRAP_GRAD_VARS, false, mesh.n_var, mesh.remote_face_data, mesh.requests))(empty_seq STOPWATCH("transfer"));
   }
   (*kernel_factory<Spatial<Gradient,  true>::Prolong_refined>(mesh.n_dim, mesh.row_size,
                                                               mesh.basis, mesh.mask_level, mesh.n_var))
                                                              (face_refs STOPWATCH("prolong/restrict"));
+  #if HEXED_EXTRAP_GRAD_VARS
   (*kernel_factory<Spatial<Gradient,  true>::Prolong_refined>(mesh.n_dim, mesh.row_size,
                                                               mesh.basis, mesh.mask_level, mesh.n_var, false, true))
                                                              (face_refs STOPWATCH("prolong/restrict"));
+  #endif
   state_bc();
   opts.dt = 1.;
   COMPUTE_DIFFUSION(Gradient, read_offset, write_offset)

@@ -37,10 +37,10 @@
   (*kernel_factory<Spatial<Pde_templ, false>::Local>(mesh.n_dim, mesh.row_size, mesh.basis, opts.dt, opts.i_stage, opts.compute_residual, false, opts.mask, opts.conv_substep, opts.implicit_opts, mesh.n_var __VA_OPT__(,) __VA_ARGS__))(mesh.car_elems STOPWATCH("cartesian", "local")); \
   (*kernel_factory<Spatial<Pde_templ,  true>::Local>(mesh.n_dim, mesh.row_size, mesh.basis, opts.dt, opts.i_stage, opts.compute_residual, false, opts.mask, opts.conv_substep, opts.implicit_opts, mesh.n_var __VA_OPT__(,) __VA_ARGS__))(mesh.def_elems STOPWATCH("deformed" , "local")); \
   SYNCH_TIMING(1) \
-  constexpr bool has_grad = Pde_templ<3, 2>::has_gradient; \
+  constexpr bool has_grad = Pde_templ<3, 2>::has_gradient && HEXED_EXTRAP_GRAD_VARS; \
   if (mesh.is_distributed) (*kernel_factory<Spatial<Pde_templ, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 1, has_grad, false, mesh.n_var, mesh.remote_face_data, mesh.requests))(empty_seq STOPWATCH("transfer")); \
   (*kernel_factory<Spatial<Pde_templ, false>::Prolong_refined>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.mask_level, mesh.n_var))(face_refs STOPWATCH("prolong/restrict")); \
-  if constexpr (has_grad) (*kernel_factory<Spatial<Pde_templ,  true>::Prolong_refined>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.mask_level, mesh.n_var, false, true))(face_refs STOPWATCH("prolong/restrict")); \
+  if constexpr (has_grad && HEXED_EXTRAP_GRAD_VARS) (*kernel_factory<Spatial<Pde_templ,  true>::Prolong_refined>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.mask_level, mesh.n_var, false, true))(face_refs STOPWATCH("prolong/restrict")); \
 }
 
 #define COMPUTE_DIFFUSION(Pde_templ, ...) { \
@@ -67,9 +67,9 @@
     (*kernel_factory<Spatial<Pde_templ,  true>::Reconcile_ldg_flux>(mesh.n_dim, mesh.row_size, mesh.basis, opts.dt, opts.i_stage, opts.compute_residual, false, opts.mask, opts.conv_substep, mesh.n_var __VA_OPT__(,) __VA_ARGS__))(mesh.def_elems STOPWATCH("deformed" , "reconcile LDG flux")); \
   } \
   SYNCH_TIMING(6) \
-  if (mesh.is_distributed) (*kernel_factory<Spatial<Pde_templ, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 1, 1, false, mesh.n_var, mesh.remote_face_data, mesh.requests))(empty_seq STOPWATCH("transfer")); \
+  if (mesh.is_distributed) (*kernel_factory<Spatial<Pde_templ, false>::Transfer_face_data>(mesh.n_dim, mesh.row_size, 0, 1, HEXED_EXTRAP_GRAD_VARS, false, mesh.n_var, mesh.remote_face_data, mesh.requests))(empty_seq STOPWATCH("transfer")); \
   (*kernel_factory<Spatial<Pde_templ,  true>::Prolong_refined>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.mask_level, mesh.n_var))(face_refs STOPWATCH("prolong/restrict")); \
-  (*kernel_factory<Spatial<Pde_templ,  true>::Prolong_refined>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.mask_level, mesh.n_var, false, true))(face_refs STOPWATCH("prolong/restrict")); \
+  if constexpr (HEXED_EXTRAP_GRAD_VARS) (*kernel_factory<Spatial<Pde_templ,  true>::Prolong_refined>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.mask_level, mesh.n_var, false, true))(face_refs STOPWATCH("prolong/restrict")); \
 }
 
 #define COMPUTE_MAX_DT(Pde_templ, ...) { \

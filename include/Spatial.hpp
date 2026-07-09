@@ -14,7 +14,8 @@
 
 namespace hexed {
 
-#define HEXED_STRICT_BR1 1
+#define HEXED_STRICT_BR1 0
+#define HEXED_EXTRAP_GRAD_VARS 0
 
 //! class to contain all the kernels in a scope
 //! parameterized by the type of element (deformed/cartesian) and the PDE
@@ -40,6 +41,7 @@ class Spatial {
     //! apply to a single element
     void operator()(const double* read, std::array<double*, 6> faces, std::array<double*, 6> visc_faces) {
       constexpr int n_qpoint = math::pow(row_size, n_dim);
+      #if HEXED_EXTRAP_GRAD_VARS
       constexpr int n_extrap = (1 + Pde::has_gradient)*Pde::n_extrap;
       double extrap [n_extrap][n_qpoint];
       // fetch the extrapolation variables and store them in `time_rate`
@@ -64,6 +66,22 @@ class Spatial {
           }
         }
       }
+      #else
+      double extrap [Pde::n_extrap][n_qpoint];
+      // fetch the extrapolation variables and store them in `time_rate`
+      for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
+        Mat<Pde::n_extrap> extrap_vars;
+        extrap_vars = _eq.fetch_extrap(n_qpoint, read + i_qpoint);
+        for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) extrap[i_var][i_qpoint] = extrap_vars(i_var);
+      }
+      for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+        for (Row_index ind(n_dim, row_size, i_dim); ind; ++ind) {
+          auto row_r = Row_rw<Pde::n_extrap, row_size>::read_row(extrap[0], ind);
+          Mat<2, Pde::n_extrap> bound = boundary*row_r;
+          Row_rw<Pde::n_extrap, row_size>::write_bound(bound, faces, ind);
+        }
+      }
+      #endif
     }
 
     //! apply to a sequence of elements
@@ -811,7 +829,11 @@ class Spatial {
         int sign [2] {1, 1}; // records whether the normal vector on each side needs to be flipped to obey sign convention
         // fetch face data
         for (int i_side = 0; i_side < 2; ++i_side) {
+          #if HEXED_EXTRAP_GRAD_VARS
           for (int is_visc = 0; is_visc < 1 + Pde::has_diffusion; ++is_visc) {
+          #else
+          const int is_visc = 0; {
+          #endif
             double* f = con.state[i_side][is_visc];
             for (int i_dof = 0; i_dof < Pde::n_extrap*n_fqpoint; ++i_dof) {
               face[2*is_visc + i_side][i_dof] = f[i_dof];
@@ -823,7 +845,9 @@ class Spatial {
         if constexpr (is_deformed) {
           // if order of quadrature points on both faces does not match, reorder face 1 to match face 0
           perm0.match_faces();
+          #if HEXED_EXTRAP_GRAD_VARS
           if constexpr (Pde::has_diffusion) perm1.match_faces();
+          #endif
           for (int i_side : {0, 1}) sign[i_side] = 1 - 2*dir.flip_normal(i_side);
           double* n = con.normal;
           for (int i_dof = 0; i_dof < n_dim*n_fqpoint; ++i_dof) {
@@ -836,9 +860,12 @@ class Spatial {
           if constexpr (Pde::has_diffusion) {
             Mat<Pde::n_extrap> avg = Mat<Pde::n_extrap>::Zero();
             for (int i_side = 0; i_side < 2; ++i_side) {
-              for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) {
-                avg(i_var) += .5*face[2 + i_side][i_var*n_fqpoint + i_qpoint];
-              }
+              Mat<Pde::n_extrap> f;
+              for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) f(i_var) = face[i_side][i_var*n_fqpoint + i_qpoint];
+              #if !HEXED_EXTRAP_GRAD_VARS
+              f = Pde::grad_vars(f);
+              #endif
+              avg += .5*f;
             }
             for (int i_side = 0; i_side < 2; ++i_side) {
               for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) {

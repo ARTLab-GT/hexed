@@ -131,13 +131,14 @@ void Solver::apply_state_bcs() {
     int bc_sn = bc_cons[i_con]->boundary_condition();
     acc_mesh->boundary_condition(bc_sn).apply_state(*bc_cons[i_con]);
     Array<double> ghost = bc_cons[i_con]->ghost().flow_state()(0);
-    Array<double> ghost_gv = bc_cons[i_con]->ghost().flow_state()(1);
     Array<double> inside = bc_cons[i_con]->inside().flow_state()(0);
     for (int i_var = 0; i_var < params.n_var; ++i_var) {
       for (int i_qpoint = 0; i_qpoint < params.n_face_qpoint(); ++i_qpoint) {
         if (!std::isfinite(ghost(i_var)[i_qpoint])) ghost(i_var)[i_qpoint] = inside(i_var)[i_qpoint];
       }
     }
+    #if HEXED_EXTRAP_GRAD_VARS
+    Array<double> ghost_gv = bc_cons[i_con]->ghost().flow_state()(1);
     #if HEXED_LAMINAR_CONSERVED_GRAD
     ghost_gv = ghost;
     #else
@@ -152,6 +153,7 @@ void Solver::apply_state_bcs() {
       ghost_gv(i_var) = ghost(i_var)/ghost(params.n_dim);
     }
     ghost_gv(params.n_dim + 1) -= kin_ener;
+    #endif
     #endif
   }
 }
@@ -198,7 +200,9 @@ void Solver::apply_state_smear_bcs() {
         if (!std::isfinite(ghost(i_var)[i_qpoint])) ghost(i_var)[i_qpoint] = inside(i_var)[i_qpoint];
       }
     }
+    #if HEXED_EXTRAP_GRAD_VARS
     bc_cons[i_con]->ghost().flow_state()(1) = bc_cons[i_con]->ghost().flow_state()(0);
+    #endif
   }
 }
 
@@ -238,7 +242,9 @@ void Solver::apply_avc_diff_bcs() {
   for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
     int bc_sn = bc_cons[i_con].boundary_condition();
     acc_mesh->boundary_condition(bc_sn).apply_diffusion(bc_cons[i_con]);
+    #if HEXED_EXTRAP_GRAD_VARS
     bc_cons[i_con].ghost().flow_state()(1) = bc_cons[i_con].ghost().flow_state()(0);
+    #endif
   }
 }
 
