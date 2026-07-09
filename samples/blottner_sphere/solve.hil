@@ -1,6 +1,3 @@
-input_data = {hexed_out/iter0000010000}
 input_data = {hexed_out_setup/latest}
 working_dir = {hexed_out}
-$read_restart
-vis_contour_vars = vis_contour_vars + {has_shock = has_shock;}
-$solve
+$restart
