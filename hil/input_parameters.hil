@@ -604,7 +604,7 @@ Like \ref final_refine_if, this is also anisotropic.
 final_unrefine_if = {(!has_wall & (ref_level > init_ref_level))}
 
 {"The minimum ratio of the element size to the shock capturing width in \ref shock_adapt_freq "shock refinement"."}
-shock_refinement_floor = 2.
+shock_refinement_floor = 1.5
 {"For the purpose of shock refinement, elements will be considered to have shocks if their artificial viscosity forcing
 exceeds `shock_refinement_threshold` times the local shock capturing width times the local flow speed."}
 shock_refinement_threshold = 1e-2

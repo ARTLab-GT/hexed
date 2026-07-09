@@ -399,7 +399,7 @@ do = {
 }
 $loop
 hexed_adv_norm_expr = hexed_adv_norm_expr + {);}
-art_visc_internal_expr = art_visc_forcing_expr + art_visc_advection_expr + hexed_adv_norm_expr
+art_visc_internal_expr = art_visc_forcing_expr + art_visc_advection_expr + hexed_adv_norm_expr + {has_shock = has_shock;}
 {define arbitrary default transport parameters so that `transport_expr` doesn't break in inviscid flows}
 offset = 0.
 ref_temperature = 1.
