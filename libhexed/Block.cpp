@@ -34,7 +34,7 @@ void Block::visualize(std::string format, std::string file_name, double time) co
 }
 
 void Block::visualize(std::string format, std::string file_name, next::Sequence<const Block&> blocks, double time) {
-  #pragma omp critical
+  #pragma omp critical(hexed_block_visualize)
   {
     // construct the Visualizer
     int block_dim = blocks.empty() ? 1 : blocks[0]._n_dim;

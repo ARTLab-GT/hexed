@@ -1608,6 +1608,7 @@ void request_connection(Element& elem, int n_dim, int i_dim, bool i_sign, int j_
 
 void Accessible_mesh::extrude(bool collapse, bool force) {
   if (!surf_geom.use_count()) return;
+  printers::log("start extrude\n");
   Stopwatch_tree::Starter sw_extrude(_stopwatch["update"]["extrusion"]);
   const int nd = params.n_dim;
   { // initialize vertex records to empty
@@ -1800,6 +1801,7 @@ void Accessible_mesh::extrude(bool collapse, bool force) {
     vert.wall_distance = (vert.point({}) - resize(surf_geom->nearest_point(vert.point({})).point(), 3)).norm();
   }
   ++_stopwatch["update"]["extrusion"].work_units_completed;
+  printers::log("end extrude\n");
 }
 
 void Accessible_mesh::connect_rest(int bc_sn) {
