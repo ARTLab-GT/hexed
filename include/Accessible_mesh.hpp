@@ -83,7 +83,7 @@ class Accessible_mesh : public Mesh {
                 std::array<bool, 2> = {false, false}, std::string context = "");
   void _connect_boundary(Element&, int i_dim, int face_sign, int bc_serial_n);
 
-  void _offset_vertices(double, bool strategy);
+  void _offset_vertices(double, bool method);
   Mat<3> _get_snapping_target(next::Vertex&, Mat<3>);
   Mat<3> _de_intersect(next::Vertex&, Mat<3>);
   bool _dijkstra(std::array<next::Vertex*, 2> start_end,

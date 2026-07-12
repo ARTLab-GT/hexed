@@ -43,7 +43,7 @@ namespace dijkstra {
   }
 }
 
-void Accessible_mesh::_offset_vertices(double offset, bool strategy) {
+void Accessible_mesh::_offset_vertices(double offset, bool method) {
   for (auto& con : _neighbor_cons[0]) {
     for (int i_side = 0; i_side < 2; ++i_side) {
       if (con.face(i_side).element()) {
@@ -76,34 +76,77 @@ void Accessible_mesh::_offset_vertices(double offset, bool strategy) {
     }
     if (is_new[0] != is_new[1] && has_elements) {
       auto i_verts = vertex_inds(nd, dir)[0];
-      for (int i_vert = 0; i_vert < nv; ++i_vert) {
-        auto& vert = con.face(0).element()->active_shape().vertex(i_verts[i_vert]);
-        for (int i_side = 0; i_side < 2; ++i_side) {
-          int i_face = 2*dir.i_dim[i_side] + (dir.face_sign[i_side] == is_new[i_side]);
-          // following line sets `i_face`th bit of `vert.dijkstra_updates` to 1
-          vert.dijkstra_updates += (1 - vert.dijkstra_updates/math::pow(2, i_face)%2)*math::pow(2, i_face);
-          // check that `vert` hasn't already recorded a face facing the exact opposite direction
-          int opposite_face = i_face - math::sign(i_face%2);
-          if (vert.dijkstra_updates/math::pow(2, opposite_face)%2 != 0) {
-            auto faces_3d = _blocks.faces_3d();
-            std::vector<next::Edge*> edges_3d;
-            for (auto& face : faces_3d) {
-              for (int i_edge = 0; i_edge < 4; ++i_edge) {
-                if (!face.edge(i_edge).glued()) edges_3d.push_back(&face.edge(i_edge));
+      if (method) {
+        int new_elem = is_new[1];
+        auto i_verts = vertex_inds(nd, dir)[0];
+        Mat<3, dyn> vert_pos(3, nv);
+        std::vector<next::Vertex*> con_verts(nv);
+        for (int i_vert = 0; i_vert < nv; ++i_vert) {
+          con_verts[i_vert] = &con.face(0).element()->active_shape().vertex(i_verts[i_vert]);
+          vert_pos(all, i_vert) = con_verts[i_vert]->unwarped_point();
+        }
+        for (int i_vert = 0; i_vert < nv; ++i_vert) {
+          Mat<3, 2> edges;
+          edges(all, 1).setUnit(2);
+          for (int i_dim = 0; i_dim < nd - 1; ++i_dim) {
+            int stride = math::pow(2, nd - 2 - i_dim);
+            int start = i_vert - i_vert/stride%2*stride;
+            edges(all, i_dim) = vert_pos(all, start + stride) - vert_pos(all, start);
+          }
+          Mat<3> nrml = edges(all, 0).cross(edges(all, 1)).normalized()
+                        *math::sign(dir.face_sign[0])*math::sign(new_elem)*math::sign(dir.i_dim[0] == 1);
+          next::Vertex* vert = con_verts[i_vert];
+          // Set the offset to be the sum of the 2 face normal vectors
+          // scaled so that its dot product with each is 1.
+          vert->offset += nrml;
+          if (vert->dijkstra_updates != 0) {
+            HEXED_ASSERT(vert->dijkstra_updates == 1, "Vertex has more than 2 faces participating in offset.")
+            // Note that the dot product of the sum with each of the normal vectors should be the same
+            // since there are only 2 and they were both normalized.
+            vert->offset /= vert->offset.dot(nrml);
+          }
+          ++vert->dijkstra_updates;
+        }
+      } else {
+        for (int i_vert = 0; i_vert < nv; ++i_vert) {
+          auto& vert = con.face(0).element()->active_shape().vertex(i_verts[i_vert]);
+          for (int i_side = 0; i_side < 2; ++i_side) {
+            int i_face = 2*dir.i_dim[i_side] + (dir.face_sign[i_side] == is_new[i_side]);
+            // following line sets `i_face`th bit of `vert.dijkstra_updates` to 1
+            vert.dijkstra_updates += (1 - vert.dijkstra_updates/math::pow(2, i_face)%2)*math::pow(2, i_face);
+            // check that `vert` hasn't already recorded a face facing the exact opposite direction
+            int opposite_face = i_face - math::sign(i_face%2);
+            if (vert.dijkstra_updates/math::pow(2, opposite_face)%2 != 0) {
+              std::string message = str_cat("vertex has opposite faces. i_face = ", i_face, ", other faces = ");
+              for (int j_face = 0; j_face < 2*params.n_dim; ++j_face) {
+                message += str_cat(vert.dijkstra_updates/math::pow(2, j_face)%2);
               }
+              message += str_cat("\ndirection = ", con.get_direction(), "\nis_new[0] = ", is_new[0], "\n");
+              auto faces_3d = _blocks.faces_3d();
+              std::vector<next::Edge*> edges_3d;
+              for (auto& face : faces_3d) {
+                for (int i_edge = 0; i_edge < 4; ++i_edge) {
+                  if (!face.edge(i_edge).glued()) edges_3d.push_back(&face.edge(i_edge));
+                }
+              }
+              std::sort(edges_3d.begin(), edges_3d.end(), [](next::Edge* edge0, next::Edge* edge1) {
+                return edge0->element()->nominal_size() > edge1->element()->nominal_size();
+              });
+              for (next::Edge* edge : edges_3d) edge->reset();
+              auto blocks = _blocks.boundary_sides();
+              #pragma omp parallel for
+              for (auto& b : blocks) b.reset();
+              for (int j_side = 0; j_side < 2; ++j_side) {
+                con.face(j_side).element()->active_shape().visualize("default", str_cat("bad_elem", j_side));
+              }
+              auto vert_elems = vert.elements();
+              for (int i_elem = 0; i_elem < vert_elems.size(); ++i_elem) {
+                vert_elems[i_elem].visualize("default", str_cat("bad_vertex_element", i_elem));
+              }
+              message += str_cat("vertex position: ", vert.point({}), "\n");
+              visualize("default", "failed_mesh", 0.);
+              HEXED_THROW(message)
             }
-            std::sort(edges_3d.begin(), edges_3d.end(), [](next::Edge* edge0, next::Edge* edge1) {
-              return edge0->element()->nominal_size() > edge1->element()->nominal_size();
-            });
-            for (next::Edge* edge : edges_3d) edge->reset();
-            auto blocks = _blocks.boundary_sides();
-            #pragma omp parallel for
-            for (auto& b : blocks) b.reset();
-            for (int j_side = 0; j_side < 2; ++j_side) {
-              con.face(j_side).element()->active_shape().visualize("default", str_cat("bad_elem", j_side));
-            }
-            visualize("default", "failed_mesh", 0.);
-            HEXED_THROW("vertex has opposite faces")
           }
         }
       }
@@ -111,12 +154,16 @@ void Accessible_mesh::_offset_vertices(double offset, bool strategy) {
   }
   #pragma omp parallel for
   for (auto& vert : verts) {
-    Mat<3> offset_vec = Mat<3>::Zero();
     double scale = offset*vert.nominal_size();
-    for (int i_face = 0; i_face < 2*nd; ++i_face) {
-      offset_vec[i_face/2] += scale*math::sign(i_face%2)*(vert.dijkstra_updates/math::pow(2, i_face)%2);
+    if (method) {
+      vert.set_pos(vert.unwarped_point() + scale*vert.offset);
+    } else {
+      Mat<3> offset_vec = Mat<3>::Zero();
+      for (int i_face = 0; i_face < 2*nd; ++i_face) {
+        offset_vec[i_face/2] += scale*math::sign(i_face%2)*(vert.dijkstra_updates/math::pow(2, i_face)%2);
+      }
+      vert.set_pos(vert.unwarped_point() + offset_vec);
     }
-    vert.set_pos(vert.unwarped_point() + offset_vec);
   }
 }
 
@@ -466,15 +513,6 @@ void Accessible_mesh::_fit_surface() {
 
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
-    if (elem_view[i_elem].is_extruded()) elem_view[i_elem].active_shape().is_new = true;
-  }
-  #pragma omp parallel for
-  for (auto& vert : all_verts) {
-    vert.set_pos(vert.nominal_position());
-  }
-  _offset_vertices(.01, false);
-  #pragma omp parallel for
-  for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
     elem_view[i_elem].active_shape().is_new = false;
   }
   Int elems_sz = elem_view.size();
@@ -805,7 +843,7 @@ void Accessible_mesh::_fit_surface() {
     vert.record.clear();
   }
   purge();
-  _offset_vertices(.001, false);
+  _offset_vertices(.01, true);
 
   { // add another layer of extruded elements to improve mesh quality on sharp edges
     auto& elem_list = _dereferenced_elems[1];
