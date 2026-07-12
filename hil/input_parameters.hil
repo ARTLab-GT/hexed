@@ -267,7 +267,7 @@ n_elements_tol = 0.
 {"Maximum allowable wall spacing in the initial mesh (before any solver iterations or AMR)"}
 max_wall_spacing = huge
 {"Same as \ref max_wall_spacing, but expressed in terms of the element Reynolds number instead of absolute size."}
-max_wall_reynolds = 1e3
+max_wall_reynolds = 1e2
 {"Maximum size of any element that contacts a sharp edge of the geometry in the initial mesh
 (before any solver iterations or AMR)"}
 max_sharp_spacing = huge
