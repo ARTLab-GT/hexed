@@ -1763,8 +1763,6 @@ bool Solver::fix_nonphysical() {
   return true;
 }
 
-#define SMEAR_USE_JACOBIAN 1
-
 void Solver::smear(int n_iter) {
   int offset0 = Storage_params::residual_cache_offset(params.n_var, params.row_size)*params.n_qpoint();
   auto& elems = acc_mesh->elements();
@@ -1777,7 +1775,7 @@ void Solver::smear(int n_iter) {
     int offset1 = offset0 + (2 + elems[i_elem].deformed())*params.n_dof();
     double* data = elems[i_elem].state();
     std::memcpy(data + offset0, data + offset1, params.n_dof()*sizeof(double));
-    #if !SMEAR_USE_JACOBIAN
+    #if !HEXED_SMEAR_USE_JACOBIAN
     double* tss = elems[i_elem].time_step_scale();
     for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) tss[i_qpoint] = max_cfl;
     #endif
@@ -1788,7 +1786,7 @@ void Solver::smear(int n_iter) {
     .i_stage = 0,
   };
   compute_write_face_fix_nonphysical(_kernel_mesh());
-  #if SMEAR_USE_JACOBIAN
+  #if HEXED_SMEAR_USE_JACOBIAN
   max_dt_fix_nonphysical(_kernel_mesh(), opts, max_safety, max_safety, true);
   #endif
   for (int i_iter = 0; i_iter < n_iter; ++i_iter) {
