@@ -362,14 +362,15 @@ void hexed::Case::_create_heisenbergs() {
   "*/
   _create_heisenberg<std::string>("adapt", true, [this]() {
     int iter = _vari("iteration");
-    if (iter < _vari("adapt_start_iter") || iter > _vari("adapt_stop_iter")
-        || iter < _vari("last_fix_nonphysical_iter") + _vari("adapt_freq")) return "";
     bool allow_ref = _vari("allow_refinement");
+    if (iter < _vari("adapt_start_iter") || iter > _vari("adapt_stop_iter")
+        || (_vari("last_refine_iter") == 0 && !allow_ref)) return "";
     if (world_rank() == 0) {
       printers::info("Performing uncertainty-based mesh adaptation (");
       if (allow_ref) {
         printers::info.print(true, false, "refinement allowed");
-        _input.inter.variables->assign("next_refine_residual", _vard("normalized_residual")*_vard("adapt_residual_factor"));
+        _input.inter.variables->assign("next_refine_residual",
+                                       _vard("normalized_residual")*_vard("adapt_residual_factor"));
         _input.inter.variables->assign("last_refine_iter", iter);
       } else {
         printers::info("only coarsening allowed");
