@@ -49,9 +49,15 @@ class Block : public Mortal {
   virtual Array<double> points() const;
   //! \brief Visualizes the nodes of a set of `Block`s.
   //! \details All blocks in the list must have the same `n_dim()`.
+  //! If provided, the `transform` matrix will be applied to the `points()` array with `math::hypercube_matvec`.
+  //! (There is also an overload without it.)
+  static void visualize(std::string format, std::string file_name, next::Sequence<const Block&>,
+                        Mat<dyn, dyn> transform, double time = 0.);
+  //! \brief Passes the identity matrix for the `transform` argument of primary overload.
   static void visualize(std::string format, std::string file_name, next::Sequence<const Block&>, double time = 0.);
   //! \brief Visualizes the nodes of a single `Block`.
   void visualize(std::string format, std::string file_name, double time = 0.) const;
+  void visualize(std::string format, std::string file_name, Mat<dyn, dyn> transform, double time = 0.) const;
 
   static constexpr Int max_recursion_depth = 100;
 

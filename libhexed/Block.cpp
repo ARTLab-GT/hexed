@@ -28,25 +28,37 @@ Array<double> Block::points() const {
   return pts;
 }
 
-void Block::visualize(std::string format, std::string file_name, double time) const {
+void Block::visualize(std::string format, std::string file_name, Mat<dyn, dyn> transform, double time) const {
   Sequence<const Block&> seq([this](std::size_t)->const Block& {return *this;}, []()->std::size_t{return 1;});
-  visualize(format, file_name, seq, time);
+  visualize(format, file_name, seq, transform, time);
 }
 
-void Block::visualize(std::string format, std::string file_name, next::Sequence<const Block&> blocks, double time) {
+void Block::visualize(std::string format, std::string file_name, double time) const {
+  visualize(format, file_name, Mat<dyn, dyn>::Identity(row_size(), row_size()), time);
+}
+
+void Block::visualize(std::string format, std::string file_name, next::Sequence<const Block&> blocks,
+                      Mat<dyn, dyn> transform, double time) {
   #pragma omp critical(hexed_block_visualize)
   {
     // construct the Visualizer
     int block_dim = blocks.empty() ? 1 : blocks[0]._n_dim;
-    int rs = blocks.empty() ? 0 : blocks[0]._row_size;
     std::vector<std::string> vars;
     auto visualizer = Visualizer::create(format, 3, block_dim, file_name, vars, time, Visualizer::block,
-                                         false, (Int)blocks.size(), rs, 0, 0);
+                                         false, (Int)blocks.size(), transform.rows(), 0, 0);
+    std::vector<Int> shape(block_dim, transform.rows());
+    Array<double> pts(shape);
     // write each block via the Visualizer
     for (const Block& block : blocks) {
-      visualizer->write_block(block.points(), Array<double>({}));
+      pts.vector() = math::hypercube_matvec(transform, block.points());
+      visualizer->write_block(pts, Array<double>({}));
     }
   }
+}
+
+void Block::visualize(std::string format, std::string file_name, next::Sequence<const Block&> blocks, double time) {
+  int rs = blocks.empty() ? 0 : blocks[0]._row_size;
+  visualize(format, file_name, blocks, Mat<dyn, dyn>::Identity(rs), time);
 }
 
 Mat<3> Block::point(const std::vector<int>& node_coords, Int recursion_depth) const {
