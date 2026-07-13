@@ -1771,7 +1771,6 @@ void Solver::smear(int n_iter) {
   int offset0 = Storage_params::residual_cache_offset(params.n_var, params.row_size)*params.n_qpoint();
   auto& elems = acc_mesh->elements();
   double max_safety = _namespace->get<double>("fix_nonphysical_max_safety");
-  double max_cfl = -2/basis.min_eig_diffusion()*max_safety/params.n_dim;
   #if !HEXED_USE_MPI
   #pragma omp parallel for
   #endif
@@ -1780,6 +1779,7 @@ void Solver::smear(int n_iter) {
     double* data = elems[i_elem].state();
     std::memcpy(data + offset0, data + offset1, params.n_dof()*sizeof(double));
     #if !HEXED_SMEAR_USE_JACOBIAN
+    double max_cfl = -2/basis.min_eig_diffusion()*max_safety/params.n_dim;
     double* tss = elems[i_elem].time_step_scale();
     for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) tss[i_qpoint] = max_cfl;
     #endif
