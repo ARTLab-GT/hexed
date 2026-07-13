@@ -460,8 +460,7 @@ class Spatial {
             nominal_area[i_dim] = 1.;
           }
         }
-        // first part contains convective time derivative, second part diffusive
-        double time_rate [2][std::max(Pde::n_update, Pde::n_extrap - Pde::n_extrap/2)][n_qpoint] {};
+        double time_rate [2][std::max(Pde::n_update, Pde::n_extrap - Pde::n_extrap/2)][n_qpoint] {}; // first part contains convective time derivative, second part diffusive
         // only need the next 2 for deformed elements
         double* nrml = nullptr; // reference level normals
         double* elem_det = nullptr; // jacobian determinant
@@ -469,8 +468,7 @@ class Spatial {
         #pragma GCC diagnostic ignored "-Wunused-but-set-variable"
         std::array<double*, 6> face_nrml;
         constexpr int visc_storage_sz = std::max(Pde::n_update, Pde::n_extrap);
-        // for viscous PDEs, will be used to store gradients and later viscous flux
-        double visc_storage [n_dim][visc_storage_sz][n_qpoint] {};
+        double visc_storage [n_dim][visc_storage_sz][n_qpoint] {}; // for viscous PDEs, will be used to store gradients and later viscous flux
         #pragma GCC diagnostic pop
         if constexpr (is_deformed) {
           elem_det = elem.jacobian_determinant();
@@ -496,8 +494,24 @@ class Spatial {
               // fetch state data
               auto row_r = Row_rw<Pde::n_extrap, row_size>::read_row(time_rate[0][0], ind);
               auto face_state = Row_rw<Pde::n_extrap, row_size>::read_bound(visc_faces, ind);
-              // differentiate and write to temporary storage
-              Row_rw<Pde::n_extrap, row_size>::write_row(derivative(row_r, face_state), visc_storage[i_dim][0], ind, 0);
+              if constexpr (is_deformed && Pde::use_jacobian) {
+                // fetch normal data
+                auto row_n = Row_rw<n_dim, row_size>::read_row(nrml + i_dim*n_dim*n_qpoint, ind);
+                auto face_n = Row_rw<n_dim, row_size>::read_bound(face_nrml, ind);
+                // differentiate and write to temporary storage
+                for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
+                  for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) {
+                    Mat<row_size, 1> row = row_n(Eigen::all, j_dim).cwiseProduct(row_r(Eigen::all, i_var));
+                    Mat<2, 1> bound = face_n(Eigen::all, j_dim).cwiseProduct(face_state(Eigen::all, i_var));
+                    Row_rw<1, row_size>::write_row(derivative(row, bound)/nominal_shape[i_dim],
+                                                   visc_storage[j_dim][i_var], ind, 1.);
+                  }
+                }
+              } else {
+                // differentiate and write to temporary storage
+                Row_rw<Pde::n_extrap, row_size>::write_row(derivative(row_r, face_state)/nominal_shape[i_dim],
+                                                           visc_storage[i_dim][0], ind, 0);
+              }
             }
           }
           for (int i = 0; i < 2; ++i) {
@@ -589,18 +603,10 @@ class Spatial {
             // fetch gradient
             for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
               for (int i_var = 0; i_var < Pde::n_extrap; ++i_var) {
-                comp.gradient(i_var, i_dim) = visc_storage[i_dim][i_var][i_qpoint]/nominal_shape[i_dim];
+                comp.gradient(i_var, i_dim) = visc_storage[i_dim][i_var][i_qpoint];
               }
             }
-            if constexpr (is_deformed && Pde::use_jacobian) {
-              Mat<n_dim, n_dim> rln;
-              for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-                for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
-                  rln(i_dim, j_dim) = nrml[(i_dim*n_dim + j_dim)*n_qpoint + i_qpoint];
-                }
-              }
-              comp.gradient = comp.gradient/elem_det[i_qpoint]*rln;
-            }
+            if constexpr (is_deformed && Pde::use_jacobian) comp.gradient /= elem_det[i_qpoint]; // divide by the determinant to get the actual gradient (see above)
             // compute flux and write to temporary storage
             comp.compute_flux_diff();
             for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
