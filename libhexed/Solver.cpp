@@ -1728,12 +1728,18 @@ bool Solver::fix_nonphysical() {
     printers::warn.print(true, false, "Warning: ");
     printers::warn("Nonphysical flow state detected (solver iteration ", total_iter, "). Attempting to fix...\n");
   }
+  bool need_vis = false;
+  std::string wd = _namespace->get<std::string>("working_dir");
+  std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
   if (_namespace->get<int>("vis_field")) {
-    std::string wd = _namespace->get<std::string>("working_dir");
-    std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
     stopwatch["fix nonphysical"].pause();
     if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
+      need_vis = true;
       visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter), vis_expr);
+      double tol = 1e-10*_namespace->get<double>("freestream_density");
+      visualize_contour("vtkhdf", str_cat(wd, "nonphysical_zero_density_iter", total_iter), "density", vis_expr, tol);
+      tol = 1e-10*_namespace->get<double>("freestream_energy");
+      visualize_contour("vtkhdf", str_cat(wd, "nonphysical_zero_energy_iter", total_iter), "energy", vis_expr, tol);
       _last_fix_vis_iter = total_iter;
       if (world_rank() == 0) printers::info("\n");
     }
@@ -1750,12 +1756,13 @@ bool Solver::fix_nonphysical() {
     smear(n_inner);
   }
   if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
-    std::string wd = _namespace->get<std::string>("working_dir");
-    std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
     visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter, "_after"), vis_expr);
     _last_fix_vis_iter = total_iter;
   }
   _namespace->assign<int>("last_fix_nonphysical_iter", total_iter);
+  if (need_vis) {
+    visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter, "_after"), vis_expr);
+  }
   if (world_rank() == 0) printers::warn("done\n");
   return true;
 }
@@ -1772,8 +1779,10 @@ void Solver::smear(int n_iter) {
     int offset1 = offset0 + (2 + elems[i_elem].deformed())*params.n_dof();
     double* data = elems[i_elem].state();
     std::memcpy(data + offset0, data + offset1, params.n_dof()*sizeof(double));
+    #if !HEXED_SMEAR_USE_JACOBIAN
     double* tss = elems[i_elem].time_step_scale();
     for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) tss[i_qpoint] = max_cfl;
+    #endif
   }
   Kernel_options opts {
     .stopwatch = stopwatch["fix nonphysical"],
@@ -1781,6 +1790,9 @@ void Solver::smear(int n_iter) {
     .i_stage = 0,
   };
   compute_write_face_fix_nonphysical(_kernel_mesh());
+  #if HEXED_SMEAR_USE_JACOBIAN
+  max_dt_fix_nonphysical(_kernel_mesh(), opts, max_safety, max_safety, true);
+  #endif
   for (int i_iter = 0; i_iter < n_iter; ++i_iter) {
     apply_state_smear_bcs();
     double wall_shock_width = _namespace->get<double>("wall_shock_width");
@@ -2113,30 +2125,36 @@ void Solver::visualize_contour(std::string format, std::string name, std::string
   auto var_names = evaluator.var_names();
   int i_contour = std::find(var_names.begin(), var_names.end(), "hexed_contour") - var_names.begin();
   // buffer all contour data first so we know the sizes before creating the Visualizer
-  struct ContourPiece { Vis_data::Contour contour; Array<double> values; };
-  std::vector<ContourPiece> pieces;
-  Int n_write = 0;
+  struct Contour_piece { Vis_data::Contour contour; Array<double> values; };
+  std::vector<Contour_piece> pieces;
   Int total_verts = 0, total_elems = 0;
+  Int n_global_pieces = 0;
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     Array<double> qpoints {evaluator.evaluate(elems[i_elem])};
     Vis_data data(qpoints, basis);
     auto contour = data.compute_contour(params.n_dim + i_contour, 0., n_sample/2, 4, const_tol);
     if (contour.elem_vert_inds.size()) {
-      ++n_write;
       Array<double> values = data.sample(contour.vert_ref_coords);
       total_verts += contour.vert_ref_coords.shape()[1];
       total_elems += contour.elem_vert_inds.shape()[0];
       pieces.push_back({std::move(contour), std::move(values)});
+      ++n_global_pieces;
     }
   }
-  auto visualizer = Visualizer::create(format, params.n_dim, params.n_dim - 1, name, var_names,
-                                       _namespace->get<double>("flow_time"), Visualizer::block,
-                                       acc_mesh->is_distributed(), 0, 0, total_verts, total_elems);
-  for (auto& p : pieces) {
-    visualizer->write_unstruct(p.contour.elem_vert_inds, p.values(0, params.n_dim), p.values(params.n_dim, end));
+  #if HEXED_USE_MPI
+  Int send_buf = n_global_pieces;
+  MPI_Allreduce(&send_buf, &n_global_pieces, 1, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
+  #endif
+  if (n_global_pieces) {
+    auto visualizer = Visualizer::create(format, params.n_dim, params.n_dim - 1, name, var_names,
+                                         _namespace->get<double>("flow_time"), Visualizer::block,
+                                         acc_mesh->is_distributed(), 0, 0, total_verts, total_elems);
+    for (auto& p : pieces) {
+      visualizer->write_unstruct(p.contour.elem_vert_inds, p.values(0, params.n_dim), p.values(params.n_dim, end));
+    }
   }
   ++stopwatch["visualization"].work_units_completed;
-  stopwatch["visualization"]["contour"].work_units_completed += n_write;
+  stopwatch["visualization"]["contour"].work_units_completed += pieces.size();
 }
 
 void Solver::vis_lts_constraints(std::string format, std::string name, int n_sample) {

@@ -574,7 +574,7 @@ The default value of `geom_refine_if` will refine elements if their uncertainty 
 \ref geom_rtol * \ref reference_length + \ref geom_atol ,
 unless their refinement level exceeds \ref max_ref_level or their nominal edge length is less than \ref min_elem_size.
 "}
-geom_refine_if = {((uncertainty > geom_tol*general_tolerance | snapping_problem | (has_wall & nominal_size > ($max_surf_elem_size))) & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_elem_size)}
+geom_refine_if = {((uncertainty > geom_tol*general_tolerance | snapping_problem | (has_wall & nominal_size > ($max_surf_elem_size))) & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_elem_size))}
 {"Coarsening criterion for geometry-based refinement."}
 geom_unrefine_if = {false}
 
