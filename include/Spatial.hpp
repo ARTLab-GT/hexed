@@ -16,6 +16,8 @@ namespace hexed {
 
 #define HEXED_STRICT_BR1 0
 #define HEXED_EXTRAP_GRAD_VARS 0
+constexpr double diffusive_penalty = 1e-2;
+constexpr double convective_penalty = 1e-5;
 
 //! class to contain all the kernels in a scope
 //! parameterized by the type of element (deformed/cartesian) and the PDE
@@ -445,7 +447,9 @@ class Spatial {
         double nominal_shape [n_dim];
         double nominal_area [n_dim];
         double nominal_volume = 1;
+        double nominal_size = 1;
         if constexpr (Pde::use_jacobian) {
+          nominal_size = 0;
           for (int i_dim = 0; i_dim < n_dim; ++i_dim) nominal_shape[i_dim] = elem.nominal_shape(i_dim);
           for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
             nominal_volume *= nominal_shape[i_dim];
@@ -453,6 +457,7 @@ class Spatial {
             for (int j_dim = (i_dim + 1)%n_dim; j_dim != i_dim; j_dim = (j_dim + 1)%n_dim) {
               nominal_area[i_dim] *= nominal_shape[j_dim];
             }
+            nominal_size = std::max(nominal_size, nominal_shape[i_dim]);
           }
         } else {
           for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
@@ -494,6 +499,8 @@ class Spatial {
               // fetch state data
               auto row_r = Row_rw<Pde::n_extrap, row_size>::read_row(time_rate[0][0], ind);
               auto face_state = Row_rw<Pde::n_extrap, row_size>::read_bound(visc_faces, ind);
+              Mat<2, Pde::n_extrap> curr_face = boundary*row_r;
+              Row_rw<Pde::n_extrap, row_size>::write_bound(curr_face - face_state, visc_faces, ind);
               if constexpr (is_deformed && Pde::use_jacobian) {
                 // fetch normal data
                 auto row_n = Row_rw<n_dim, row_size>::read_row(nrml + i_dim*n_dim*n_qpoint, ind);
@@ -576,6 +583,8 @@ class Spatial {
 
         // compute flux
         double flux [n_dim][Pde::n_update][n_qpoint];
+        double max_diff = 0;
+        double max_char = 0;
         for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
           typename Pde::template Computation<n_dim> comp(_eq);
           comp.fetch_state(n_qpoint, state + i_qpoint);
@@ -598,6 +607,8 @@ class Spatial {
                 flux[i_dim][i_var][i_qpoint] = comp.flux_conv(i_var, i_dim);
               }
             }
+            comp.compute_char_speed();
+            max_char = std::max(max_char, comp.char_speed);
           }
           if constexpr (Pde::has_diffusion) {
             // fetch gradient
@@ -614,6 +625,8 @@ class Spatial {
                 visc_storage[i_dim][i_var][i_qpoint] = comp.flux_diff(i_var, i_dim);
               }
             }
+            comp.compute_diffusivity();
+            max_diff = std::max(max_diff, comp.diffusivity);
           }
           if constexpr (Pde::has_source) if (!_stage) {
             comp.compute_source();
@@ -649,10 +662,18 @@ class Spatial {
               #if !HEXED_STRICT_BR1
               face_f = boundary*row_f;
               // write viscous row_f to faces to enable calculation of the numerical row_f
+              double shape_factor [2] {nominal_area[i_dim], nominal_area[i_dim]};
+              if constexpr (is_deformed && Pde::use_jacobian) {
+                Mat<2, n_dim> face_n = Row_rw<n_dim, row_size>::read_bound(face_nrml, ind);
+                for (int is_positive : {0, 1}) shape_factor[is_positive] *= face_n(is_positive, all).norm();
+              }
               for (int i_var = 0; i_var < Pde::n_update; ++i_var) {
                 for (int is_positive : {0, 1}) {
-                  visc_faces[ind.i_dim*2 + is_positive][i_var*ind.n_fqpoint + ind.i_face_qpoint()]
-                    = face_f(is_positive, i_var);
+                  double& v = visc_faces[ind.i_dim*2 + is_positive][i_var*ind.n_fqpoint + ind.i_face_qpoint()];
+                  double scaled_diff = shape_factor[is_positive]*math::sign(is_positive)*v;
+                  double total_penalty = max_diff*diffusive_penalty/nominal_size + max_char*convective_penalty;
+                  double f = face_f(is_positive, i_var) + scaled_diff*total_penalty;
+                  v = f;
                 }
               }
               #endif
