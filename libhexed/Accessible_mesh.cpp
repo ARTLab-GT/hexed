@@ -165,6 +165,7 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
       vert.set_pos(vert.unwarped_point() + offset_vec);
     }
   }
+  visualize("default", "after_latest_offset");
 }
 
 Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos) {
@@ -3566,7 +3567,7 @@ void Accessible_mesh::visualize(std::string format, std::string file_name, doubl
     if (elems[i_elem].has_shape()) shapes.push_back(&elems[i_elem].shape());
   }
   auto seq = next::Sequence<next::Element_shape*>::vector_view(shapes).dereference<const next::Block&>();
-  next::Block::visualize(format, file_name, seq, time);
+  next::Block::visualize(format, file_name, seq, _basis.boundary(), time);
   printers::log("end Accessible_mesh::visualize\n");
 }
 

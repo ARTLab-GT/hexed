@@ -44,21 +44,31 @@ void Block::visualize(std::string format, std::string file_name, next::Sequence<
     // construct the Visualizer
     int block_dim = blocks.empty() ? 1 : blocks[0]._n_dim;
     std::vector<std::string> vars;
+    for (int i_dim = 0; i_dim < 3; ++i_dim) {
+      for (int sign : {0, 1}) vars.push_back(str_cat("bounding_box", i_dim, sign));
+    }
     auto visualizer = Visualizer::create(format, 3, block_dim, file_name, vars, time, Visualizer::block,
                                          false, (Int)blocks.size(), transform.rows(), 0, 0);
     std::vector<Int> shape(block_dim, transform.rows());
+    shape.insert(shape.begin(), 3);
     Array<double> pts(shape);
+    shape[0] = 6;
+    Array<double> bbox(shape);
     // write each block via the Visualizer
     for (const Block& block : blocks) {
-      pts.vector() = math::hypercube_matvec(transform, block.points());
-      visualizer->write_block(pts, Array<double>({}));
+      Array<double> block_points = block.points();
+      for (int i_dim = 0; i_dim < 3; ++i_dim) {
+        pts(i_dim).vector() = math::hypercube_matvec(transform, block_points(i_dim).vector());
+        for (int sign : {0, 1}) bbox(2*i_dim + sign) = pts(i_dim).extreme(sign);
+      }
+      visualizer->write_block(pts(), bbox());
     }
   }
 }
 
 void Block::visualize(std::string format, std::string file_name, next::Sequence<const Block&> blocks, double time) {
   int rs = blocks.empty() ? 0 : blocks[0]._row_size;
-  visualize(format, file_name, blocks, Mat<dyn, dyn>::Identity(rs), time);
+  visualize(format, file_name, blocks, Mat<dyn, dyn>::Identity(rs, rs), time);
 }
 
 Mat<3> Block::point(const std::vector<int>& node_coords, Int recursion_depth) const {
