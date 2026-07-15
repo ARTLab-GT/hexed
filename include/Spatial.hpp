@@ -17,7 +17,7 @@ namespace hexed {
 #define HEXED_STRICT_BR1 0
 #define HEXED_EXTRAP_GRAD_VARS 0
 constexpr double diffusive_penalty = 1e-2;
-constexpr double convective_penalty = 1e-5;
+constexpr double convective_penalty = 1e-2;
 
 //! class to contain all the kernels in a scope
 //! parameterized by the type of element (deformed/cartesian) and the PDE
