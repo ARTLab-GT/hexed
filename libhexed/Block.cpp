@@ -295,6 +295,11 @@ void Vertex::_compute_element_state(_Optimization_state& state, Element_shape* e
   }
 }
 
+double Vertex::eval_quality() {
+  auto state = _compute_state();
+  return state.feasible ? state.objective : std::nan("");
+}
+
 void Vertex::init_improve() {
   HEXED_ASSERT(mobile(), "Only mobile vertices can be improved.")
   _pos = _orig_pos = unwarped_point();

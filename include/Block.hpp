@@ -138,6 +138,7 @@ class Vertex : public Block {
   Mat<3> nominal_position() const;
   bool mobile() const;
   void init_improve();
+  double eval_quality();
   void compute_gradient(std::function<Mat<3>(Mat<3>)> get_target);
   void compute_improve(std::function<Mat<3>(Mat<3>)> get_target);
   void force_continue_improve();

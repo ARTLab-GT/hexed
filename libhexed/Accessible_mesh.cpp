@@ -43,6 +43,23 @@ namespace dijkstra {
   }
 }
 
+void Accessible_mesh::_reset_for_vis() {
+  auto faces_3d = _blocks.faces_3d();
+  std::vector<next::Edge*> edges_3d;
+  for (auto& face : faces_3d) {
+    for (int i_edge = 0; i_edge < 4; ++i_edge) {
+      if (!face.edge(i_edge).glued()) edges_3d.push_back(&face.edge(i_edge));
+    }
+  }
+  std::sort(edges_3d.begin(), edges_3d.end(), [](next::Edge* edge0, next::Edge* edge1) {
+    return edge0->element()->nominal_size() > edge1->element()->nominal_size();
+  });
+  for (next::Edge* edge : edges_3d) edge->reset();
+  auto blocks = _blocks.boundary_sides();
+  #pragma omp parallel for
+  for (auto& b : blocks) b.reset();
+}
+
 void Accessible_mesh::_offset_vertices(double offset, bool method) {
   for (auto& con : _neighbor_cons[0]) {
     for (int i_side = 0; i_side < 2; ++i_side) {
@@ -61,6 +78,7 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
     vert.dijkstra_dist = 0;
   }
   int nv = params.n_vertices()/2;
+  std::vector<next::Vertex*> offset_verts;
   for (auto& con : _neighbor_cons[1]) {
     auto dir = con.get_direction();
     if (dir.i_dim[0] != dir.i_dim[1]) continue;
@@ -96,6 +114,7 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
           Mat<3> nrml = edges(all, 0).cross(edges(all, 1)).normalized()
                         *math::sign(dir.face_sign[0])*math::sign(new_elem)*math::sign(dir.i_dim[0] == 1);
           next::Vertex* vert = con_verts[i_vert];
+          offset_verts.push_back(vert);
           // Set the offset to be the sum of the 2 face normal vectors
           // scaled so that its dot product with each is 1.
           vert->offset += nrml;
@@ -103,13 +122,15 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
             HEXED_ASSERT(vert->dijkstra_updates == 1, "Vertex has more than 2 faces participating in offset.")
             // Note that the dot product of the sum with each of the normal vectors should be the same
             // since there are only 2 and they were both normalized.
-            vert->offset /= vert->offset.dot(nrml);
+            //vert->offset /= vert->offset.dot(nrml);
+            vert->offset.normalize();
           }
           ++vert->dijkstra_updates;
         }
       } else {
         for (int i_vert = 0; i_vert < nv; ++i_vert) {
           auto& vert = con.face(0).element()->active_shape().vertex(i_verts[i_vert]);
+          offset_verts.push_back(&vert);
           for (int i_side = 0; i_side < 2; ++i_side) {
             int i_face = 2*dir.i_dim[i_side] + (dir.face_sign[i_side] == is_new[i_side]);
             // following line sets `i_face`th bit of `vert.dijkstra_updates` to 1
@@ -122,20 +143,7 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
                 message += str_cat(vert.dijkstra_updates/math::pow(2, j_face)%2);
               }
               message += str_cat("\ndirection = ", con.get_direction(), "\nis_new[0] = ", is_new[0], "\n");
-              auto faces_3d = _blocks.faces_3d();
-              std::vector<next::Edge*> edges_3d;
-              for (auto& face : faces_3d) {
-                for (int i_edge = 0; i_edge < 4; ++i_edge) {
-                  if (!face.edge(i_edge).glued()) edges_3d.push_back(&face.edge(i_edge));
-                }
-              }
-              std::sort(edges_3d.begin(), edges_3d.end(), [](next::Edge* edge0, next::Edge* edge1) {
-                return edge0->element()->nominal_size() > edge1->element()->nominal_size();
-              });
-              for (next::Edge* edge : edges_3d) edge->reset();
-              auto blocks = _blocks.boundary_sides();
-              #pragma omp parallel for
-              for (auto& b : blocks) b.reset();
+              _reset_for_vis();
               for (int j_side = 0; j_side < 2; ++j_side) {
                 con.face(j_side).element()->active_shape().visualize("default", str_cat("bad_elem", j_side));
               }
@@ -152,17 +160,54 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
       }
     }
   }
-  #pragma omp parallel for
-  for (auto& vert : verts) {
-    double scale = offset*vert.nominal_size();
-    if (method) {
-      vert.set_pos(vert.unwarped_point() + scale*vert.offset);
-    } else {
+  if (method) {
+    #pragma omp parallel for
+    for (next::Vertex* vert : offset_verts) {
+      vert->dijkstra_point = vert->unwarped_point();
+      vert->offset *= offset*vert->nominal_size();
+      vert->dijkstra_dist = std::nan("");
+    }
+    double update_factor = 0.8;
+    int i_sweep = 0;
+    for (bool done = false; !done;) {
+      printers::info("sweep\n");
+      done = true;
+      #pragma omp parallel for
+      for (next::Vertex* vert : offset_verts) {
+        vert->set_pos(vert->dijkstra_point + vert->offset);
+      }
+      #pragma omp parallel for reduction(&&:done)
+      for (next::Vertex* vert : offset_verts) {
+        double quality = vert->eval_quality();
+        if (!std::isfinite(quality)) {
+          done = false;
+          vert->offset *= update_factor;
+          vert->dijkstra_dist = quality;
+        }
+        if (vert->offset.norm() < 1e-12*vert->nominal_size())
+        #pragma omp critical(hexed_offset_fail)
+        {
+          _reset_for_vis();
+          auto vert_elems = vert->elements();
+          for (int i_elem = 0; i_elem < vert_elems.size(); ++i_elem) {
+            vert_elems[i_elem].visualize("default", str_cat("bad_elem", i_elem), _basis.boundary());
+          }
+          visualize("default", "failed_mesh", 0.);
+          HEXED_THROW("Unable to find a feasable offset.", assert::Numerical_exception)
+        }
+      }
+      visualize("default", str_cat("offset_sweep", i_sweep), double(i_sweep));
+      ++i_sweep;
+    }
+  } else {
+    #pragma omp parallel for
+    for (next::Vertex* vert : offset_verts) {
+      double scale = offset*vert->nominal_size();
       Mat<3> offset_vec = Mat<3>::Zero();
       for (int i_face = 0; i_face < 2*nd; ++i_face) {
-        offset_vec[i_face/2] += scale*math::sign(i_face%2)*(vert.dijkstra_updates/math::pow(2, i_face)%2);
+        offset_vec[i_face/2] += scale*math::sign(i_face%2)*(vert->dijkstra_updates/math::pow(2, i_face)%2);
       }
-      vert.set_pos(vert.unwarped_point() + offset_vec);
+      vert->set_pos(vert->unwarped_point() + offset_vec);
     }
   }
   visualize("default", "after_latest_offset");
@@ -844,7 +889,7 @@ void Accessible_mesh::_fit_surface() {
     vert.record.clear();
   }
   purge();
-  _offset_vertices(.01, true);
+  _offset_vertices(1., true);
 
   { // add another layer of extruded elements to improve mesh quality on sharp edges
     auto& elem_list = _dereferenced_elems[1];
@@ -3560,7 +3605,7 @@ void Accessible_mesh::visualize_deformed(std::string format, std::string file_na
 
 void Accessible_mesh::visualize(std::string format, std::string file_name, double time) {
   printers::log("start Accessible_mesh::visualize\n");
-  file_name = str_cat(file_name, "_rank", world_rank());
+  if (_is_distributed) file_name = str_cat(file_name, "_rank", world_rank());
   std::vector<next::Element_shape*> shapes;
   auto& elems = elements();
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
