@@ -209,20 +209,21 @@ bool Vertex::mobile() const {
 }
 
 Vertex::_Optimization_state Vertex::_compute_state(bool include_neighbors, bool ignore, bool ignore_neighb,
-                                                   double extra_tol) {
+                                                   double extra_tol, bool untangle) {
   _Optimization_state state;
-  _compute_state_recursive(state, include_neighbors, this, ignore, ignore_neighb, extra_tol);
+  _compute_state_recursive(state, include_neighbors, this, ignore, ignore_neighb, extra_tol, untangle);
   return state;
 }
 
 void Vertex::_compute_state_recursive(_Optimization_state& state, bool include_neighbors,
-                                      Vertex* ignore, bool ignore_orig, bool ignore_neighb, double extra_tol) {
+                                      Vertex* ignore, bool ignore_orig, bool ignore_neighb, double extra_tol,
+                                      bool untangle) {
   HEXED_ASSERT(state.skip.size() < 100, "Max recursion depth exceeded.")
   for (Element_shape* elem : _elems.theirs()) {
     HEXED_ASSERT(elem, "element is null");
     if (elem->glued() || !elem->deformed) continue;
     if (std::any_of(state.skip.begin(), state.skip.end(), [&elem](Element_shape* e){return e != elem;})) continue;
-    _compute_element_state(state, elem, ignore, ignore_orig, ignore_neighb, extra_tol);
+    _compute_element_state(state, elem, ignore, ignore_orig, ignore_neighb, extra_tol, untangle);
     if (include_neighbors) {
       int nd = elem->n_dim();
       int i_this = get_index(*elem);
@@ -233,14 +234,16 @@ void Vertex::_compute_state_recursive(_Optimization_state& state, bool include_n
           double diff = std::abs(vert._glued_coords[i_dim] - math::row_coordinate(nd, 2, i_dim, i_this));
           dependent = dependent && std::abs(diff - 1.) > skip_tol;
         }
-        if (dependent) vert._compute_state_recursive(state, true, ignore, ignore_orig, ignore_neighb, extra_tol);
+        if (dependent) {
+          vert._compute_state_recursive(state, true, ignore, ignore_orig, ignore_neighb, extra_tol, untangle);
+        }
       }
     }
   }
 }
 
 void Vertex::_compute_element_state(_Optimization_state& state, Element_shape* elem, Vertex* ignore,
-                                    bool ignore_orig, bool ignore_neighb, double extra_tol) {
+                                    bool ignore_orig, bool ignore_neighb, double extra_tol, bool untangle) {
   int nd = elem->n_dim();
   int nv = math::pow(2, nd);
   Array<double> pos({3, nv});
@@ -282,22 +285,30 @@ void Vertex::_compute_element_state(_Optimization_state& state, Element_shape* e
       state.worst_ortho = std::min(state.worst_ortho, orth);
       state.worst_edge = std::min(state.worst_edge, spacing);
       state.feasible = state.feasible && orth > ortho_tolerance + extra_tol && spacing > edge_tolerance + extra_tol;
-      double point_obj = 10/(orth - ortho_tolerance) + math::pow(spacing - 1., 2)/(spacing - edge_tolerance);
-      state.objective += weights(i_point)*point_obj;
+      if (untangle) {
+        state.objective = std::max(0., ortho_tolerance - orth) + std::max(0., edge_tolerance - spacing);
+      } else {
+        double point_obj = 10/(orth - ortho_tolerance) + math::pow(spacing - 1., 2)/(spacing - edge_tolerance);
+        state.objective += weights(i_point)*point_obj;
+      }
       for (int i : {0, 1}) extreme_spacing(i)[i_dim] = math::extreme(i, extreme_spacing(i)[i_dim], spacing);
     }
   }
   for (int i_dim = 0; i_dim < nd; ++i_dim) {
     double ratio = extreme_spacing(0)[i_dim]/extreme_spacing(1)[i_dim];
-    state.feasible = state.feasible && ratio > edge_ratio_tolerance;
-    state.objective += 1./(ratio - edge_ratio_tolerance);
     state.worst_ratio = std::min(state.worst_ratio, ratio);
+    //state.feasible = state.feasible && extreme_spacing(0)[i_dim] > edge_ratio_tolerance*extreme_spacing(1)[i_dim];
+    if (untangle) {
+      //state.objective += std::max(0., edge_ratio_tolerance*extreme_spacing(1)[i_dim] - extreme_spacing(0)[i_dim]);
+    } else {
+      state.objective += 1./(ratio - edge_ratio_tolerance);
+    }
   }
 }
 
-double Vertex::eval_quality() {
-  auto state = _compute_state();
-  return state.feasible ? state.objective : std::nan("");
+math::Objective_finite_diff::Objective_sample Vertex::eval_quality(bool untangle) {
+  auto state = _compute_state(true, false, false, 0., untangle);
+  return {state.objective, state.feasible};
 }
 
 void Vertex::init_improve() {
@@ -306,11 +317,11 @@ void Vertex::init_improve() {
   _last_improve_iters = 0;
 }
 
-void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target) {
-  auto state = _compute_state(true, false, true);
+void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, bool untangle) {
+  auto state = _compute_state(true, false, true, 0., untangle);
   bool gn = false;
   for (Vertex* n : neighbors()) gn = gn || n->glued();
-  HEXED_ASSERT(state.feasible, format_str(200,
+  HEXED_ASSERT(untangle || state.feasible, format_str(200,
                "Vertex state violates quality criteria "
                "(ortho = %e; edge = %e; coords = (%e %e %e); glued neighbor = %i).",
                state.worst_ortho, state.worst_edge, _orig_pos(0), _orig_pos(1), _orig_pos(2),
@@ -318,16 +329,17 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target) {
   _orig_obj = state.objective;
   int nd = _elems.theirs()[0]->n_dim();
   double ns = nominal_size();
-  math::Objective_finite_diff finite_diff([this](Mat<> point)->math::Objective_finite_diff::Objective_sample {
-    _pos = resize(point, 3);
-    auto fd_state = _compute_state(true, false, true);
-    return {fd_state.objective, fd_state.feasible};
-  }, resize(_orig_pos, nd), 1e-5*ns);
+  math::Objective_finite_diff finite_diff(
+    [this, untangle](Mat<> point)->math::Objective_finite_diff::Objective_sample {
+      _pos = resize(point, 3);
+      auto fd_state = _compute_state(true, false, true, 0., untangle);
+      return {fd_state.objective, fd_state.feasible || untangle};
+    }, resize(_orig_pos, nd), 1e-5*ns);
   _pos = _orig_pos;
   Mat<3> target = get_target(_orig_pos);
   _orig_dist = (target - _orig_pos).norm();
   _step_sz = 1.;
-  _improve_done = false;
+  _improve_done = untangle && state.feasible;
   _improve_failed = true;
   _last_step_rejected = true;
   if (finite_diff.feasible) {
@@ -343,7 +355,7 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target) {
   }
 }
 
-void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target) {
+void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, bool untangle) {
   HEXED_ASSERT(mobile(), "Only mobile vertices can be improved.")
   if (_improve_done || _improve_failed) return;
   ++_last_improve_iters;
@@ -368,11 +380,11 @@ void Vertex::force_continue_improve() {
   _improve_done = false;
 }
 
-bool Vertex::check_improve(bool updated_neighbors) {
+bool Vertex::check_improve(bool updated_neighbors, bool untangle) {
   HEXED_ASSERT(mobile(), "Only mobile vertices can be improved.")
-  auto state0 = _compute_state(true, false, true);
-  auto state1 = _compute_state(true, false, !updated_neighbors, 1e-8);
-  _improve_done = state0.feasible && state1.feasible && state0.objective < _orig_obj;
+  auto state0 = _compute_state(true, false, true, 0., untangle);
+  auto state1 = _compute_state(true, false, !updated_neighbors, 1e-8, untangle);
+  _improve_done = (untangle || (state0.feasible && state1.feasible)) && state0.objective < _orig_obj;
   _last_obj = state1.objective;
   return _improve_done || _improve_failed;
 }
@@ -415,7 +427,7 @@ bool Vertex::snap_to(Mat<3> target) {
 
 double Vertex::objective(Element_shape& shape) {
   _Optimization_state state;
-  _compute_element_state(state, &shape, nullptr, false, false, 0.);
+  _compute_element_state(state, &shape, nullptr, false, false, 0., false);
   if (!state.feasible) {
     shape.visualize("default", "bad_elem");
     HEXED_THROW(str_cat("Element shape violates quality criteria (ortho = ", state.worst_ortho,

@@ -138,11 +138,11 @@ class Vertex : public Block {
   Mat<3> nominal_position() const;
   bool mobile() const;
   void init_improve();
-  double eval_quality();
-  void compute_gradient(std::function<Mat<3>(Mat<3>)> get_target);
-  void compute_improve(std::function<Mat<3>(Mat<3>)> get_target);
+  math::Objective_finite_diff::Objective_sample eval_quality(bool untangle = false);
+  void compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, bool untangle = false);
+  void compute_improve(std::function<Mat<3>(Mat<3>)> get_target, bool untangle = false);
   void force_continue_improve();
-  bool check_improve(bool updated_neighbors);
+  bool check_improve(bool updated_neighbors, bool untangle = false);
   void init_snap(std::function<Mat<3>(Mat<3>)> get_target);
   inline int last_improve_iters() const {return _last_improve_iters;}
   void compute_snap();
@@ -226,13 +226,14 @@ class Vertex : public Block {
     bool has_glued_neighbor = false;
   };
   _Optimization_state _compute_state(bool include_neighbors = true, bool ignore = false, bool ignore_neighb = false,
-                                     double extra_tol = 0.);
+                                     double extra_tol = 0., bool untangle = false);
   // will treat the vertex `ignore` as being at its `_orig_pos`;
   Mat<3> _unwarped_point(Vertex* ignore, bool ignore_given, bool ignore_others, int max_depth) const;
   void _compute_state_recursive(_Optimization_state& state, bool include_neighbors, Vertex* ignore = nullptr,
-                                bool ignore_orig = false, bool ignore_neighb = false, double extra_tol = 0.);
+                                bool ignore_orig = false, bool ignore_neighb = false, double extra_tol = 0.,
+                                bool untangle = false);
   static void _compute_element_state(_Optimization_state&, Element_shape*, Vertex* ignore,
-                                     bool ignore_orig, bool ignore_neighb, double extra_tol);
+                                     bool ignore_orig, bool ignore_neighb, double extra_tol, bool untangle);
   Mat<3> _point(const std::vector<int>&, Int recursion_depth = 0) const override;
   Mat<3> _get_pos() const; // fetches `_pos` with atomic reads
   Mat<3> _pos;

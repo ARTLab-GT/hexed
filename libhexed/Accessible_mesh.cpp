@@ -61,159 +61,46 @@ void Accessible_mesh::_reset_for_vis() {
 }
 
 void Accessible_mesh::_offset_vertices(double offset, bool method) {
-  for (auto& con : _neighbor_cons[0]) {
-    for (int i_side = 0; i_side < 2; ++i_side) {
-      if (con.face(i_side).element()) {
-        HEXED_ASSERT(con.face(i_side).element()->active_shape().is_new == false,
-                     "Cartesian connection has a new element")
-      }
+  printers::info("    Untangling new elements...\n");
+  std::vector<next::Vertex*> mobile_verts;
+  for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
+    auto& shape = _dereferenced_elems[1][i_elem].active_shape();
+    if (shape.is_new) {
+      for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) mobile_verts.push_back(&shape.vertex(i_vert));
     }
   }
-  int nd = params.n_dim;
-  auto verts = _blocks.verts();
-  #pragma omp parallel for
-  for (auto& vert : verts) {
-    vert.offset.setZero();
-    vert.dijkstra_updates = 0;
-    vert.dijkstra_dist = 0;
+  Int n_tangled = 0;
+  double tangledness = 0;
+  Int subsweep = 0;
+  auto stop = [&mobile_verts, &n_tangled, &tangledness, &subsweep, this]()->bool {
+    ++subsweep;
+    //printers::info("        subsweep ", subsweep, ":");
+    double old_tangledness = tangledness;
+    n_tangled = 0;
+    tangledness = 0;
+    #pragma omp parallel for reduction(+:n_tangled,tangledness)
+    for (next::Vertex* vert : mobile_verts) {
+      auto quality = vert->eval_quality(true);
+      n_tangled += !quality.feasible;
+      tangledness += quality.objective;
+    }
+    //printers::info(" ", n_tangled, " tangled vertices with total tangledness of ", tangledness, "\n");
+    //visualize("default", str_cat("offset_subsweep", subsweep), subsweep);
+    HEXED_ASSERT(subsweep < 100, "too many subsweeps")
+    return tangledness < old_tangledness;
+  };
+  stop(); // evaluate the initial tangledness of the mesh for reference
+  for (int i_sweep = 0; n_tangled > 0; ++i_sweep) {
+    printers::info("      sweep ", i_sweep, ":");
+    _relax(mobile_verts, stop, true);
+    visualize("default", str_cat("offset_sweep", i_sweep), i_sweep);
+    printers::info(" ", n_tangled, " tangled vertices with total tangledness of ", tangledness, "\n");
   }
-  int nv = params.n_vertices()/2;
-  std::vector<next::Vertex*> offset_verts;
-  for (auto& con : _neighbor_cons[1]) {
-    auto dir = con.get_direction();
-    if (dir.i_dim[0] != dir.i_dim[1]) continue;
-    bool is_new [2] {false, false};
-    bool has_elements = true;
-    for (int i_side = 0; i_side < 2; ++i_side) {
-      Element* elem = con.face(i_side).element();
-      if (elem) {
-        is_new[i_side] = elem->active_shape().is_new;
-      } else {
-        has_elements = false;
-      }
-    }
-    if (is_new[0] != is_new[1] && has_elements) {
-      auto i_verts = vertex_inds(nd, dir)[0];
-      if (method) {
-        int new_elem = is_new[1];
-        auto i_verts = vertex_inds(nd, dir)[0];
-        Mat<3, dyn> vert_pos(3, nv);
-        std::vector<next::Vertex*> con_verts(nv);
-        for (int i_vert = 0; i_vert < nv; ++i_vert) {
-          con_verts[i_vert] = &con.face(0).element()->active_shape().vertex(i_verts[i_vert]);
-          vert_pos(all, i_vert) = con_verts[i_vert]->unwarped_point();
-        }
-        for (int i_vert = 0; i_vert < nv; ++i_vert) {
-          Mat<3, 2> edges;
-          edges(all, 1).setUnit(2);
-          for (int i_dim = 0; i_dim < nd - 1; ++i_dim) {
-            int stride = math::pow(2, nd - 2 - i_dim);
-            int start = i_vert - i_vert/stride%2*stride;
-            edges(all, i_dim) = vert_pos(all, start + stride) - vert_pos(all, start);
-          }
-          Mat<3> nrml = edges(all, 0).cross(edges(all, 1)).normalized()
-                        *math::sign(dir.face_sign[0])*math::sign(new_elem)*math::sign(dir.i_dim[0] == 1);
-          next::Vertex* vert = con_verts[i_vert];
-          offset_verts.push_back(vert);
-          // Set the offset to be the sum of the 2 face normal vectors
-          // scaled so that its dot product with each is 1.
-          vert->offset += nrml;
-          if (vert->dijkstra_updates != 0) {
-            HEXED_ASSERT(vert->dijkstra_updates == 1, "Vertex has more than 2 faces participating in offset.")
-            // Note that the dot product of the sum with each of the normal vectors should be the same
-            // since there are only 2 and they were both normalized.
-            //vert->offset /= vert->offset.dot(nrml);
-            vert->offset.normalize();
-          }
-          ++vert->dijkstra_updates;
-        }
-      } else {
-        for (int i_vert = 0; i_vert < nv; ++i_vert) {
-          auto& vert = con.face(0).element()->active_shape().vertex(i_verts[i_vert]);
-          offset_verts.push_back(&vert);
-          for (int i_side = 0; i_side < 2; ++i_side) {
-            int i_face = 2*dir.i_dim[i_side] + (dir.face_sign[i_side] == is_new[i_side]);
-            // following line sets `i_face`th bit of `vert.dijkstra_updates` to 1
-            vert.dijkstra_updates += (1 - vert.dijkstra_updates/math::pow(2, i_face)%2)*math::pow(2, i_face);
-            // check that `vert` hasn't already recorded a face facing the exact opposite direction
-            int opposite_face = i_face - math::sign(i_face%2);
-            if (vert.dijkstra_updates/math::pow(2, opposite_face)%2 != 0) {
-              std::string message = str_cat("vertex has opposite faces. i_face = ", i_face, ", other faces = ");
-              for (int j_face = 0; j_face < 2*params.n_dim; ++j_face) {
-                message += str_cat(vert.dijkstra_updates/math::pow(2, j_face)%2);
-              }
-              message += str_cat("\ndirection = ", con.get_direction(), "\nis_new[0] = ", is_new[0], "\n");
-              _reset_for_vis();
-              for (int j_side = 0; j_side < 2; ++j_side) {
-                con.face(j_side).element()->active_shape().visualize("default", str_cat("bad_elem", j_side));
-              }
-              auto vert_elems = vert.elements();
-              for (int i_elem = 0; i_elem < vert_elems.size(); ++i_elem) {
-                vert_elems[i_elem].visualize("default", str_cat("bad_vertex_element", i_elem));
-              }
-              message += str_cat("vertex position: ", vert.point({}), "\n");
-              visualize("default", "failed_mesh", 0.);
-              HEXED_THROW(message)
-            }
-          }
-        }
-      }
-    }
-  }
-  if (method) {
-    #pragma omp parallel for
-    for (next::Vertex* vert : offset_verts) {
-      vert->dijkstra_point = vert->unwarped_point();
-      vert->offset *= offset*vert->nominal_size();
-      vert->dijkstra_dist = std::nan("");
-    }
-    double update_factor = 0.8;
-    int i_sweep = 0;
-    for (bool done = false; !done;) {
-      printers::info("sweep\n");
-      done = true;
-      #pragma omp parallel for
-      for (next::Vertex* vert : offset_verts) {
-        vert->set_pos(vert->dijkstra_point + vert->offset);
-      }
-      #pragma omp parallel for reduction(&&:done)
-      for (next::Vertex* vert : offset_verts) {
-        double quality = vert->eval_quality();
-        if (!std::isfinite(quality)) {
-          done = false;
-          vert->offset *= update_factor;
-          vert->dijkstra_dist = quality;
-        }
-        if (vert->offset.norm() < 1e-12*vert->nominal_size())
-        #pragma omp critical(hexed_offset_fail)
-        {
-          _reset_for_vis();
-          auto vert_elems = vert->elements();
-          for (int i_elem = 0; i_elem < vert_elems.size(); ++i_elem) {
-            vert_elems[i_elem].visualize("default", str_cat("bad_elem", i_elem), _basis.boundary());
-          }
-          visualize("default", "failed_mesh", 0.);
-          HEXED_THROW("Unable to find a feasable offset.", assert::Numerical_exception)
-        }
-      }
-      visualize("default", str_cat("offset_sweep", i_sweep), double(i_sweep));
-      ++i_sweep;
-    }
-  } else {
-    #pragma omp parallel for
-    for (next::Vertex* vert : offset_verts) {
-      double scale = offset*vert->nominal_size();
-      Mat<3> offset_vec = Mat<3>::Zero();
-      for (int i_face = 0; i_face < 2*nd; ++i_face) {
-        offset_vec[i_face/2] += scale*math::sign(i_face%2)*(vert->dijkstra_updates/math::pow(2, i_face)%2);
-      }
-      vert->set_pos(vert->unwarped_point() + offset_vec);
-    }
-  }
-  visualize("default", "after_latest_offset");
+  printers::info("done");
 }
 
-Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos) {
+Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, bool untangle) {
+  if (untangle) return pos;
   HEXED_ASSERT(Int(vert.record.size()) == 2*params.n_dim + 1, "Vertex record has not been set correctly.");
   auto seq = Eigen::seqN(0, params.n_dim);
   double ns = vert.nominal_size();
@@ -1057,7 +944,7 @@ void Accessible_mesh::_fit_surface() {
   }
   Int n_failed = 0;
   for (auto& vert : all_verts) {
-    bool failed = !vert.snap_to(_get_snapping_target(vert, vert.unwarped_point()));
+    bool failed = !vert.snap_to(_get_snapping_target(vert, vert.unwarped_point(), false));
     if (failed) {
       vert.snapped_edge = -1;
       vert.snapped_endpoint = -1;
@@ -1075,7 +962,7 @@ void Accessible_mesh::_fit_surface() {
   }
   Int n_total_failure = 0;
   for (auto& vert : all_verts) {
-    n_total_failure += !vert.snap_to(_get_snapping_target(vert, vert.unwarped_point()));
+    n_total_failure += !vert.snap_to(_get_snapping_target(vert, vert.unwarped_point(), false));
   }
   if (n_failed) {
     printers::warn.print(true, false, "  Warning: ");
@@ -1255,6 +1142,44 @@ void Accessible_mesh::_fit_surface() {
   _container.update_indices();
 }
 
+void Accessible_mesh::_relax(std::vector<next::Vertex*>& mobile_verts, std::function<bool()> stop, bool untangle) {
+  Stopwatch_tree::Starter sw_relax(_stopwatch["update"]["fit surface"]["optimization"]["relaxation"]);
+  #pragma omp parallel for
+  for (next::Vertex* vert : mobile_verts) {
+    vert->init_improve();
+  }
+  #pragma omp parallel for
+  for (next::Vertex* vert : mobile_verts) {
+    auto get_target = [vert, untangle, this](Mat<3> p)->Mat<3>{return _get_snapping_target(*vert, p, untangle);};
+    vert->compute_gradient(get_target, untangle);
+  }
+  bool done;
+  while (true) {
+    for (bool updated_neighbors : {false, true}) {
+      do {
+        #pragma omp parallel for
+        for (next::Vertex* vert : mobile_verts) {
+          auto get_target = [vert, untangle, this](Mat<3> p)->Mat<3>{return _get_snapping_target(*vert, p, untangle);};
+          vert->compute_improve(get_target, untangle);
+        }
+        done = true;
+        #pragma omp parallel for reduction(&&:done)
+        for (next::Vertex* vert : mobile_verts) {
+          // can't combine these because of short-circuit evaluation
+          bool d = vert->check_improve(updated_neighbors, untangle);
+          done = done && d;
+        }
+      } while (!done);
+    }
+    if (stop()) {
+      break;
+    } else {
+      for (next::Vertex* vert : mobile_verts) vert->force_continue_improve();
+    }
+  }
+  _stopwatch["update"]["fit surface"]["optimization"]["relaxation"].work_units_completed += mobile_verts.size();
+}
+
 void Accessible_mesh::_optimize() {
   Stopwatch_tree::Starter sw_opt(_stopwatch["update"]["fit surface"]["optimization"]);
   auto verts = _blocks.verts();
@@ -1305,73 +1230,40 @@ void Accessible_mesh::_optimize() {
   Int snaps_succeeded_iter = std::numeric_limits<Int>::max();
   for (Int i_relax = 0; i_relax < 300; ++i_relax) {
     //visualize_deformed("default", "elem_mesh" + to_string(i_relax), (double)i_relax);
-    double total_iters = 0;
-    {
-      Stopwatch_tree::Starter sw_relax(_stopwatch["update"]["fit surface"]["optimization"]["relaxation"]);
-      #pragma omp parallel for
-      for (next::Vertex* vert : mobile_verts) {
-        vert->init_improve();
+    auto stop = [&]()->bool {
+      double old_objective = objective;
+      objective = 0;
+      #pragma omp parallel for reduction(+:objective)
+      for (int i_elem = 0; i_elem < def_elems.size(); ++i_elem) {
+        HEXED_ASSERT(!def_elems[i_elem].active_shape().glued(), "Active shape should never be glued.")
+        objective += next::Vertex::objective(def_elems[i_elem].active_shape());
       }
-      #pragma omp parallel for
-      for (next::Vertex* vert : mobile_verts) {
-        auto get_target = [vert, this](Mat<3> p)->Mat<3>{return _get_snapping_target(*vert, p);};
-        vert->compute_gradient(get_target);
-      }
-      bool done;
-      while (true) {
-        for (bool updated_neighbors : {false, true}) {
-          do {
-            #pragma omp parallel for
-            for (next::Vertex* vert : mobile_verts) {
-              auto get_target = [vert, this](Mat<3> p)->Mat<3>{return _get_snapping_target(*vert, p);};
-              vert->compute_improve(get_target);
-            }
-            done = true;
-            #pragma omp parallel for reduction(&&:done)
-            for (next::Vertex* vert : mobile_verts) {
-              // can't combine these because of short-circuit evaluation
-              bool d = vert->check_improve(updated_neighbors);
-              done = done && d;
-            }
-          } while (!done);
-        }
-        double old_objective = objective;
-        objective = 0;
-        #pragma omp parallel for reduction(+:objective)
-        for (int i_elem = 0; i_elem < def_elems.size(); ++i_elem) {
-          HEXED_ASSERT(!def_elems[i_elem].active_shape().glued(), "Active shape should never be glued.")
-          objective += next::Vertex::objective(def_elems[i_elem].active_shape());
-        }
-        if (objective <= old_objective) {
-          break;
-        } else {
-          for (next::Vertex* vert : mobile_verts) vert->force_continue_improve();
-        }
-      }
-      #pragma omp parallel for
-      for (next::Vertex* vert : mobile_verts) {
-        auto get_target = [vert, this](Mat<3> p)->Mat<3>{return _get_snapping_target(*vert, p);};
-        vert->init_snap(get_target);
-      }
-      for (bool updated_neighbors : {false, true}) {
-        do {
-          #pragma omp parallel for
-          for (next::Vertex* vert : mobile_verts) vert->compute_snap();
-          done = true;
-          snaps_failed = 0;
-          total_dist = 0;
-          #pragma omp parallel for reduction(&&:done) reduction(+:snaps_failed,total_dist)
-          for (next::Vertex* vert : mobile_verts) {
-            // can't combine these because of short-circuit evaluation
-            auto result = vert->check_snap(updated_neighbors);
-            done = done && result.done;
-            snaps_failed += result.failed;
-            total_dist += result.distance;
-          }
-        } while (!done);
-      }
-      _stopwatch["update"]["fit surface"]["optimization"]["relaxation"].work_units_completed += mobile_verts.size();
+      return objective < old_objective;
+    };
+    _relax(mobile_verts, stop, false);
+    #pragma omp parallel for
+    for (next::Vertex* vert : mobile_verts) {
+      auto get_target = [vert, this](Mat<3> p)->Mat<3>{return _get_snapping_target(*vert, p, false);};
+      vert->init_snap(get_target);
     }
+    for (bool updated_neighbors : {false, true}) {
+      for (bool done = false; !done;) {
+        #pragma omp parallel for
+        for (next::Vertex* vert : mobile_verts) vert->compute_snap();
+        done = true;
+        snaps_failed = 0;
+        total_dist = 0;
+        #pragma omp parallel for reduction(&&:done) reduction(+:snaps_failed,total_dist)
+        for (next::Vertex* vert : mobile_verts) {
+          // can't combine these because of short-circuit evaluation
+          auto result = vert->check_snap(updated_neighbors);
+          done = done && result.done;
+          snaps_failed += result.failed;
+          total_dist += result.distance;
+        }
+      }
+    }
+    double total_iters = 0;
     {
       Stopwatch_tree::Starter sw_assess(_stopwatch["update"]["fit surface"]["optimization"]["assessment"]);
       objective = 0;
