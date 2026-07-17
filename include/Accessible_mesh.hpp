@@ -91,7 +91,7 @@ class Accessible_mesh : public Mesh {
                  std::function<double(next::Vertex&, next::Vertex&, next::Edge&)> cost,
                  std::function<void(next::Vertex&)> snap);
   void _fit_surface();
-  void _relax(std::vector<next::Vertex*>&, std::function<bool()> stop, bool untangle);
+  void _relax(std::vector<next::Vertex*>&, std::function<bool()> stop, bool untangle, bool snap);
   void _optimize();
 
   public:
