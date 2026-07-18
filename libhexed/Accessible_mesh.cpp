@@ -62,14 +62,36 @@ void Accessible_mesh::_reset_for_vis() {
 
 void Accessible_mesh::_offset_vertices(double offset, bool method) {
   printers::info("    Untangling new elements...\n");
-  std::vector<next::Vertex*> mobile_verts;
   for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
     next::Element_shape& shape = _dereferenced_elems[1][i_elem].active_shape();
     for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
       next::Vertex* vert = &shape.vertex(i_vert);
       if (vert->mobile()) {
         vert->init_improve(); // make sure all internal variables are up to date
-        if (shape.is_new) mobile_verts.push_back(vert);
+      }
+    }
+  }
+  std::vector<next::Vertex*> mobile_verts;
+  for (auto& con : _neighbor_cons[1]) {
+    auto dir = con.get_direction();
+    if (dir.i_dim[0] != dir.i_dim[1]) continue;
+    bool is_new [2] {false, false};
+    bool has_elements = true;
+    for (int i_side = 0; i_side < 2; ++i_side) {
+      Element* elem = con.face(i_side).element();
+      if (elem) {
+        is_new[i_side] = elem->active_shape().is_new;
+      } else {
+        has_elements = false;
+      }
+    }
+    if (is_new[0] != is_new[1] && has_elements) {
+      auto i_verts = vertex_inds(params.n_dim, dir)[0];
+      for (int i_vert = 0; i_vert < params.n_vertices()/2; ++i_vert) {
+        next::Vertex& vert = con.face(0).element()->active_shape().vertex(i_verts[i_vert]);
+        if (std::none_of(mobile_verts.begin(), mobile_verts.end(), [&vert](next::Vertex* v){return v == &vert;})) {
+          mobile_verts.push_back(&vert);
+        }
       }
     }
   }
@@ -102,7 +124,19 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
   for (int i_sweep = 0; n_tangled > 0; ++i_sweep) {
     old_tangledness = tangledness;
     printers::info("      sweep ", i_sweep, ":");
-    _relax(mobile_verts, stop, true, false);
+    try {
+      _relax(mobile_verts, stop, true, false);
+    } catch (const assert::Internal_error& e) {
+      _reset_for_vis();
+      for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
+        auto& shape = _dereferenced_elems[1][i_elem].active_shape();
+        if (!next::Vertex::objective(shape, {_quality_tolerance, true}).feasible) {
+          shape.visualize("default", str_cat("elem", i_elem));
+        }
+      }
+      throw e;
+    }
+    #if 0
     #pragma omp parallel for
     for (next::Vertex* vert : mobile_verts) {
       vert->init_improve();
@@ -121,6 +155,7 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
       if (vert->eval_quality({_quality_tolerance, true}).feasible) opt_verts.push_back(vert);
     }
     _relax(opt_verts, stop_feasible, false, false);
+    #endif
     visualize("default", str_cat("offset_sweep", i_sweep), i_sweep);
     printers::info(" ", n_tangled, " tangled elements with total tangledness of ", tangledness, "\n");
   }
@@ -301,7 +336,7 @@ void Accessible_mesh::_fit_surface() {
   }
   double final_quality = 1e-3;
   double safety_factor = 1.2;
-  _quality_tolerance = final_quality*math::pow(safety_factor, 5);
+  _quality_tolerance = final_quality*math::pow(safety_factor, 5)*2;
   _offset_vertices(.01, false);
   _quality_tolerance /= safety_factor;
   {
@@ -810,7 +845,7 @@ void Accessible_mesh::_fit_surface() {
   }
   purge();
   _offset_vertices(1., true);
-  _quality_tolerance /= safety_factor;
+  _quality_tolerance /= 2*safety_factor;
 
   { // add another layer of extruded elements to improve mesh quality on sharp edges
     auto& elem_list = _dereferenced_elems[1];
@@ -822,6 +857,7 @@ void Accessible_mesh::_fit_surface() {
     #pragma omp parallel for
     for (int i_elem = 0; i_elem < all_elems.size(); ++i_elem) {
       for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) all_elems[i_elem].face_record[i_face] = -1;
+      all_elems[i_elem].active_shape().is_new = false;
     }
     for (int i_elem = 0; i_elem < elems_sz; ++i_elem) {
       Element& elem = elem_list[i_elem];

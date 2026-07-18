@@ -282,7 +282,8 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimiz
       }
     }
     double det = point_jac.determinant()/nominal_volume;
-    state.feasible = state.feasible && det > smooth_opts.quality_tolerance - extra_tol;
+    HEXED_ASSERT(std::isfinite(det), "Non-finite determinant")
+    state.feasible = state.feasible && det >= smooth_opts.quality_tolerance - extra_tol;
     state.worst_determinant = std::min(state.worst_determinant, det);
     if (smooth_opts.untangle) {
       state.objective += weights(i_point)*std::max(0., smooth_opts.quality_tolerance - det);
@@ -293,7 +294,7 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimiz
 }
 
 math::Objective_finite_diff::Objective_sample Vertex::eval_quality(Smooth_options smooth_opts) {
-  auto state = _compute_state(smooth_opts, true, false, false, 0.);
+  auto state = _compute_state(smooth_opts, true, false, false, 1e-8);
   return {state.objective, state.feasible};
 }
 
@@ -334,7 +335,6 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_o
     if (norm > ns) _step *= ns/norm;
     norm = _last_grad.norm();
     _grad_step = -ns*_last_grad/norm;
-    if (norm*ns < 1e-6) _grad_step.setZero();
     if (smooth_opts.untangle || !(_step.dot(_last_grad) < 0.)) _step = _grad_step;
     _last_grad = _step;
     if (_orig_dist < 1e-4*ns || _step.normalized().dot((target - _orig_pos)/_orig_dist) > -1. + 1e-2) {
@@ -416,7 +416,7 @@ bool Vertex::snap_to(Mat<3> target, Smooth_options smooth_opts) {
 
 math::Objective_finite_diff::Objective_sample Vertex::objective(Element_shape& shape, Smooth_options smooth_opts) {
   _Optimization_state state;
-  _compute_element_state(smooth_opts, state, &shape, nullptr, false, false, 0.);
+  _compute_element_state(smooth_opts, state, &shape, nullptr, false, false, 1e-8);
   if (!smooth_opts.untangle && !state.feasible) {
     shape.visualize("default", "bad_elem");
     HEXED_THROW(str_cat("Element shape violates quality criteria (determinant = ", state.worst_determinant,
