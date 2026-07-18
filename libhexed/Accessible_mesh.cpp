@@ -63,8 +63,10 @@ void Accessible_mesh::_reset_for_vis() {
 void Accessible_mesh::_offset_vertices(double offset, bool method) {
   printers::info("    Untangling new elements...\n");
   std::vector<next::Vertex*> mobile_verts;
+  std::vector<next::Element_shape*> new_shapes;
   for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
     next::Element_shape& shape = _dereferenced_elems[1][i_elem].active_shape();
+    if (shape.is_new) new_shapes.push_back(&shape);
     for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
       next::Vertex* vert = &shape.vertex(i_vert);
       if (vert->mobile()) {
@@ -76,12 +78,12 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
   Int n_tangled = 0;
   double tangledness = 0;
   double old_tangledness = 0;
-  auto stop = [&mobile_verts, &n_tangled, &tangledness, &old_tangledness, this]()->bool {
+  auto stop = [&new_shapes, &n_tangled, &tangledness, &old_tangledness, this]()->bool {
     n_tangled = 0;
     tangledness = 0;
     #pragma omp parallel for reduction(+:n_tangled,tangledness)
-    for (next::Vertex* vert : mobile_verts) {
-      auto quality = vert->eval_quality(true);
+    for (next::Element_shape* shape : new_shapes) {
+      auto quality = next::Vertex::objective(*shape, true);
       n_tangled += !quality.feasible;
       tangledness += quality.objective;
     }
@@ -1227,7 +1229,7 @@ void Accessible_mesh::_optimize() {
   double objective = 0;
   #pragma omp parallel for reduction(+:objective)
   for (int i_elem = 0; i_elem < def_elems.size(); ++i_elem) {
-    objective += next::Vertex::objective(def_elems[i_elem].active_shape());
+    objective += next::Vertex::objective(def_elems[i_elem].active_shape(), false).objective;
   }
   double starting_objective = objective;
   double old_objective;
@@ -1240,7 +1242,7 @@ void Accessible_mesh::_optimize() {
       #pragma omp parallel for reduction(+:objective)
       for (int i_elem = 0; i_elem < def_elems.size(); ++i_elem) {
         HEXED_ASSERT(!def_elems[i_elem].active_shape().glued(), "Active shape should never be glued.")
-        objective += next::Vertex::objective(def_elems[i_elem].active_shape());
+        objective += next::Vertex::objective(def_elems[i_elem].active_shape(), false).objective;
       }
       return objective < old_objective;
     };
@@ -1273,7 +1275,7 @@ void Accessible_mesh::_optimize() {
       objective = 0;
       #pragma omp parallel for reduction(+:objective)
       for (int i_elem = 0; i_elem < def_elems.size(); ++i_elem) {
-        objective += next::Vertex::objective(def_elems[i_elem].active_shape());
+        objective += next::Vertex::objective(def_elems[i_elem].active_shape(), false).objective;
       }
       #pragma omp parallel for reduction(+:total_iters)
       for (auto& vert : verts) total_iters += vert.last_improve_iters();

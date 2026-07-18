@@ -159,7 +159,7 @@ class Vertex : public Block {
   inline Mat<3> last_grad() const {return _last_grad;}
   bool snap_to(Mat<3> target);
   bool snap_to(std::function<Mat<3>(Mat<3>)> target);
-  static double objective(Element_shape& elem);
+  static math::Objective_finite_diff::Objective_sample objective(Element_shape& elem, bool untangle);
   int n_elements() const; //!< \brief The number of elements sharing this vertex
   inline bool is_surface() const {return _edges.theirs().size();}
   /*! \brief The list of vertices that share an edge with `this`.

@@ -271,6 +271,7 @@ void Vertex::_compute_element_state(_Optimization_state& state, Element_shape* e
   extreme_spacing(0) = huge;
   extreme_spacing(1) = -huge;
   Mat<3> ns = elem->nominal_shape();
+  if (mode != singular && elem->boundary_face() != Mesh_blocks::no_face) ns(elem->boundary_face()/2) *= 2;
   double nominal_volume = 1;
   for (int i_dim = 0; i_dim < nd; ++i_dim) nominal_volume *= ns(i_dim);
   for (int i_point = 0; i_point < np; ++i_point) {
@@ -420,15 +421,15 @@ bool Vertex::snap_to(Mat<3> target) {
   return state.feasible;
 }
 
-double Vertex::objective(Element_shape& shape) {
+math::Objective_finite_diff::Objective_sample Vertex::objective(Element_shape& shape, bool untangle) {
   _Optimization_state state;
-  _compute_element_state(state, &shape, nullptr, false, false, 0., singular);
-  if (!state.feasible) {
+  _compute_element_state(state, &shape, nullptr, false, false, 0., untangle ? sharp : singular);
+  if (!untangle && !state.feasible) {
     shape.visualize("default", "bad_elem");
     HEXED_THROW(str_cat("Element shape violates quality criteria (determinant = ", state.worst_determinant,
                         ";). Visualized in `./bad_elem.*"))
   }
-  return state.objective;
+  return {state.objective, state.feasible};
 }
 
 int Vertex::n_elements() const {
