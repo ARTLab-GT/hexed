@@ -83,7 +83,7 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
     tangledness = 0;
     #pragma omp parallel for reduction(+:n_tangled,tangledness)
     for (next::Element_shape* shape : new_shapes) {
-      auto quality = next::Vertex::objective(*shape, true);
+      auto quality = next::Vertex::objective(*shape, {_quality_tolerance, true});
       n_tangled += !quality.feasible;
       tangledness += quality.objective;
     }
@@ -95,7 +95,7 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
     printers::info("      sweep ", i_sweep, ":");
     _relax(mobile_verts, stop, true, false);
     visualize("default", str_cat("offset_sweep", i_sweep), i_sweep);
-    printers::info(" ", n_tangled, " tangled vertices with total tangledness of ", tangledness, "\n");
+    printers::info(" ", n_tangled, " tangled elements with total tangledness of ", tangledness, "\n");
   }
   printers::info("    done\n");
 }
@@ -272,10 +272,15 @@ void Accessible_mesh::_fit_surface() {
     auto& elem = elem_view[i_elem];
     elem.snapping_problem = false;
   }
+  double final_quality = 1e-3;
+  double safety_factor = 1.2;
+  _quality_tolerance = final_quality*math::pow(safety_factor, 5);
   _offset_vertices(.01, false);
+  _quality_tolerance /= safety_factor;
   {
     printers::info("    Pre-edge-matching mesh optimization...\n");
     _optimize();
+    _quality_tolerance /= safety_factor;
     printers::info("    done\n");
   }
   #pragma omp parallel for
@@ -778,6 +783,7 @@ void Accessible_mesh::_fit_surface() {
   }
   purge();
   _offset_vertices(1., true);
+  _quality_tolerance /= safety_factor;
 
   { // add another layer of extruded elements to improve mesh quality on sharp edges
     auto& elem_list = _dereferenced_elems[1];
@@ -918,6 +924,7 @@ void Accessible_mesh::_fit_surface() {
       }
     }
     _offset_vertices(0., true);
+    _quality_tolerance /= safety_factor;
   }
   purge();
   _blocks.verts();
@@ -941,7 +948,7 @@ void Accessible_mesh::_fit_surface() {
   }
   Int n_failed = 0;
   for (auto& vert : all_verts) {
-    bool failed = !vert.snap_to(_get_snapping_target(vert, vert.unwarped_point(), false));
+    bool failed = !vert.snap_to(_get_snapping_target(vert, vert.unwarped_point(), false), {_quality_tolerance, false});
     if (failed) {
       vert.snapped_edge = -1;
       vert.snapped_endpoint = -1;
@@ -952,6 +959,7 @@ void Accessible_mesh::_fit_surface() {
     }
     n_failed += failed;
   }
+  _quality_tolerance /= safety_factor;
   if (n_failed) {
     printers::info("    Snap-failure mitigation optimization...\n");
     _optimize();
@@ -959,7 +967,8 @@ void Accessible_mesh::_fit_surface() {
   }
   Int n_total_failure = 0;
   for (auto& vert : all_verts) {
-    n_total_failure += !vert.snap_to(_get_snapping_target(vert, vert.unwarped_point(), false));
+    n_total_failure += !vert.snap_to(_get_snapping_target(vert, vert.unwarped_point(), false),
+                                                          {_quality_tolerance, false});
   }
   if (n_failed) {
     printers::warn.print(true, false, "  Warning: ");
@@ -1149,7 +1158,7 @@ void Accessible_mesh::_relax(std::vector<next::Vertex*>& mobile_verts, std::func
   #pragma omp parallel for
   for (next::Vertex* vert : mobile_verts) {
     auto get_target = [vert, snap, this](Mat<3> p)->Mat<3>{return _get_snapping_target(*vert, p, snap);};
-    vert->compute_gradient(get_target, untangle);
+    vert->compute_gradient(get_target, {_quality_tolerance, untangle});
   }
   for (int subsweep = 0;; ++subsweep) {
     HEXED_ASSERT(subsweep < 100, "Failed to find an update that improves quality.")
@@ -1158,13 +1167,13 @@ void Accessible_mesh::_relax(std::vector<next::Vertex*>& mobile_verts, std::func
         #pragma omp parallel for
         for (next::Vertex* vert : mobile_verts) {
           auto get_target = [vert, snap, this](Mat<3> p)->Mat<3>{return _get_snapping_target(*vert, p, snap);};
-          vert->compute_improve(get_target, untangle);
+          vert->compute_improve(get_target, {_quality_tolerance, untangle});
         }
         done = true;
         #pragma omp parallel for reduction(&&:done)
         for (next::Vertex* vert : mobile_verts) {
           // can't combine these because of short-circuit evaluation
-          bool d = vert->check_improve(updated_neighbors, untangle);
+          bool d = vert->check_improve(updated_neighbors, {_quality_tolerance, untangle});
           done = done && d;
         }
       }
@@ -1219,7 +1228,7 @@ void Accessible_mesh::_optimize() {
   double objective = 0;
   #pragma omp parallel for reduction(+:objective)
   for (int i_elem = 0; i_elem < def_elems.size(); ++i_elem) {
-    objective += next::Vertex::objective(def_elems[i_elem].active_shape(), false).objective;
+    objective += next::Vertex::objective(def_elems[i_elem].active_shape(), {_quality_tolerance, false}).objective;
   }
   double starting_objective = objective;
   double old_objective;
@@ -1232,7 +1241,7 @@ void Accessible_mesh::_optimize() {
       #pragma omp parallel for reduction(+:objective)
       for (int i_elem = 0; i_elem < def_elems.size(); ++i_elem) {
         HEXED_ASSERT(!def_elems[i_elem].active_shape().glued(), "Active shape should never be glued.")
-        objective += next::Vertex::objective(def_elems[i_elem].active_shape(), false).objective;
+        objective += next::Vertex::objective(def_elems[i_elem].active_shape(), {_quality_tolerance, false}).objective;
       }
       return objective < old_objective;
     };
@@ -1252,7 +1261,7 @@ void Accessible_mesh::_optimize() {
         #pragma omp parallel for reduction(&&:done) reduction(+:snaps_failed,total_dist)
         for (next::Vertex* vert : mobile_verts) {
           // can't combine these because of short-circuit evaluation
-          auto result = vert->check_snap(updated_neighbors);
+          auto result = vert->check_snap(updated_neighbors, {_quality_tolerance, false});
           done = done && result.done;
           snaps_failed += result.failed;
           total_dist += result.distance;
@@ -1265,7 +1274,7 @@ void Accessible_mesh::_optimize() {
       objective = 0;
       #pragma omp parallel for reduction(+:objective)
       for (int i_elem = 0; i_elem < def_elems.size(); ++i_elem) {
-        objective += next::Vertex::objective(def_elems[i_elem].active_shape(), false).objective;
+        objective += next::Vertex::objective(def_elems[i_elem].active_shape(), {_quality_tolerance, false}).objective;
       }
       #pragma omp parallel for reduction(+:total_iters)
       for (auto& vert : verts) total_iters += vert.last_improve_iters();
@@ -1317,6 +1326,7 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 , _stopwatch("mesh")
 , _turb{turb}
 , _is_distributed{false}
+, _quality_tolerance{0}
 , buffer_dist{std::sqrt(params.n_dim)/2} // if you're getting snapping problems, try multiplying this by 2
 {
   _stopwatch.emplace("adapt", "adaptation");

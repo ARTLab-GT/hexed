@@ -139,12 +139,16 @@ class Vertex : public Block {
   void remove_size_constraints();
   Mat<3> nominal_position() const;
   bool mobile() const;
+  struct Smooth_options {
+    double quality_tolerance = 0.;
+    bool untangle = false;
+  };
   void init_improve();
-  math::Objective_finite_diff::Objective_sample eval_quality(bool untangle = false);
-  void compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, bool untangle = false);
-  void compute_improve(std::function<Mat<3>(Mat<3>)> get_target, bool untangle = false);
+  math::Objective_finite_diff::Objective_sample eval_quality(Smooth_options);
+  void compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options);
+  void compute_improve(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options);
   void force_continue_improve();
-  bool check_improve(bool updated_neighbors, bool untangle = false);
+  bool check_improve(bool updated_neighbors, Smooth_options);
   void init_snap(std::function<Mat<3>(Mat<3>)> get_target);
   inline int last_improve_iters() const {return _last_improve_iters;}
   void compute_snap();
@@ -153,13 +157,12 @@ class Vertex : public Block {
     bool failed;
     double distance;
   };
-  Snap_result check_snap(bool updated_neighbors);
+  Snap_result check_snap(bool updated_neighbors, Smooth_options);
   inline bool last_snap_failed() const {return _last_snap_failed;}
   inline bool last_step_rejected() const {return _last_step_rejected;}
   inline Mat<3> last_grad() const {return _last_grad;}
-  bool snap_to(Mat<3> target);
-  bool snap_to(std::function<Mat<3>(Mat<3>)> target);
-  static math::Objective_finite_diff::Objective_sample objective(Element_shape& elem, bool untangle);
+  bool snap_to(Mat<3> target, Smooth_options);
+  static math::Objective_finite_diff::Objective_sample objective(Element_shape& elem, Smooth_options);
   int n_elements() const; //!< \brief The number of elements sharing this vertex
   inline bool is_surface() const {return _edges.theirs().size();}
   /*! \brief The list of vertices that share an edge with `this`.
@@ -225,17 +228,15 @@ class Vertex : public Block {
     double worst_determinant = 1;
     bool has_glued_neighbor = false;
   };
-  enum _Objective_mode {singular, sharp, smooth};
-  _Optimization_state _compute_state(bool include_neighbors = true, bool ignore = false, bool ignore_neighb = false,
-                                     double extra_tol = 0., _Objective_mode mode = singular);
+  _Optimization_state _compute_state(Smooth_options, bool include_neighbors = true, bool ignore = false,
+                                     bool ignore_neighb = false, double extra_tol = 0.);
   // will treat the vertex `ignore` as being at its `_orig_pos`;
   Mat<3> _unwarped_point(Vertex* ignore, bool ignore_given, bool ignore_others, int max_depth) const;
-  void _compute_state_recursive(_Optimization_state& state, bool include_neighbors, Vertex* ignore = nullptr,
-                                bool ignore_orig = false, bool ignore_neighb = false, double extra_tol = 0.,
-                                _Objective_mode mode = singular);
-  static void _compute_element_state(_Optimization_state&, Element_shape*, Vertex* ignore,
-                                     bool ignore_orig, bool ignore_neighb, double extra_tol,
-                                     _Objective_mode mode = singular);
+  void _compute_state_recursive(Smooth_options, _Optimization_state& state, bool include_neighbors,
+                                Vertex* ignore = nullptr, bool ignore_orig = false, bool ignore_neighb = false,
+                                double extra_tol = 0.);
+  static void _compute_element_state(Smooth_options, _Optimization_state&, Element_shape*, Vertex* ignore,
+                                     bool ignore_orig, bool ignore_neighb, double extra_tol);
   Mat<3> _point(const std::vector<int>&, Int recursion_depth = 0) const override;
   Mat<3> _get_pos() const; // fetches `_pos` with atomic reads
   Mat<3> _pos;

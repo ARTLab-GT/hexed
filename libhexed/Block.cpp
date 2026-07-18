@@ -7,9 +7,6 @@
 
 namespace hexed::next {
 
-const double det_tolerance = 1e-3;
-const double tolerance_margin = 3e-4;
-
 int vstride(int n_dim, int i_dim) {return math::pow(2, n_dim - 1 - i_dim);}
 
 Array<double> Block::points() const {
@@ -212,22 +209,22 @@ bool Vertex::mobile() const {
   return has_unglued && !has_cartesian && !glued();
 }
 
-Vertex::_Optimization_state Vertex::_compute_state(bool include_neighbors, bool ignore, bool ignore_neighb,
-                                                   double extra_tol, Vertex::_Objective_mode mode) {
+Vertex::_Optimization_state Vertex::_compute_state(Vertex::Smooth_options smooth_opts, bool include_neighbors,
+                                                   bool ignore, bool ignore_neighb, double extra_tol) {
   _Optimization_state state;
-  _compute_state_recursive(state, include_neighbors, this, ignore, ignore_neighb, extra_tol, mode);
+  _compute_state_recursive(smooth_opts, state, include_neighbors, this, ignore, ignore_neighb, extra_tol);
   return state;
 }
 
-void Vertex::_compute_state_recursive(_Optimization_state& state, bool include_neighbors,
-                                      Vertex* ignore, bool ignore_orig, bool ignore_neighb, double extra_tol,
-                                      Vertex::_Objective_mode mode) {
+void Vertex::_compute_state_recursive(Vertex::Smooth_options smooth_opts, _Optimization_state& state,
+                                      bool include_neighbors, Vertex* ignore, bool ignore_orig, bool ignore_neighb,
+                                      double extra_tol) {
   HEXED_ASSERT(state.skip.size() < 100, "Max recursion depth exceeded.")
   for (Element_shape* elem : _elems.theirs()) {
     HEXED_ASSERT(elem, "element is null");
     if (elem->glued() || !elem->deformed) continue;
     if (std::any_of(state.skip.begin(), state.skip.end(), [&elem](Element_shape* e){return e != elem;})) continue;
-    _compute_element_state(state, elem, ignore, ignore_orig, ignore_neighb, extra_tol, mode);
+    _compute_element_state(smooth_opts, state, elem, ignore, ignore_orig, ignore_neighb, extra_tol);
     if (include_neighbors) {
       int nd = elem->n_dim();
       int i_this = get_index(*elem);
@@ -239,16 +236,16 @@ void Vertex::_compute_state_recursive(_Optimization_state& state, bool include_n
           dependent = dependent && std::abs(diff - 1.) > skip_tol;
         }
         if (dependent) {
-          vert._compute_state_recursive(state, true, ignore, ignore_orig, ignore_neighb, extra_tol, mode);
+          vert._compute_state_recursive(smooth_opts, state, true, ignore, ignore_orig, ignore_neighb, extra_tol);
         }
       }
     }
   }
 }
 
-void Vertex::_compute_element_state(_Optimization_state& state, Element_shape* elem, Vertex* ignore,
-                                    bool ignore_orig, bool ignore_neighb, double extra_tol,
-                                    Vertex::_Objective_mode mode) {
+void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimization_state& state,
+                                    Element_shape* elem, Vertex* ignore,
+                                    bool ignore_orig, bool ignore_neighb, double extra_tol) {
   int nd = elem->n_dim();
   int nv = math::pow(2, nd);
   Array<double> pos({3, nv});
@@ -285,20 +282,18 @@ void Vertex::_compute_element_state(_Optimization_state& state, Element_shape* e
       }
     }
     double det = point_jac.determinant()/nominal_volume;
-    state.feasible = state.feasible && det > det_tolerance - extra_tol;
+    state.feasible = state.feasible && det > smooth_opts.quality_tolerance - extra_tol;
     state.worst_determinant = std::min(state.worst_determinant, det);
-    if (mode == sharp) {
-      state.objective += weights(i_point)*std::max(0., det_tolerance - det);
-    } else if (mode == smooth) {
-      state.objective += weights(i_point)*math::pow(1 - det, 2);
+    if (smooth_opts.untangle) {
+      state.objective += weights(i_point)*std::max(0., smooth_opts.quality_tolerance - det);
     } else {
-      state.objective += weights(i_point)*math::pow(det - 1., 2)/(det - det_tolerance + extra_tol);
+      state.objective += weights(i_point)*math::pow(det - 1., 2)/(det - smooth_opts.quality_tolerance + extra_tol);
     }
   }
 }
 
-math::Objective_finite_diff::Objective_sample Vertex::eval_quality(bool untangle) {
-  auto state = _compute_state(true, false, false, 0., untangle ? sharp : singular);
+math::Objective_finite_diff::Objective_sample Vertex::eval_quality(Smooth_options smooth_opts) {
+  auto state = _compute_state(smooth_opts, true, false, false, 0.);
   return {state.objective, state.feasible};
 }
 
@@ -308,29 +303,28 @@ void Vertex::init_improve() {
   _last_improve_iters = 0;
 }
 
-void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, bool untangle) {
-  _Objective_mode mode = untangle ? sharp : singular;
-  auto state = _compute_state(true, false, true, 0., mode);
+void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options smooth_opts) {
+  auto state = _compute_state(smooth_opts, true, false, true, 0.);
   bool gn = false;
   for (Vertex* n : neighbors()) gn = gn || n->glued();
-  HEXED_ASSERT(untangle || state.feasible, str_cat("Vertex state violates quality criteria (determinant = ",
-                                                   state.worst_determinant, "; pos = ", _orig_pos,
-                                                   "; glued neighbor = ", gn, ";)."))
+  HEXED_ASSERT(smooth_opts.untangle || state.feasible,
+               str_cat("Vertex state violates quality criteria (determinant = ", state.worst_determinant,
+                       "; pos = ", _orig_pos, "; glued neighbor = ", gn, ";)."))
   _orig_obj = state.objective;
   int nd = _elems.theirs()[0]->n_dim();
   double ns = nominal_size();
   math::Objective_finite_diff finite_diff(
-    [this, untangle, mode](Mat<> point)->math::Objective_finite_diff::Objective_sample {
+    [this, smooth_opts](Mat<> point)->math::Objective_finite_diff::Objective_sample {
       _pos = resize(point, 3);
-      auto fd_state = _compute_state(true, false, true, 0., mode);
-      return {fd_state.objective, fd_state.feasible || untangle};
+      auto fd_state = _compute_state(smooth_opts, true, false, true, 0.);
+      return {fd_state.objective, fd_state.feasible || smooth_opts.untangle};
     }, resize(_orig_pos, nd), 1e-5*ns);
   Mat<3, 3> hessian = finite_diff.hessian;
   _pos = _orig_pos;
   Mat<3> target = get_target(_orig_pos);
   _orig_dist = (target - _orig_pos).norm();
   _step_sz = 1.;
-  _improve_done = untangle && state.feasible;
+  _improve_done = smooth_opts.untangle && state.feasible;
   _improve_failed = true;
   _last_step_rejected = true;
   if (finite_diff.feasible) {
@@ -341,7 +335,7 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, bool unt
     norm = _last_grad.norm();
     _grad_step = -ns*_last_grad/norm;
     if (norm*ns < 1e-6) _grad_step.setZero();
-    if (untangle || !(_step.dot(_last_grad) < 0.)) _step = _grad_step;
+    if (smooth_opts.untangle || !(_step.dot(_last_grad) < 0.)) _step = _grad_step;
     _last_grad = _step;
     if (_orig_dist < 1e-4*ns || _step.normalized().dot((target - _orig_pos)/_orig_dist) > -1. + 1e-2) {
       _improve_failed = false;
@@ -350,7 +344,7 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, bool unt
   }
 }
 
-void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, bool untangle) {
+void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options smooth_opts) {
   HEXED_ASSERT(mobile(), "Only mobile vertices can be improved.")
   if (_improve_done || _improve_failed) return;
   ++_last_improve_iters;
@@ -375,11 +369,11 @@ void Vertex::force_continue_improve() {
   _improve_done = false;
 }
 
-bool Vertex::check_improve(bool updated_neighbors, bool untangle) {
+bool Vertex::check_improve(bool updated_neighbors, Smooth_options smooth_opts) {
   HEXED_ASSERT(mobile(), "Only mobile vertices can be improved.")
-  auto state0 = _compute_state(true, false, true, 0., untangle ? sharp : singular);
-  auto state1 = _compute_state(true, false, !updated_neighbors, 1e-8, untangle ? sharp : singular);
-  _improve_done = (untangle || (state0.feasible && state1.feasible)) && state0.objective < _orig_obj;
+  auto state0 = _compute_state(smooth_opts, true, false, true, 0.);
+  auto state1 = _compute_state(smooth_opts, true, false, !updated_neighbors, 1e-8);
+  _improve_done = (smooth_opts.untangle || (state0.feasible && state1.feasible)) && state0.objective < _orig_obj;
   _last_obj = state1.objective;
   return _improve_done || _improve_failed;
 }
@@ -402,8 +396,8 @@ void Vertex::compute_snap() {
   }
 }
 
-Vertex::Snap_result Vertex::check_snap(bool updated_neighbors) {
-  auto state = _compute_state(true, false, !updated_neighbors, 1e-8);
+Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options smooth_opts) {
+  auto state = _compute_state(smooth_opts, true, false, !updated_neighbors, 1e-8);
   _improve_done = state.feasible && state.objective < 1.1*_last_obj;
   if (!_improve_done) {
     _step_sz /= 3;
@@ -412,18 +406,18 @@ Vertex::Snap_result Vertex::check_snap(bool updated_neighbors) {
   return {_improve_done || _improve_failed, _last_snap_failed, (1 - _step_sz)*_step.norm()};
 }
 
-bool Vertex::snap_to(Mat<3> target) {
+bool Vertex::snap_to(Mat<3> target, Smooth_options smooth_opts) {
   Mat<3> orig_pos = unwarped_point();
   set_pos(target);
-  _Optimization_state state = _compute_state();
+  _Optimization_state state = _compute_state(smooth_opts);
   if (!state.feasible) set_pos(orig_pos);
   return state.feasible;
 }
 
-math::Objective_finite_diff::Objective_sample Vertex::objective(Element_shape& shape, bool untangle) {
+math::Objective_finite_diff::Objective_sample Vertex::objective(Element_shape& shape, Smooth_options smooth_opts) {
   _Optimization_state state;
-  _compute_element_state(state, &shape, nullptr, false, false, 0., untangle ? sharp : singular);
-  if (!untangle && !state.feasible) {
+  _compute_element_state(smooth_opts, state, &shape, nullptr, false, false, 0.);
+  if (!smooth_opts.untangle && !state.feasible) {
     shape.visualize("default", "bad_elem");
     HEXED_THROW(str_cat("Element shape violates quality criteria (determinant = ", state.worst_determinant,
                         ";). Visualized in `./bad_elem.*"))

@@ -42,6 +42,7 @@ class Accessible_mesh : public Mesh {
   Stopwatch_tree _stopwatch;
   Turbulence_model _turb;
   bool _is_distributed;
+  double _quality_tolerance;
 
   // masked sequences
   template <typename view_t, typename storage_t>
