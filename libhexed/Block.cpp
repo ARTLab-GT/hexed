@@ -271,7 +271,6 @@ void Vertex::_compute_element_state(_Optimization_state& state, Element_shape* e
   extreme_spacing(0) = huge;
   extreme_spacing(1) = -huge;
   Mat<3> ns = elem->nominal_shape();
-  if (mode != singular && elem->boundary_face() != Mesh_blocks::no_face) ns(elem->boundary_face()/2) *= 2;
   double nominal_volume = 1;
   for (int i_dim = 0; i_dim < nd; ++i_dim) nominal_volume *= ns(i_dim);
   for (int i_point = 0; i_point < np; ++i_point) {

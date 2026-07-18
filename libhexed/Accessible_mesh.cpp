@@ -794,12 +794,6 @@ void Accessible_mesh::_fit_surface() {
       Element& elem = elem_list[i_elem];
       auto i_face = elem.active_shape().boundary_face();
       if (i_face != next::Mesh_blocks::no_face) {
-        // unglue any vertices that would be affected before we go and change positions
-        std::vector<next::Vertex*> glued_verts; // save the glued vertices before we start ungluing them
-        for (auto& vert : elem.active_shape().glued_verts()) glued_verts.push_back(&vert);
-        for (next::Vertex* vert : glued_verts) {
-          if (std::abs(vert->glued_coords()[i_face/2] - 1 + i_face%2) > 1e-6) vert->unglue();
-        }
         // undo the extra refinement level added for inside/surface elements
         Array<Int> np = elem.nominal_position();
         np[i_face/2] += math::sign(i_face%2);
@@ -815,28 +809,23 @@ void Accessible_mesh::_fit_surface() {
         for (int j_face = 0; j_face < 2*params.n_dim; ++j_face) new_elem.face_record[j_face] = -1;
         new_elem.active_shape().extruded_direction = i_face;
         new_elem.active_shape().for_matching = elem.active_shape().for_matching;
+        new_elem.active_shape().is_new = true;
         elem.face_record[i_face] = new_elems.size();
         new_elems.push_back(&new_elem);
         HEXED_ASSERT(!elem.is_connected(i_face), "element face is already connected")
-        for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-          Mat<3> pos = elem.active_shape().vertex(i_vert).unwarped_point();
-          elem.shape().vertex(i_vert).set_pos(pos);
-          new_elem.fake_shape()->vertex(i_vert).set_pos(pos);
-          // in connection, for interface vertices, elem.shape and new_elem.fake_shape will cancel out,
-          // but have to set new_elem.shape to the average
-          int i_sign = i_face%2;
-          if (math::row_coordinate(params.n_dim, 2, i_face/2, i_vert) == i_sign) {
-            auto& vert0 = elem.active_shape().vertex(i_vert);
-            auto& vert1 = new_elem.active_shape().vertex(i_vert);
-            vert1.snapped_point = vert0.snapped_point;
-            vert1.snapped_edge = vert0.snapped_edge;
-            vert1.snapped_endpoint = vert0.snapped_endpoint;
-            vert0.snapped_point = vert0.snapped_edge = vert0.snapped_endpoint = -1;
-          } else {
-            int j_vert = i_vert - math::sign(!i_sign)*math::pow(2, params.n_dim - 1 - i_face/2);
-            pos = .5*(pos + elem.active_shape().vertex(j_vert).unwarped_point());
+        // set the new element to be flattened on the boundary face of the old element
+        for (Row_index ind(params.n_dim, 2, i_face/2); ind; ++ind) {
+          int face_node = ind.i_qpoint(i_face%2);
+          auto& vert0 = elem.active_shape().vertex(face_node);
+          Mat<3> pos = vert0.unwarped_point();
+          for (int i_node = 0; i_node < 2; ++i_node) {
+            new_elem.fake_shape()->vertex(ind.i_qpoint(i_node)).set_pos(pos);
           }
-          new_elem.shape().vertex(i_vert).set_pos(pos);
+          auto& vert1 = new_elem.active_shape().vertex(face_node);
+          vert1.snapped_point = vert0.snapped_point;
+          vert1.snapped_edge = vert0.snapped_edge;
+          vert1.snapped_endpoint = vert0.snapped_endpoint;
+          vert0.snapped_point = vert0.snapped_edge = vert0.snapped_endpoint = -1;
         }
         if (params.n_dim == 3) {
           auto face = new_elem.active_shape().boundary_face_3d();
@@ -928,6 +917,7 @@ void Accessible_mesh::_fit_surface() {
         }
       }
     }
+    _offset_vertices(0., true);
   }
   purge();
   _blocks.verts();
