@@ -161,6 +161,11 @@ void Vertex::glue(Element_shape& to, std::vector<double> coords) {
   _glued_coords = coords;
 }
 
+void Vertex::unglue() {
+  _glued_to.unpair();
+  _glued_coords.clear();
+}
+
 void Vertex::set_pos(Mat<3> p) {
   for (int i_dim = 0; i_dim < 3; ++i_dim) {
     #pragma omp atomic write

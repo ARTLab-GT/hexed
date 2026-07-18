@@ -99,6 +99,7 @@ class Vertex : public Block {
   Sequence<Element_shape&> elements() {return _elems.theirs().dereference();}
   inline bool glued() const {return _glued_to;}
   inline Element_shape* element_glued_to() {return _glued_to.get();}
+  inline std::vector<double> glued_coords() const {return _glued_coords;}
   //! \brief Computes the position of the vertex without any face/edge warping.
   Mat<3> unwarped_point(bool orig = false) const;
 
@@ -124,6 +125,7 @@ class Vertex : public Block {
    * Thus subsequent calls to `point({})` will once again return `pos`.
    */
   void glue(Element_shape& to, std::vector<double> coords);
+  void unglue();
 
   //! \brief set the `point({})` of `this` to `p`, if possible
   void set_pos(Mat<3> p);

@@ -792,6 +792,12 @@ void Accessible_mesh::_fit_surface() {
       Element& elem = elem_list[i_elem];
       auto i_face = elem.active_shape().boundary_face();
       if (i_face != next::Mesh_blocks::no_face) {
+        // unglue any vertices that would be affected before we go and change positions
+        std::vector<next::Vertex*> glued_verts; // save the glued vertices before we start ungluing them
+        for (auto& vert : elem.active_shape().glued_verts()) glued_verts.push_back(&vert);
+        for (next::Vertex* vert : glued_verts) {
+          if (std::abs(vert->glued_coords()[i_face/2] - 1 + i_face%2) > 1e-6) vert->unglue();
+        }
         // undo the extra refinement level added for inside/surface elements
         Array<Int> np = elem.nominal_position();
         np[i_face/2] += math::sign(i_face%2);
