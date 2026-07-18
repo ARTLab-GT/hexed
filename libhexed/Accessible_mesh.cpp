@@ -63,10 +63,8 @@ void Accessible_mesh::_reset_for_vis() {
 void Accessible_mesh::_offset_vertices(double offset, bool method) {
   printers::info("    Untangling new elements...\n");
   std::vector<next::Vertex*> mobile_verts;
-  std::vector<next::Element_shape*> new_shapes;
   for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
     next::Element_shape& shape = _dereferenced_elems[1][i_elem].active_shape();
-    if (shape.is_new) new_shapes.push_back(&shape);
     for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
       next::Vertex* vert = &shape.vertex(i_vert);
       if (vert->mobile()) {
@@ -78,22 +76,51 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
   Int n_tangled = 0;
   double tangledness = 0;
   double old_tangledness = 0;
-  auto stop = [&new_shapes, &n_tangled, &tangledness, &old_tangledness, this]()->bool {
+  auto stop = [&n_tangled, &tangledness, &old_tangledness, this]()->bool {
     n_tangled = 0;
     tangledness = 0;
     #pragma omp parallel for reduction(+:n_tangled,tangledness)
-    for (next::Element_shape* shape : new_shapes) {
-      auto quality = next::Vertex::objective(*shape, {_quality_tolerance, true});
+    for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
+      auto quality = next::Vertex::objective(_dereferenced_elems[1][i_elem].active_shape(), {_quality_tolerance, true});
       n_tangled += !quality.feasible;
       tangledness += quality.objective;
     }
     return tangledness < old_tangledness;
+  };
+  std::vector<next::Vertex*> opt_verts;
+  std::vector<next::Element_shape*> opt_elems;
+  double old_objective = 0;
+  auto stop_feasible = [&opt_elems, &old_objective, this]()->bool {
+    double objective = 0;
+    #pragma omp parallel for reduction(+:objective)
+    for (next::Element_shape* shape : opt_elems) {
+      objective += next::Vertex::objective(*shape, {_quality_tolerance, false}).objective;
+    }
+    return objective < old_objective;
   };
   stop(); // evaluate the initial tangledness of the mesh for reference
   for (int i_sweep = 0; n_tangled > 0; ++i_sweep) {
     old_tangledness = tangledness;
     printers::info("      sweep ", i_sweep, ":");
     _relax(mobile_verts, stop, true, false);
+    #pragma omp parallel for
+    for (next::Vertex* vert : mobile_verts) {
+      vert->init_improve();
+    }
+    opt_elems.clear();
+    old_objective = 0;
+    for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
+      auto& shape = _dereferenced_elems[1][i_elem].active_shape();
+      if (next::Vertex::objective(shape, {_quality_tolerance, true}).feasible) {
+        old_objective += next::Vertex::objective(shape, {_quality_tolerance, false}).objective;
+        opt_elems.push_back(&shape);
+      }
+    }
+    opt_verts.clear();
+    for (next::Vertex* vert : mobile_verts) {
+      if (vert->eval_quality({_quality_tolerance, true}).feasible) opt_verts.push_back(vert);
+    }
+    _relax(opt_verts, stop_feasible, false, false);
     visualize("default", str_cat("offset_sweep", i_sweep), i_sweep);
     printers::info(" ", n_tangled, " tangled elements with total tangledness of ", tangledness, "\n");
   }
