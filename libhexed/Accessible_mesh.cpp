@@ -104,10 +104,10 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
     #pragma omp parallel for reduction(+:n_tangled,tangledness)
     for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
       auto quality = next::Vertex::objective(_dereferenced_elems[1][i_elem].active_shape(), {_quality_tolerance, true});
-      n_tangled += !quality.feasible;
+      n_tangled += !(quality.feasible || quality.objective < 1e-2*_quality_tolerance);
       tangledness += quality.objective;
     }
-    return tangledness < old_tangledness;
+    return tangledness < old_tangledness || !n_tangled;
   };
   std::vector<next::Vertex*> opt_verts;
   std::vector<next::Element_shape*> opt_elems;

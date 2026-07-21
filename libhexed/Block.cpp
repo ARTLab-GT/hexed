@@ -282,7 +282,7 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimiz
       }
     }
     double det = point_jac.determinant()/nominal_volume;
-    HEXED_ASSERT(std::isfinite(det), "Non-finite determinant")
+    HEXED_ASSERT(std::isfinite(det), str_cat("Non-finite determinant. Jacobian = \n", point_jac, "\nPosition = ", pos))
     state.feasible = state.feasible && det >= smooth_opts.quality_tolerance - extra_tol;
     state.worst_determinant = std::min(state.worst_determinant, det);
     if (smooth_opts.untangle) {
@@ -294,13 +294,14 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimiz
 }
 
 math::Objective_finite_diff::Objective_sample Vertex::eval_quality(Smooth_options smooth_opts) {
-  auto state = _compute_state(smooth_opts, true, false, false, 1e-8);
+  auto state = _compute_state(smooth_opts, true, false, false, 0.);
   return {state.objective, state.feasible};
 }
 
 void Vertex::init_improve() {
   HEXED_ASSERT(mobile(), "Only mobile vertices can be improved.")
   _pos = _orig_pos = unwarped_point();
+  HEXED_ASSERT(std::isfinite(_pos.squaredNorm()), "Position is not finite.")
   _last_improve_iters = 0;
 }
 
@@ -333,15 +334,17 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_o
     _step = resize(hessian.colPivHouseholderQr().solve(-finite_diff.gradient), 3);
     double norm = _step.norm();
     if (norm > ns) _step *= ns/norm;
-    norm = _last_grad.norm();
-    _grad_step = -ns*_last_grad/norm;
+    _grad_step = -ns*_last_grad.normalized();
     if (smooth_opts.untangle || !(_step.dot(_last_grad) < 0.)) _step = _grad_step;
     _last_grad = _step;
     if (_orig_dist < 1e-4*ns || _step.normalized().dot((target - _orig_pos)/_orig_dist) > -1. + 1e-2) {
       _improve_failed = false;
       _last_step_rejected = false;
     }
+    HEXED_ASSERT(std::isfinite(_grad_step.squaredNorm()), "Gradient-based improvement step is not finite.")
+    HEXED_ASSERT(std::isfinite(_step.squaredNorm()), "Improvement step is not finite.")
   }
+  HEXED_ASSERT(_pos.squaredNorm(), "Position is not finite.")
 }
 
 void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options smooth_opts) {
@@ -363,6 +366,7 @@ void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, Smooth_op
   }
   _step_sz /= 2;
   if (_step_sz < 0.1) _step = _grad_step;
+  HEXED_ASSERT(std::isfinite(_pos.squaredNorm()), "Improved position is not finite.")
 }
 
 void Vertex::force_continue_improve() {
@@ -372,7 +376,7 @@ void Vertex::force_continue_improve() {
 bool Vertex::check_improve(bool updated_neighbors, Smooth_options smooth_opts) {
   HEXED_ASSERT(mobile(), "Only mobile vertices can be improved.")
   auto state0 = _compute_state(smooth_opts, true, false, true, 0.);
-  auto state1 = _compute_state(smooth_opts, true, false, !updated_neighbors, 1e-8);
+  auto state1 = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
   _improve_done = (smooth_opts.untangle || (state0.feasible && state1.feasible)) && state0.objective < _orig_obj;
   _last_obj = state1.objective;
   return _improve_done || _improve_failed;
@@ -397,7 +401,7 @@ void Vertex::compute_snap() {
 }
 
 Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options smooth_opts) {
-  auto state = _compute_state(smooth_opts, true, false, !updated_neighbors, 1e-8);
+  auto state = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
   _improve_done = state.feasible && state.objective < 1.1*_last_obj;
   if (!_improve_done) {
     _step_sz /= 3;
@@ -416,7 +420,8 @@ bool Vertex::snap_to(Mat<3> target, Smooth_options smooth_opts) {
 
 math::Objective_finite_diff::Objective_sample Vertex::objective(Element_shape& shape, Smooth_options smooth_opts) {
   _Optimization_state state;
-  _compute_element_state(smooth_opts, state, &shape, nullptr, false, false, 1e-8);
+  double extra_tol = 1e-2*smooth_opts.untangle*smooth_opts.quality_tolerance;
+  _compute_element_state(smooth_opts, state, &shape, nullptr, false, false, extra_tol);
   if (!smooth_opts.untangle && !state.feasible) {
     shape.visualize("default", "bad_elem");
     HEXED_THROW(str_cat("Element shape violates quality criteria (determinant = ", state.worst_determinant,
