@@ -28,7 +28,7 @@ contour0 = {pos0 + 1e-8}
 contour1 = {pos1 - pos2}
 contour2 = {wall_distance - 1e-4}
 
-working_dir = {hexed_out_setup}
+working_dir = {hexed_out_setup0}
 vis_field_vars = vis_field_vars + {uncertainy = uncertainty; snapping_problem = snapping_problem;}
 
-$setup
+$setup_restart

@@ -2142,8 +2142,10 @@ void Solver::visualize_contour(std::string format, std::string name, std::string
     }
   }
   #if HEXED_USE_MPI
-  Int send_buf = n_global_pieces;
-  MPI_Allreduce(&send_buf, &n_global_pieces, 1, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
+  if (acc_mesh->is_distributed()) {
+    Int send_buf = n_global_pieces;
+    MPI_Allreduce(&send_buf, &n_global_pieces, 1, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
+  }
   #endif
   if (n_global_pieces) {
     auto visualizer = Visualizer::create(format, params.n_dim, params.n_dim - 1, name, var_names,
