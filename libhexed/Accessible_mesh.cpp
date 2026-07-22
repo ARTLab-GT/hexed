@@ -104,7 +104,7 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
     #pragma omp parallel for reduction(+:n_tangled,tangledness)
     for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
       auto quality = next::Vertex::objective(_dereferenced_elems[1][i_elem].active_shape(), {_quality_tolerance, true});
-      n_tangled += !(quality.feasible || quality.objective < 1e-2*_quality_tolerance);
+      n_tangled += !quality.feasible;
       tangledness += quality.objective;
     }
     return tangledness < old_tangledness || !n_tangled;
@@ -121,7 +121,7 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
     return objective < old_objective;
   };
   stop(); // evaluate the initial tangledness of the mesh for reference
-  for (int i_sweep = 0; n_tangled > 0; ++i_sweep) {
+  for (int i_sweep = 0; n_tangled > 0 || i_sweep < 3; ++i_sweep) {
     old_tangledness = tangledness;
     printers::info("      sweep ", i_sweep, ":");
     try {
@@ -136,7 +136,7 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
       }
       throw e;
     }
-    #if 0
+    #if 1
     #pragma omp parallel for
     for (next::Vertex* vert : mobile_verts) {
       vert->init_improve();
@@ -159,6 +159,7 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
     visualize("default", str_cat("offset_sweep", i_sweep), i_sweep);
     printers::info(" ", n_tangled, " tangled elements with total tangledness of ", tangledness, "\n");
   }
+  visualize("default", "after_latest_offset", 0);
   printers::info("    done\n");
 }
 
@@ -1011,7 +1012,7 @@ void Accessible_mesh::_fit_surface() {
   }
   Int n_failed = 0;
   for (auto& vert : all_verts) {
-    bool failed = !vert.snap_to(_get_snapping_target(vert, vert.unwarped_point(), false), {_quality_tolerance, false});
+    bool failed = !vert.snap_to(_get_snapping_target(vert, vert.unwarped_point(), true), {_quality_tolerance, false});
     if (failed) {
       vert.snapped_edge = -1;
       vert.snapped_endpoint = -1;
@@ -1030,7 +1031,7 @@ void Accessible_mesh::_fit_surface() {
   }
   Int n_total_failure = 0;
   for (auto& vert : all_verts) {
-    n_total_failure += !vert.snap_to(_get_snapping_target(vert, vert.unwarped_point(), false),
+    n_total_failure += !vert.snap_to(_get_snapping_target(vert, vert.unwarped_point(), true),
                                                           {_quality_tolerance, false});
   }
   if (n_failed) {
@@ -1311,7 +1312,7 @@ void Accessible_mesh::_optimize() {
     _relax(mobile_verts, stop, false, true);
     #pragma omp parallel for
     for (next::Vertex* vert : mobile_verts) {
-      auto get_target = [vert, this](Mat<3> p)->Mat<3>{return _get_snapping_target(*vert, p, false);};
+      auto get_target = [vert, this](Mat<3> p)->Mat<3>{return _get_snapping_target(*vert, p, true);};
       vert->init_snap(get_target);
     }
     for (bool updated_neighbors : {false, true}) {

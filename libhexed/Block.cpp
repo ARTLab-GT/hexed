@@ -7,6 +7,8 @@
 
 namespace hexed::next {
 
+const double det_margin = 1e-9;
+
 int vstride(int n_dim, int i_dim) {return math::pow(2, n_dim - 1 - i_dim);}
 
 Array<double> Block::points() const {
@@ -270,6 +272,7 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimiz
   Mat<3> ns = elem->nominal_shape();
   double nominal_volume = 1;
   for (int i_dim = 0; i_dim < nd; ++i_dim) nominal_volume *= ns(i_dim);
+  double elem_objective = 0;
   for (int i_point = 0; i_point < np; ++i_point) {
     Mat<> coords(nd);
     for (int i_dim = 0; i_dim < nd; ++i_dim) {
@@ -283,14 +286,15 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimiz
     }
     double det = point_jac.determinant()/nominal_volume;
     HEXED_ASSERT(std::isfinite(det), str_cat("Non-finite determinant. Jacobian = \n", point_jac, "\nPosition = ", pos))
-    state.feasible = state.feasible && det >= smooth_opts.quality_tolerance - extra_tol;
+    state.feasible = state.feasible && det > smooth_opts.untangle*det_margin;
     state.worst_determinant = std::min(state.worst_determinant, det);
     if (smooth_opts.untangle) {
-      state.objective += weights(i_point)*std::max(0., smooth_opts.quality_tolerance - det);
+      elem_objective += weights(i_point)*std::max(-det_margin, -det);
     } else {
-      state.objective += weights(i_point)*math::pow(det - 1., 2)/(det - smooth_opts.quality_tolerance + extra_tol);
+      elem_objective += weights(i_point)*math::pow(det - 1., 2)/det;
     }
   }
+  state.objective += elem_objective;
 }
 
 math::Objective_finite_diff::Objective_sample Vertex::eval_quality(Smooth_options smooth_opts) {
@@ -330,11 +334,12 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_o
   _improve_failed = true;
   _last_step_rejected = true;
   if (finite_diff.feasible) {
+    double init_step_sz = (smooth_opts.untangle ? .01 : 1.)*ns;
     _last_grad = resize(finite_diff.gradient, 3);
     _step = resize(hessian.colPivHouseholderQr().solve(-finite_diff.gradient), 3);
     double norm = _step.norm();
-    if (norm > ns) _step *= ns/norm;
-    _grad_step = -ns*_last_grad.normalized();
+    if (norm > init_step_sz) _step *= init_step_sz/norm;
+    _grad_step = -init_step_sz*_last_grad.normalized();
     if (smooth_opts.untangle || !(_step.dot(_last_grad) < 0.)) _step = _grad_step;
     _last_grad = _step;
     if (_orig_dist < 1e-4*ns || _step.normalized().dot((target - _orig_pos)/_orig_dist) > -1. + 1e-2) {
@@ -402,7 +407,7 @@ void Vertex::compute_snap() {
 
 Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options smooth_opts) {
   auto state = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
-  _improve_done = state.feasible && state.objective < 1.1*_last_obj;
+  _improve_done = state.feasible && state.worst_determinant > smooth_opts.quality_tolerance;
   if (!_improve_done) {
     _step_sz /= 3;
     _last_snap_failed = true;
@@ -414,14 +419,14 @@ bool Vertex::snap_to(Mat<3> target, Smooth_options smooth_opts) {
   Mat<3> orig_pos = unwarped_point();
   set_pos(target);
   _Optimization_state state = _compute_state(smooth_opts);
-  if (!state.feasible) set_pos(orig_pos);
-  return state.feasible;
+  bool feasible = state.feasible && state.objective < smooth_opts.quality_tolerance;
+  if (!feasible) set_pos(orig_pos);
+  return feasible;
 }
 
 math::Objective_finite_diff::Objective_sample Vertex::objective(Element_shape& shape, Smooth_options smooth_opts) {
   _Optimization_state state;
-  double extra_tol = 1e-2*smooth_opts.untangle*smooth_opts.quality_tolerance;
-  _compute_element_state(smooth_opts, state, &shape, nullptr, false, false, extra_tol);
+  _compute_element_state(smooth_opts, state, &shape, nullptr, false, false, 0.);
   if (!smooth_opts.untangle && !state.feasible) {
     shape.visualize("default", "bad_elem");
     HEXED_THROW(str_cat("Element shape violates quality criteria (determinant = ", state.worst_determinant,
@@ -1034,7 +1039,7 @@ bool Element_shape::acceptable_quality(bool only_det) const {
       jacobian(i_dim)(j_dim).vector() = math::dimension_matvec(diff_mat, check_pts.vector(), j_dim);
     }
   }
-  double extra_tol = 1e-8;
+  double extra_tol = det_margin;
   bool feasible = true;
   Array<double> extreme_spacing({2, nd});
   extreme_spacing(0) = huge;
