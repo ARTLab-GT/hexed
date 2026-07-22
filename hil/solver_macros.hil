@@ -241,6 +241,8 @@ read_restart = {
     $$({case} + !!initialization_done)
     n_target_procs = 0
     balance_load
+    $after_read
+    synch_variables
     case0 = {}
     case1 = {mesh_final}
     $$({case} + !final_meshing_done)

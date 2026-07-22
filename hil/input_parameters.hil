@@ -1013,3 +1013,11 @@ Must not be negative or greater than the current number of MPI ranks.
 \warning See \ref balance_load for potential pitfalls.
 "}
 n_target_procs = 0
+
+{"
+This is a macro that will be executed during \ref restart (and \ref read_restart)
+after reading files but before continuing the simulation (or finishing meshing).
+You can use this to modify input parameters.
+For example, `after_read = {max_safety = 0.1; print_freq = 100}`.
+"}
+after_read = {}
