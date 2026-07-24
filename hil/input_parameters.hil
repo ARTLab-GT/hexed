@@ -454,6 +454,8 @@ Every `shock_adapt_freq` iterations AMR will be performed only on elements that 
 This helps maintain stability without allowing runaway refinement.
 "}
 shock_adapt_freq = 5000
+{"Iteration at which to start shock adaptation."}
+shock_adapt_start = 15000
 
 {"Frequency with which to update wall roughness for RANS simulations when \ref adaptive_roughness is \ref true."}
 update_roughness_freq = 10^4
