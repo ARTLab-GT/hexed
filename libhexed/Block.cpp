@@ -7,8 +7,6 @@
 
 namespace hexed::next {
 
-const double det_margin = 1e-9;
-
 int vstride(int n_dim, int i_dim) {return math::pow(2, n_dim - 1 - i_dim);}
 
 Array<double> Block::points() const {
@@ -266,14 +264,11 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimiz
   Gauss_lobatto check_basis(rs);
   Mat<> weights = math::pow_outer(check_basis.node_weights(), nd);
   int np = math::pow(rs, nd);
-  Array<double> extreme_spacing({2, nd});
-  extreme_spacing(0) = huge;
-  extreme_spacing(1) = -huge;
   Mat<3> ns = elem->nominal_shape();
   double nominal_volume = 1;
   for (int i_dim = 0; i_dim < nd; ++i_dim) nominal_volume *= ns(i_dim);
-  double elem_objective = 0;
-  for (int i_point = 0; i_point < np; ++i_point) {
+  #if 0
+  for (int i_point = 0; i_point < nv; ++i_point) {
     Mat<> coords(nd);
     for (int i_dim = 0; i_dim < nd; ++i_dim) {
       coords[i_dim] = check_basis.node(math::row_coordinate(nd, rs, i_dim, i_point));
@@ -281,25 +276,36 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimiz
     Mat<3, 3> point_jac = Mat<3, 3>::Identity();
     for (int i_dim = 0; i_dim < nd; ++i_dim) {
       for (int j_dim = 0; j_dim < nd; ++j_dim) {
-        point_jac(i_dim, j_dim) = math::interp(jacobian(i_dim)(j_dim).vector(), coords);
+        point_jac(i_dim, j_dim) = math::interp(jacobian(i_dim)(j_dim).vector(), coords)/ns(j_dim);
       }
     }
-    double det = point_jac.determinant()/nominal_volume;
-    HEXED_ASSERT(std::isfinite(det), str_cat("Non-finite determinant. Jacobian = \n", point_jac, "\nPosition = ", pos))
-    state.feasible = state.feasible && det > smooth_opts.untangle*det_margin;
-    state.worst_determinant = std::min(state.worst_determinant, det);
-    if (smooth_opts.untangle) {
-      elem_objective += weights(i_point)*std::max(-det_margin, -det);
-    } else {
-      elem_objective += weights(i_point)*math::pow(det - 1., 2)/det;
+  #endif
+  for (int i_vert = 0; i_vert < nv; ++i_vert) {
+    Mat<3, 3> point_jac = Mat<3, 3>::Identity();
+    for (int i_dim = 0; i_dim < nd; ++i_dim) {
+      for (int j_dim = 0; j_dim < nd; ++j_dim) {
+        point_jac(i_dim, j_dim) = jacobian(i_dim)(j_dim)[i_vert]/ns(j_dim);
+      }
     }
+    double det = point_jac.determinant();
+    HEXED_ASSERT(std::isfinite(det), str_cat("Non-finite determinant. Jacobian = \n", point_jac, "\nPosition = ", pos))
+    Mat<3> singular_values = point_jac.jacobiSvd().singularValues();
+    int min_ind = 0;
+    double min_val = huge;
+    for (int i_dim = 0; i_dim < nd; ++i_dim) if (singular_values(i_dim) < min_val) {
+      min_ind = i_dim;
+      min_val = singular_values(i_dim);
+    }
+    if (det < 0) {
+      state.objective += smooth_opts.grad_scale*min_val;
+      min_val *= -1;
+      singular_values(min_ind) *= min_val;
+    }
+    for (int i_dim = 0; i_dim < nd; ++i_dim) {
+      state.objective += math::pow(1 - singular_values(i_dim), 2);
+    }
+    state.worst_value = std::min(state.worst_value, min_val);
   }
-  state.objective += elem_objective;
-}
-
-math::Objective_finite_diff::Objective_sample Vertex::eval_quality(Smooth_options smooth_opts) {
-  auto state = _compute_state(smooth_opts, true, false, false, 0.);
-  return {state.objective, state.feasible};
 }
 
 void Vertex::init_improve() {
@@ -307,15 +313,14 @@ void Vertex::init_improve() {
   _pos = _orig_pos = unwarped_point();
   HEXED_ASSERT(std::isfinite(_pos.squaredNorm()), "Position is not finite.")
   _last_improve_iters = 0;
+  _tangled = false;
 }
 
 void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options smooth_opts) {
   auto state = _compute_state(smooth_opts, true, false, true, 0.);
+  _tangled = state.worst_value < 0;
   bool gn = false;
   for (Vertex* n : neighbors()) gn = gn || n->glued();
-  HEXED_ASSERT(smooth_opts.untangle || state.feasible,
-               str_cat("Vertex state violates quality criteria (determinant = ", state.worst_determinant,
-                       "; pos = ", _orig_pos, "; glued neighbor = ", gn, ";)."))
   _orig_obj = state.objective;
   int nd = _elems.theirs()[0]->n_dim();
   double ns = nominal_size();
@@ -323,24 +328,24 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_o
     [this, smooth_opts](Mat<> point)->math::Objective_finite_diff::Objective_sample {
       _pos = resize(point, 3);
       auto fd_state = _compute_state(smooth_opts, true, false, true, 0.);
-      return {fd_state.objective, fd_state.feasible || smooth_opts.untangle};
+      return {fd_state.objective, true};
     }, resize(_orig_pos, nd), 1e-5*ns);
   Mat<3, 3> hessian = finite_diff.hessian;
   _pos = _orig_pos;
   Mat<3> target = get_target(_orig_pos);
   _orig_dist = (target - _orig_pos).norm();
   _step_sz = 1.;
-  _improve_done = smooth_opts.untangle && state.feasible;
+  _improve_done = false;
   _improve_failed = true;
   _last_step_rejected = true;
   if (finite_diff.feasible) {
-    double init_step_sz = (smooth_opts.untangle ? .01 : 1.)*ns;
+    double init_step_sz = .1*ns;
     _last_grad = resize(finite_diff.gradient, 3);
     _step = resize(hessian.colPivHouseholderQr().solve(-finite_diff.gradient), 3);
     double norm = _step.norm();
     if (norm > init_step_sz) _step *= init_step_sz/norm;
     _grad_step = -init_step_sz*_last_grad.normalized();
-    if (smooth_opts.untangle || !(_step.dot(_last_grad) < 0.)) _step = _grad_step;
+    if (!(_step.dot(_last_grad) < 0.)) _step = _grad_step;
     _last_grad = _step;
     if (_orig_dist < 1e-4*ns || _step.normalized().dot((target - _orig_pos)/_orig_dist) > -1. + 1e-2) {
       _improve_failed = false;
@@ -360,7 +365,7 @@ void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, Smooth_op
   Mat<3> target = get_target(_pos);
   Mat<3> diff = target - _pos;
   double dist = diff.norm();
-  if (dist > _orig_dist + 1e-6*nominal_size()) {
+  if (dist > _orig_dist + 1e-6*nominal_size() && !_tangled) {
     diff *= (dist - _orig_dist)/dist;
     _pos += diff;
   }
@@ -382,7 +387,7 @@ bool Vertex::check_improve(bool updated_neighbors, Smooth_options smooth_opts) {
   HEXED_ASSERT(mobile(), "Only mobile vertices can be improved.")
   auto state0 = _compute_state(smooth_opts, true, false, true, 0.);
   auto state1 = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
-  _improve_done = (smooth_opts.untangle || (state0.feasible && state1.feasible)) && state0.objective < _orig_obj;
+  _improve_done = state0.objective < _orig_obj;
   _last_obj = state1.objective;
   return _improve_done || _improve_failed;
 }
@@ -392,8 +397,8 @@ void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target) {
   _step = get_target(_orig_pos) - _orig_pos;
   _step_sz = 1.;
   _improve_done = false;
-  _improve_failed = false;
-  _last_snap_failed = false;
+  _improve_failed = _tangled;
+  _last_snap_failed = _tangled;
 }
 
 void Vertex::compute_snap() {
@@ -406,11 +411,13 @@ void Vertex::compute_snap() {
 }
 
 Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options smooth_opts) {
-  auto state = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
-  _improve_done = state.feasible && state.worst_determinant > smooth_opts.quality_tolerance;
-  if (!_improve_done) {
-    _step_sz /= 3;
-    _last_snap_failed = true;
+  if (!_improve_failed) {
+    auto state = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
+    _improve_done = state.worst_value > smooth_opts.snap_tolerance;
+    if (!_improve_done) {
+      _step_sz /= 3;
+      _last_snap_failed = true;
+    }
   }
   return {_improve_done || _improve_failed, _last_snap_failed, (1 - _step_sz)*_step.norm()};
 }
@@ -419,7 +426,7 @@ bool Vertex::snap_to(Mat<3> target, Smooth_options smooth_opts) {
   Mat<3> orig_pos = unwarped_point();
   set_pos(target);
   _Optimization_state state = _compute_state(smooth_opts);
-  bool feasible = state.feasible && state.objective < smooth_opts.quality_tolerance;
+  bool feasible = state.objective < smooth_opts.snap_tolerance;
   if (!feasible) set_pos(orig_pos);
   return feasible;
 }
@@ -427,12 +434,7 @@ bool Vertex::snap_to(Mat<3> target, Smooth_options smooth_opts) {
 math::Objective_finite_diff::Objective_sample Vertex::objective(Element_shape& shape, Smooth_options smooth_opts) {
   _Optimization_state state;
   _compute_element_state(smooth_opts, state, &shape, nullptr, false, false, 0.);
-  if (!smooth_opts.untangle && !state.feasible) {
-    shape.visualize("default", "bad_elem");
-    HEXED_THROW(str_cat("Element shape violates quality criteria (determinant = ", state.worst_determinant,
-                        ";). Visualized in `./bad_elem.*"))
-  }
-  return {state.objective, state.feasible};
+  return {state.objective, state.worst_value > 0};
 }
 
 int Vertex::n_elements() const {
@@ -1039,7 +1041,6 @@ bool Element_shape::acceptable_quality(bool only_det) const {
       jacobian(i_dim)(j_dim).vector() = math::dimension_matvec(diff_mat, check_pts.vector(), j_dim);
     }
   }
-  double extra_tol = det_margin;
   bool feasible = true;
   Array<double> extreme_spacing({2, nd});
   extreme_spacing(0) = huge;
@@ -1049,7 +1050,7 @@ bool Element_shape::acceptable_quality(bool only_det) const {
     for (int i_dim = 0; i_dim < nd; ++i_dim) {
       for (int j_dim = 0; j_dim < nd; ++j_dim) point_jac(i_dim, j_dim) = jacobian(i_dim)(j_dim)[i_point];
     }
-    feasible = feasible && point_jac.determinant() > extra_tol;
+    feasible = feasible && point_jac.determinant() > 0;
   }
   return feasible;
 }
