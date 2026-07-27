@@ -332,12 +332,11 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_o
   _improve_failed = true;
   _last_step_rejected = true;
   if (finite_diff.feasible) {
-    double init_step_sz = .1*ns;
     _last_grad = resize(finite_diff.gradient, 3);
     _step = resize(hessian.colPivHouseholderQr().solve(-finite_diff.gradient), 3);
     double norm = _step.norm();
-    if (norm > init_step_sz) _step *= init_step_sz/norm;
-    _grad_step = -init_step_sz*_last_grad.normalized();
+    if (norm > ns) _step *= ns/norm;
+    _grad_step = -.1*ns*_last_grad.normalized();
     if (!(_step.dot(_last_grad) < 0.)) _step = _grad_step;
     _last_grad = _step;
     if (_orig_dist < 1e-4*ns || _step.normalized().dot((target - _orig_pos)/_orig_dist) > -1. + 1e-2) {

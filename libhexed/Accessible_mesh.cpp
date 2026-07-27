@@ -487,7 +487,7 @@ void Accessible_mesh::_fit_surface() {
   double final_quality = 1e-3;
   double safety_factor = 1.2;
   _quality_tolerance = final_quality*math::pow(safety_factor, 5)*2;
-  _offset_vertices(.1, false);
+  _offset_vertices(.2, false);
   _quality_tolerance /= safety_factor;
   {
     printers::info("    Pre-edge-matching mesh optimization...\n");
@@ -670,7 +670,7 @@ void Accessible_mesh::_fit_surface() {
   for (auto& vert : all_verts) {
     vert.set_pos(vert.nominal_position());
   }
-  _offset_vertices(.1, false);
+  _offset_vertices(.2, false);
   Int elems_sz = elem_view.size();
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < elems_sz; ++i_elem) {
@@ -1005,7 +1005,7 @@ void Accessible_mesh::_fit_surface() {
     vert.record.clear();
   }
   purge();
-  _offset_vertices(.025, true);
+  _offset_vertices(.02, true);
   _quality_tolerance /= 2*safety_factor;
 
   { // add another layer of extruded elements to improve mesh quality on sharp edges
@@ -1452,7 +1452,7 @@ void Accessible_mesh::_optimize() {
   auto& def_elems = _dereferenced_elems[1];
   double objective = 0;
   Int tangled_elems = 0;
-  next::Vertex::Smooth_options opts {.snap_tolerance = 1e-2, .grad_scale = 1e3};
+  next::Vertex::Smooth_options opts {.snap_tolerance = 3e-3, .grad_scale = 1e3};
   #pragma omp parallel for reduction(+:objective)
   for (int i_elem = 0; i_elem < def_elems.size(); ++i_elem) {
     auto obj = next::Vertex::objective(def_elems[i_elem].active_shape(), opts);
