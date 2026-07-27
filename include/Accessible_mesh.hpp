@@ -42,7 +42,7 @@ class Accessible_mesh : public Mesh {
   Stopwatch_tree _stopwatch;
   Turbulence_model _turb;
   bool _is_distributed;
-  double _quality_tolerance;
+  next::Vertex::Smooth_options _smooth_opts {.snap_ortho_tol = 1e-2, .snap_edge_tol = 1e-2, .grad_scale = 1e3};
   int _n_offsets = 0;
 
   // masked sequences

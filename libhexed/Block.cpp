@@ -265,10 +265,7 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimiz
   Mat<> weights = math::pow_outer(check_basis.node_weights(), nd);
   int np = math::pow(rs, nd);
   Mat<3> ns = elem->nominal_shape();
-  double nominal_volume = 1;
-  for (int i_dim = 0; i_dim < nd; ++i_dim) nominal_volume *= ns(i_dim);
-  #if 0
-  for (int i_point = 0; i_point < nv; ++i_point) {
+  for (int i_point = 0; i_point < np; ++i_point) {
     Mat<> coords(nd);
     for (int i_dim = 0; i_dim < nd; ++i_dim) {
       coords[i_dim] = check_basis.node(math::row_coordinate(nd, rs, i_dim, i_point));
@@ -276,27 +273,20 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimiz
     Mat<3, 3> point_jac = Mat<3, 3>::Identity();
     for (int i_dim = 0; i_dim < nd; ++i_dim) {
       for (int j_dim = 0; j_dim < nd; ++j_dim) {
-        point_jac(i_dim, j_dim) = math::interp(jacobian(i_dim)(j_dim).vector(), coords)/ns(j_dim);
+        point_jac(i_dim, j_dim) = math::interp(jacobian(i_dim)(j_dim).vector(), coords);
       }
     }
-  #endif
-  for (int i_vert = 0; i_vert < nv; ++i_vert) {
-    Mat<3, 3> point_jac = Mat<3, 3>::Identity();
     for (int i_dim = 0; i_dim < nd; ++i_dim) {
-      for (int j_dim = 0; j_dim < nd; ++j_dim) {
-        point_jac(i_dim, j_dim) = jacobian(i_dim)(j_dim)[i_vert]/ns(j_dim);
-      }
+      Mat<3> nrml = point_jac(all, (i_dim + 1)%3).cross(point_jac(all, (i_dim + 2)%3)).normalized();
+      double spacing = point_jac(all, i_dim).dot(nrml);
+      double orth = spacing/point_jac(all, i_dim).norm();
+      spacing /= ns[i_dim];
+      state.worst_ortho = std::min(state.worst_ortho, orth);
+      state.worst_edge = std::min(state.worst_edge, spacing);
+      state.feasible = state.feasible && orth > 0 && spacing > 0;
+      double point_obj = 10/orth + math::pow(spacing - 1., 2)*(1. + .01/(spacing*spacing));
+      state.objective += weights(i_point)*point_obj;
     }
-    double det = point_jac.determinant();
-    state.feasible = state.feasible && det > 0;
-    HEXED_ASSERT(std::isfinite(det), str_cat("Non-finite determinant. Jacobian = \n", point_jac, "\nPosition = ", pos))
-    Mat<3> singular_values = point_jac.jacobiSvd().singularValues();
-    double min_val = huge;
-    for (int i_dim = 0; i_dim < nd; ++i_dim) {
-      state.objective += math::pow(1 - singular_values(i_dim), 2)*(1 + 0.1/singular_values(i_dim));
-      min_val = std::min(min_val, singular_values(i_dim));
-    }
-    state.worst_value = std::min(state.worst_value, min_val*math::sign(det > 0));
   }
 }
 
@@ -305,13 +295,12 @@ void Vertex::init_improve() {
   _pos = _orig_pos = unwarped_point();
   HEXED_ASSERT(std::isfinite(_pos.squaredNorm()), "Position is not finite.")
   _last_improve_iters = 0;
-  _tangled = false;
 }
 
 void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options smooth_opts) {
   auto state = _compute_state(smooth_opts, true, false, true, 0.);
-  HEXED_ASSERT(state.feasible, str_cat("Infeasible vertex position (worst value = ", state.worst_value, ")"))
-  _tangled = state.worst_value < 0;
+  HEXED_ASSERT(state.feasible, str_cat("Infeasible vertex position (worst ortho = ", state.worst_ortho,
+                                       "; worst_edge = ", state.worst_edge, ")"))
   bool gn = false;
   for (Vertex* n : neighbors()) gn = gn || n->glued();
   _orig_obj = state.objective;
@@ -357,7 +346,7 @@ void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, Smooth_op
   Mat<3> target = get_target(_pos);
   Mat<3> diff = target - _pos;
   double dist = diff.norm();
-  if (dist > _orig_dist + 1e-6*nominal_size() && !_tangled) {
+  if (dist > _orig_dist + 1e-10*nominal_size()) {
     diff *= (dist - _orig_dist)/dist;
     _pos += diff;
   }
@@ -387,10 +376,17 @@ bool Vertex::check_improve(bool updated_neighbors, Smooth_options smooth_opts) {
 void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target) {
   _orig_pos = unwarped_point();
   _step = get_target(_orig_pos) - _orig_pos;
+  _orig_dist = _step.norm();
+  double ns = nominal_size();
   _step_sz = 1.;
   _improve_done = false;
-  _improve_failed = _tangled;
-  _last_snap_failed = _tangled;
+  _improve_failed = false;
+  _last_snap_failed = false;
+  double max_step = .1*ns;
+  if (_orig_dist > max_step) {
+    _step_sz *= max_step/_orig_dist;
+    _last_snap_failed = true;
+  }
 }
 
 void Vertex::compute_snap() {
@@ -405,7 +401,11 @@ void Vertex::compute_snap() {
 Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options smooth_opts) {
   if (!_improve_failed) {
     auto state = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
-    _improve_done = state.worst_value > smooth_opts.snap_tolerance;
+    bool within_tol = state.worst_ortho > smooth_opts.snap_ortho_tol && state.worst_edge > smooth_opts.snap_edge_tol;
+    // including the `_orig_dist` check ensures that if a quality improvement step
+    // violates the snapping tolerance for a vertex already on the surface (but keeps the vertex on the surface)
+    // it won't mark the vertex as a failed snap
+    _improve_done = state.feasible && (_orig_dist < 1e-10*nominal_size() || within_tol);
     if (!_improve_done) {
       _step_sz /= 3;
       _last_snap_failed = true;
@@ -418,7 +418,7 @@ bool Vertex::snap_to(Mat<3> target, Smooth_options smooth_opts) {
   Mat<3> orig_pos = unwarped_point();
   set_pos(target);
   _Optimization_state state = _compute_state(smooth_opts);
-  bool feasible = state.worst_value < smooth_opts.snap_tolerance && state.feasible;
+  bool feasible = state.worst_ortho > smooth_opts.snap_ortho_tol && state.worst_edge > smooth_opts.snap_edge_tol;
   if (!feasible) set_pos(orig_pos);
   return feasible;
 }

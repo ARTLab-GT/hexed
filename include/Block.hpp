@@ -140,7 +140,8 @@ class Vertex : public Block {
   Mat<3> nominal_position() const;
   bool mobile() const;
   struct Smooth_options {
-    double snap_tolerance = 1e-2;
+    double snap_ortho_tol = 1e-2;
+    double snap_edge_tol = 1e-2;
     double grad_scale = 1e3;
   };
   void init_improve();
@@ -224,7 +225,8 @@ class Vertex : public Block {
     double objective = 0;
     bool feasible = true;
     std::vector<Element_shape*> skip;
-    double worst_value = 1;
+    double worst_ortho = 1;
+    double worst_edge = huge;
     bool has_glued_neighbor = false;
   };
   _Optimization_state _compute_state(Smooth_options, bool include_neighbors = true, bool ignore = false,
@@ -250,7 +252,6 @@ class Vertex : public Block {
   bool _improve_done;
   bool _last_step_rejected;
   int _last_improve_iters;
-  bool _tangled;
   Mat<3> _last_grad;
   Reciprocal_list<Vertex, Edge> _edges;
   Reciprocal_list<Vertex, Element_shape> _elems;
