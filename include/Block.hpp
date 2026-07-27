@@ -222,6 +222,7 @@ class Vertex : public Block {
   private:
   struct _Optimization_state {
     double objective = 0;
+    bool feasible = true;
     std::vector<Element_shape*> skip;
     double worst_value = 1;
     bool has_glued_neighbor = false;

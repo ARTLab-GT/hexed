@@ -43,6 +43,7 @@ class Accessible_mesh : public Mesh {
   Turbulence_model _turb;
   bool _is_distributed;
   double _quality_tolerance;
+  int _n_offsets = 0;
 
   // masked sequences
   template <typename view_t, typename storage_t>

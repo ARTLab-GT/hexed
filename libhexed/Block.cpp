@@ -288,23 +288,15 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimiz
       }
     }
     double det = point_jac.determinant();
+    state.feasible = state.feasible && det > 0;
     HEXED_ASSERT(std::isfinite(det), str_cat("Non-finite determinant. Jacobian = \n", point_jac, "\nPosition = ", pos))
     Mat<3> singular_values = point_jac.jacobiSvd().singularValues();
-    int min_ind = 0;
     double min_val = huge;
-    for (int i_dim = 0; i_dim < nd; ++i_dim) if (singular_values(i_dim) < min_val) {
-      min_ind = i_dim;
-      min_val = singular_values(i_dim);
-    }
-    if (det < 0) {
-      state.objective += smooth_opts.grad_scale*min_val;
-      min_val *= -1;
-      singular_values(min_ind) *= min_val;
-    }
     for (int i_dim = 0; i_dim < nd; ++i_dim) {
-      state.objective += math::pow(1 - singular_values(i_dim), 2);
+      state.objective += math::pow(1 - singular_values(i_dim), 2)*(1 + 0.1/singular_values(i_dim));
+      min_val = std::min(min_val, singular_values(i_dim));
     }
-    state.worst_value = std::min(state.worst_value, min_val);
+    state.worst_value = std::min(state.worst_value, min_val*math::sign(det > 0));
   }
 }
 
@@ -318,6 +310,7 @@ void Vertex::init_improve() {
 
 void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options smooth_opts) {
   auto state = _compute_state(smooth_opts, true, false, true, 0.);
+  HEXED_ASSERT(state.feasible, str_cat("Infeasible vertex position (worst value = ", state.worst_value, ")"))
   _tangled = state.worst_value < 0;
   bool gn = false;
   for (Vertex* n : neighbors()) gn = gn || n->glued();
@@ -328,7 +321,7 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_o
     [this, smooth_opts](Mat<> point)->math::Objective_finite_diff::Objective_sample {
       _pos = resize(point, 3);
       auto fd_state = _compute_state(smooth_opts, true, false, true, 0.);
-      return {fd_state.objective, true};
+      return {fd_state.objective, fd_state.feasible};
     }, resize(_orig_pos, nd), 1e-5*ns);
   Mat<3, 3> hessian = finite_diff.hessian;
   _pos = _orig_pos;
@@ -387,7 +380,7 @@ bool Vertex::check_improve(bool updated_neighbors, Smooth_options smooth_opts) {
   HEXED_ASSERT(mobile(), "Only mobile vertices can be improved.")
   auto state0 = _compute_state(smooth_opts, true, false, true, 0.);
   auto state1 = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
-  _improve_done = state0.objective < _orig_obj;
+  _improve_done = state0.objective < _orig_obj && state0.feasible && state1.feasible;
   _last_obj = state1.objective;
   return _improve_done || _improve_failed;
 }
@@ -426,7 +419,7 @@ bool Vertex::snap_to(Mat<3> target, Smooth_options smooth_opts) {
   Mat<3> orig_pos = unwarped_point();
   set_pos(target);
   _Optimization_state state = _compute_state(smooth_opts);
-  bool feasible = state.objective < smooth_opts.snap_tolerance;
+  bool feasible = state.worst_value < smooth_opts.snap_tolerance && state.feasible;
   if (!feasible) set_pos(orig_pos);
   return feasible;
 }
@@ -434,7 +427,7 @@ bool Vertex::snap_to(Mat<3> target, Smooth_options smooth_opts) {
 math::Objective_finite_diff::Objective_sample Vertex::objective(Element_shape& shape, Smooth_options smooth_opts) {
   _Optimization_state state;
   _compute_element_state(smooth_opts, state, &shape, nullptr, false, false, 0.);
-  return {state.objective, state.worst_value > 0};
+  return {state.objective, state.feasible};
 }
 
 int Vertex::n_elements() const {
