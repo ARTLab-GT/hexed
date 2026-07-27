@@ -246,13 +246,17 @@ void Vertex::_compute_state_recursive(Vertex::Smooth_options smooth_opts, _Optim
 void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimization_state& state,
                                     Element_shape* elem, Vertex* ignore,
                                     bool ignore_orig, bool ignore_neighb, double extra_tol) {
-  if (smooth_opts.stopwatch) smooth_opts.stopwatch->start();
+  std::optional<Stopwatch_tree::Thread_starter> starter;
+  if (smooth_opts.stopwatch) starter.emplace(*smooth_opts.stopwatch, 1);
   int nd = elem->n_dim();
   int nv = math::pow(2, nd);
   Array<double> pos({3, nv});
+  std::optional<Stopwatch_tree::Thread_starter> fetch_starter;
+  if (smooth_opts.stopwatch) fetch_starter.emplace((*smooth_opts.stopwatch)["point fetching"], nv);
   for (int i_vert = 0; i_vert < nv; ++i_vert) {
     pos.column(i_vert).vector() = elem->vertex(i_vert)._unwarped_point(ignore, ignore_orig, ignore_neighb, 100);
   }
+  if (smooth_opts.stopwatch) fetch_starter.reset();
   Array<double> jacobian = Array<double>::make_uniform({3, 3, nv}, 0.);
   Mat<2, 2> vertex_diff_mat;
   vertex_diff_mat << -1., 1., -1., 1.;
@@ -288,10 +292,6 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimiz
       double point_obj = 10/orth + math::pow(spacing - 1., 2)*(1. + .01/(spacing*spacing));
       state.objective += weights(i_point)*point_obj;
     }
-  }
-  if (smooth_opts.stopwatch) {
-    smooth_opts.stopwatch->pause();
-    ++smooth_opts.stopwatch->work_units_completed;
   }
 }
 
