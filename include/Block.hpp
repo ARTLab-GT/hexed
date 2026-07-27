@@ -10,6 +10,7 @@
 #include "Sequence.hpp"
 #include "Kernel_connection.hpp"
 #include "Lock.hpp"
+#include "Stopwatch_tree.hpp"
 
 //! \brief %namespace for refactored functionality that may clash with existing names
 namespace hexed::next {
@@ -142,7 +143,7 @@ class Vertex : public Block {
   struct Smooth_options {
     double snap_ortho_tol = 1e-2;
     double snap_edge_tol = 1e-2;
-    double grad_scale = 1e3;
+    Stopwatch_tree* stopwatch = nullptr;
   };
   void init_improve();
   void compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options);

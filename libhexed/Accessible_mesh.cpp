@@ -1162,6 +1162,8 @@ void Accessible_mesh::_fit_surface() {
     _optimize();
     printers::info("    done\n");
   }
+  printers::info(_stopwatch.report());
+  HEXED_ASSERT(world_rank(), "foo")
   Int n_failed = 0;
   for (auto& vert : all_verts) {
     bool failed = !vert.snap_to(_get_snapping_target(vert, vert.unwarped_point(), true), _smooth_opts);
@@ -1360,7 +1362,17 @@ void Accessible_mesh::_fit_surface() {
     }
   }
   _container.update_indices();
-  HEXED_ASSERT(world_rank(), "foo")
+}
+
+std::function<Mat<3>(Mat<3>)> Accessible_mesh::_make_snap_function(next::Vertex* vert) {
+  Stopwatch_tree& sw = _stopwatch["update"]["fit surface"]["optimization"]["relaxation"]["nearest point"];
+  return [vert, &sw, this](Mat<3> p)->Mat<3>{
+    sw.start();
+    p = _get_snapping_target(*vert, p, true);
+    sw.pause();
+    ++sw.work_units_completed;
+    return p;
+  };
 }
 
 void Accessible_mesh::_relax(std::vector<next::Vertex*>& mobile_verts, std::function<bool()> stop,
@@ -1372,8 +1384,7 @@ void Accessible_mesh::_relax(std::vector<next::Vertex*>& mobile_verts, std::func
   }
   #pragma omp parallel for
   for (next::Vertex* vert : mobile_verts) {
-    auto get_target = [vert, this](Mat<3> p)->Mat<3>{return _get_snapping_target(*vert, p, true);};
-    vert->compute_gradient(get_target, opts);
+    vert->compute_gradient(_make_snap_function(vert), opts);
   }
   for (int subsweep = 0;; ++subsweep) {
     HEXED_ASSERT(subsweep < 100, "Failed to find an update that improves quality.")
@@ -1381,8 +1392,7 @@ void Accessible_mesh::_relax(std::vector<next::Vertex*>& mobile_verts, std::func
       for (bool done = false; !done;) {
         #pragma omp parallel for
         for (next::Vertex* vert : mobile_verts) {
-          auto get_target = [vert, this](Mat<3> p)->Mat<3>{return _get_snapping_target(*vert, p, true);};
-          vert->compute_improve(get_target, opts);
+          vert->compute_improve(_make_snap_function(vert), opts);
         }
         done = true;
         #pragma omp parallel for reduction(&&:done)
@@ -1441,16 +1451,18 @@ void Accessible_mesh::_optimize() {
   std::string message;
   auto& def_elems = _dereferenced_elems[1];
   double objective = 0;
-  Int tangled_elems = 0;
-  #pragma omp parallel for reduction(+:objective)
-  for (int i_elem = 0; i_elem < def_elems.size(); ++i_elem) {
-    auto obj = next::Vertex::objective(def_elems[i_elem].active_shape(), _smooth_opts);
-    objective += obj.objective;
+  {
+    Stopwatch_tree::Starter sw_relax(_stopwatch["update"]["fit surface"]["optimization"]["relaxation"]);
+    #pragma omp parallel for reduction(+:objective)
+    for (int i_elem = 0; i_elem < def_elems.size(); ++i_elem) {
+      auto obj = next::Vertex::objective(def_elems[i_elem].active_shape(), _smooth_opts);
+      objective += obj.objective;
+    }
   }
   double starting_objective = objective;
   double old_objective;
   Int snaps_succeeded_iter = std::numeric_limits<Int>::max();
-  for (Int i_relax = 0; i_relax < 300; ++i_relax) {
+  for (Int i_relax = 0; i_relax < 100; ++i_relax) {
     old_objective = objective;
     visualize("default", "elem_mesh" + to_string(i_relax), (double)i_relax);
     auto stop = [&]()->bool {
@@ -1464,10 +1476,12 @@ void Accessible_mesh::_optimize() {
       return objective < old_objective;
     };
     _relax(mobile_verts, stop, _smooth_opts);
+    double total_improve_iters = 0;
+    #pragma omp parallel for reduction(+:total_improve_iters)
+    for (auto& vert : verts) total_improve_iters += vert.last_improve_iters();
     #pragma omp parallel for
     for (next::Vertex* vert : mobile_verts) {
-      auto get_target = [vert, this](Mat<3> p)->Mat<3>{return _get_snapping_target(*vert, p, true);};
-      vert->init_snap(get_target);
+      vert->init_snap(_make_snap_function(vert));
     }
     for (bool updated_neighbors : {false, true}) {
       for (bool done = false; !done;) {
@@ -1486,20 +1500,18 @@ void Accessible_mesh::_optimize() {
         }
       }
     }
-    double total_iters = 0;
+    double total_snap_iters = 0;
+    #pragma omp parallel for reduction(+:total_snap_iters)
+    for (auto& vert : verts) total_snap_iters += vert.last_improve_iters();
     {
-      Stopwatch_tree::Starter sw_assess(_stopwatch["update"]["fit surface"]["optimization"]["assessment"]);
+      Stopwatch_tree::Starter sw_assess(_stopwatch["update"]["fit surface"]["optimization"]["relaxation"]);
       objective = 0;
-      tangled_elems = 0;
-      #pragma omp parallel for reduction(+:objective,tangled_elems)
+      #pragma omp parallel for reduction(+:objective)
       for (int i_elem = 0; i_elem < def_elems.size(); ++i_elem) {
         auto obj = next::Vertex::objective(def_elems[i_elem].active_shape(), _smooth_opts);
         objective += obj.objective;
-        tangled_elems += !obj.feasible;
       }
-      #pragma omp parallel for reduction(+:total_iters)
-      for (auto& vert : verts) total_iters += vert.last_improve_iters();
-      _stopwatch["update"]["fit surface"]["optimization"]["assessment"].work_units_completed += verts.size();
+      _stopwatch["update"]["fit surface"]["optimization"]["relaxation"].work_units_completed += verts.size();
     }
     dist_monitor.add_sample(i_relax, total_dist);
     message = format_str(
@@ -1507,12 +1519,12 @@ void Accessible_mesh::_optimize() {
       "     "
       " Iteration = %4li;"
       " Objective = %.18e (%+.5e);"
-      " Number of tangled elements = %li;"
       " Number of vertex snaps failed = %li;"
       " Total distance from surface = %.5e;"
-      " Average backtracking iterations = %.3e;"
-      , i_relax, objective, objective - starting_objective, tangled_elems, snaps_failed, total_dist
-      , total_iters/mobile_verts.size()
+      " Average backtracking iterations = %.3e improve + %.3e snap;"
+      , i_relax, objective, objective - starting_objective, snaps_failed, total_dist
+      , total_improve_iters/mobile_verts.size()
+      , total_snap_iters/mobile_verts.size()
     );
     if (watch.time() > last_time) {
       last_time += .1;
@@ -1563,6 +1575,10 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
   _stopwatch["update"].emplace("fit surface", "fit");
   _stopwatch["update"]["fit surface"].emplace("optimization", "optimization");
   _stopwatch["update"]["fit surface"]["optimization"].emplace("relaxation", "vertex update");
+  Stopwatch_tree& opt_sw = _stopwatch["update"]["fit surface"]["optimization"]["relaxation"];
+  opt_sw.emplace("objective", "element evaluation", false);
+  opt_sw.emplace("nearest point", "point projection", false);
+  _smooth_opts.stopwatch = &opt_sw["objective"];
   _stopwatch["update"]["fit surface"]["optimization"].emplace("assessment", "vertex assessment");
   _stopwatch.work_units_completed = 1;
 }

@@ -246,6 +246,7 @@ void Vertex::_compute_state_recursive(Vertex::Smooth_options smooth_opts, _Optim
 void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimization_state& state,
                                     Element_shape* elem, Vertex* ignore,
                                     bool ignore_orig, bool ignore_neighb, double extra_tol) {
+  if (smooth_opts.stopwatch) smooth_opts.stopwatch->start();
   int nd = elem->n_dim();
   int nv = math::pow(2, nd);
   Array<double> pos({3, nv});
@@ -287,6 +288,10 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimiz
       double point_obj = 10/orth + math::pow(spacing - 1., 2)*(1. + .01/(spacing*spacing));
       state.objective += weights(i_point)*point_obj;
     }
+  }
+  if (smooth_opts.stopwatch) {
+    smooth_opts.stopwatch->pause();
+    ++smooth_opts.stopwatch->work_units_completed;
   }
 }
 
@@ -382,6 +387,7 @@ void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target) {
   _improve_done = false;
   _improve_failed = false;
   _last_snap_failed = false;
+  _last_improve_iters = 0;
   double max_step = .1*ns;
   if (_orig_dist > max_step) {
     _step_sz *= max_step/_orig_dist;
@@ -396,6 +402,7 @@ void Vertex::compute_snap() {
     _improve_failed = true;
     _pos = _orig_pos;
   }
+  ++_last_improve_iters;
 }
 
 Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options smooth_opts) {
