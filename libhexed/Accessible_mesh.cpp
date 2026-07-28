@@ -1162,7 +1162,6 @@ void Accessible_mesh::_fit_surface() {
     _optimize();
     printers::info("    done\n");
   }
-  HEXED_ASSERT(world_rank(), "foo")
   Int n_failed = 0;
   for (auto& vert : all_verts) {
     bool failed = !vert.snap_to(_get_snapping_target(vert, vert.unwarped_point(), true), _smooth_opts);
@@ -1244,7 +1243,7 @@ void Accessible_mesh::_fit_surface() {
   #pragma omp parallel for
   for (auto& edge : edges_2d) {
     plain_snap(edge);
-    if (!edge.element()->acceptable_quality()) {
+    if (!edge.element()->acceptable_quality(_smooth_opts)) {
       edge.reset();
       edge.snapping_problem = true;
     }
@@ -1261,10 +1260,11 @@ void Accessible_mesh::_fit_surface() {
   });
   for (next::Edge* edge : edges_3d) edge->reset();
   for (auto& face : faces_3d) face.reset();
+  next::Vertex::Smooth_options minimum_options {.snap_ortho_tol = 0., .snap_edge_tol = 0.};
   #define CHECK_QUALITY \
     for (int i_elem = 0; i_elem < elem_view.size(); ++i_elem) { \
       auto& elem = elem_view[i_elem]; \
-      if (!elem.active_shape().acceptable_quality()) { \
+      if (!elem.active_shape().acceptable_quality(minimum_options)) { \
         visualize("default", "failed_mesh", 0.); \
         elem.active_shape().visualize("default", "bad_elem"); \
         HEXED_THROW("Unacceptable quality before surface warping.") \
@@ -1294,7 +1294,7 @@ void Accessible_mesh::_fit_surface() {
           auto face = elem->boundary_face_3d();
           HEXED_ASSERT(face, "Dependent element of an edge does not have a boundary face.")
           face->reset();
-          if (!elem->acceptable_quality()) edge->snapping_problem = true;
+          if (!elem->acceptable_quality(_smooth_opts)) edge->snapping_problem = true;
         }
       }
       if (edge->snapping_problem) {
@@ -1308,7 +1308,7 @@ void Accessible_mesh::_fit_surface() {
   #pragma omp parallel for
   for (auto& face : faces_3d) {
     plain_snap(face);
-    if (!face.element()->acceptable_quality()) {
+    if (!face.element()->acceptable_quality(_smooth_opts)) {
       face.snapping_problem = true;
       face.reset();
     }
@@ -1354,7 +1354,7 @@ void Accessible_mesh::_fit_surface() {
   }
   for (int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
     auto& elem = elem_view[i_elem];
-    if (!elem.active_shape().acceptable_quality()) {
+    if (!elem.active_shape().acceptable_quality(minimum_options)) {
       visualize("default", "failed_mesh", 0.);
       elem.active_shape().visualize("default", "bad_elem");
       HEXED_THROW("Unacceptable quality after surface warping.")
@@ -1437,7 +1437,6 @@ void Accessible_mesh::_optimize() {
   for (auto& vert : bverts) {
     vert.record[2*params.n_dim] = 1;
   }
-  Convergence_monitor dist_monitor(.2);
   std::vector<next::Vertex*> mobile_verts;
   for (auto& vert : verts) if (vert.mobile()) mobile_verts.push_back(&vert);
   Int snaps_failed = mobile_verts.size();
@@ -1458,10 +1457,9 @@ void Accessible_mesh::_optimize() {
   }
   double starting_objective = objective;
   double old_objective;
-  Int snaps_succeeded_iter = std::numeric_limits<Int>::max();
-  for (Int i_relax = 0; i_relax < 100; ++i_relax) {
+  for (Int i_relax = 0, last_failed_iter = 0; i_relax < 300; ++i_relax) {
     old_objective = objective;
-    visualize("default", "elem_mesh" + to_string(i_relax), (double)i_relax);
+    //visualize("default", "elem_mesh" + to_string(i_relax), (double)i_relax);
     auto stop = [&]()->bool {
       objective = 0;
       #pragma omp parallel for reduction(+:objective)
@@ -1518,7 +1516,6 @@ void Accessible_mesh::_optimize() {
       }
       _stopwatch["update"]["fit surface"]["optimization"]["relaxation"].work_units_completed += verts.size();
     }
-    dist_monitor.add_sample(i_relax, total_dist);
     message = format_str(
       800,
       "     "
@@ -1535,15 +1532,12 @@ void Accessible_mesh::_optimize() {
       last_time += .1;
       printers::info.print(false, true, message);
     }
-    if (snaps_failed == 0 || dist_monitor.converged({.rel=1e-3}, {.rel=1e-2}, {.rel=1e-2})) {
-      snaps_succeeded_iter = std::min(snaps_succeeded_iter, i_relax);
-      if (i_relax >= snaps_succeeded_iter + 50) break;
-    }
+    if (snaps_failed) last_failed_iter = i_relax;
+    if (i_relax >= last_failed_iter + 50) break;
   }
   printers::info.print(false, true, message);
   printers::info("\n");
   ++_stopwatch["update"]["fit surface"]["optimization"].work_units_completed;
-  printers::info(_stopwatch.report(false));
 }
 
 Storage_params incr_res_cache(Storage_params params) {

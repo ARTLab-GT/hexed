@@ -249,6 +249,19 @@ class Quality_computation_general {
   public:
   struct Result {double objective; double worst_ortho; double worst_spacing;};
   virtual Result compute(double*, Mat<3>, Vertex::Smooth_options) = 0;
+  static Result compute_point(Vertex::Smooth_options smooth_opts, Mat<3, 3> point_jac, int n_dim) {
+    Result result {0., 1., 1.};
+    for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+      Mat<3> nrml = point_jac(all, (i_dim + 1)%3).cross(point_jac(all, (i_dim + 2)%3)).normalized();
+      double spacing = point_jac(all, i_dim).dot(nrml);
+      double orth = spacing/point_jac(all, i_dim).norm();
+      result.worst_ortho = std::min(result.worst_ortho, orth);
+      result.worst_spacing = std::min(result.worst_spacing, spacing);
+      double point_obj = 1/orth + math::pow(spacing - smooth_opts.stretch, 2)*(1. + .01/(spacing*spacing));
+      result.objective += point_obj;
+    }
+    return result;
+  }
 };
 
 template <int n_dim, int row_size>
@@ -292,15 +305,10 @@ class Quality_computation : public Quality_computation_general {
         }
       }
       for (int i_dim = n_dim; i_dim < 3; ++i_dim) point_jac(i_dim, i_dim) = 1;
-      for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-        Mat<3> nrml = point_jac(all, (i_dim + 1)%3).cross(point_jac(all, (i_dim + 2)%3)).normalized();
-        double spacing = point_jac(all, i_dim).dot(nrml);
-        double orth = spacing/point_jac(all, i_dim).norm();
-        result.worst_ortho = std::min(result.worst_ortho, orth);
-        result.worst_spacing = std::min(result.worst_spacing, spacing);
-        double point_obj = 1/orth + math::pow(spacing - smooth_opts.stretch, 2)*(1. + .01/(spacing*spacing));
-        result.objective += weight*point_obj;
-      }
+      auto r = compute_point(smooth_opts, point_jac, n_dim);
+      result.objective += weight*r.objective;
+      result.worst_ortho = std::min(result.worst_ortho, r.worst_ortho);
+      result.worst_spacing = std::min(result.worst_spacing, r.worst_spacing);
     }
     return result;
   }
@@ -1059,7 +1067,7 @@ bool Element_shape::glued_to_face(int i_face) const {
   return std::abs(_glued_corners[i_face%2][i_face/2] - i_face%2) < 1e-8*scale;
 }
 
-bool Element_shape::acceptable_quality(bool only_det) const {
+bool Element_shape::acceptable_quality(Vertex::Smooth_options smooth_opts) const {
   int nd = n_dim();
   int rs = row_size() + 2;
   Gauss_lobatto check_basis(rs);
@@ -1077,15 +1085,14 @@ bool Element_shape::acceptable_quality(bool only_det) const {
     }
   }
   bool feasible = true;
-  Array<double> extreme_spacing({2, nd});
-  extreme_spacing(0) = huge;
-  extreme_spacing(1) = -huge;
   for (int i_point = 0; i_point < np; ++i_point) {
     Mat<3, 3> point_jac = Mat<3, 3>::Identity();
     for (int i_dim = 0; i_dim < nd; ++i_dim) {
       for (int j_dim = 0; j_dim < nd; ++j_dim) point_jac(i_dim, j_dim) = jacobian(i_dim)(j_dim)[i_point];
     }
-    feasible = feasible && point_jac.determinant() > 0;
+    auto result = Quality_computation_general::compute_point(smooth_opts, point_jac, nd);
+    feasible = feasible && result.worst_ortho > smooth_opts.snap_ortho_tol
+                        && result.worst_spacing > smooth_opts.snap_edge_tol;
   }
   return feasible;
 }
