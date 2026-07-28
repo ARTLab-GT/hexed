@@ -4,6 +4,8 @@
 #include <hexed/Mesh_assessment.hpp>
 #include <hexed/Printer.hpp>
 #include <hexed/Gauss_lobatto.hpp>
+#include <hexed/Row_index.hpp>
+#include <hexed/kernel_factory.hpp>
 
 namespace hexed::next {
 
@@ -243,56 +245,83 @@ void Vertex::_compute_state_recursive(Vertex::Smooth_options smooth_opts, _Optim
   }
 }
 
+class Quality_computation_general {
+  public:
+  struct Result {double objective; double worst_ortho; double worst_spacing;};
+  virtual Result compute(double*, Mat<3>, Vertex::Smooth_options) = 0;
+};
+
+template <int n_dim, int row_size>
+class Quality_computation : public Quality_computation_general {
+  public:
+  typedef std::unique_ptr<Quality_computation_general> ptr_t;
+  Result compute(double* vertex_pos, Mat<3> nominal_shape, Vertex::Smooth_options smooth_opts) override {
+    constexpr int nv = math::pow(2, n_dim);
+    double jacobian [n_dim][n_dim][nv];
+    for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+      double* component = vertex_pos + i_dim*nv;
+      for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
+        for (Row_index ind(n_dim, 2, j_dim); ind; ++ind) {
+          double diff = component[ind.i_qpoint(1)] - component[ind.i_qpoint(0)];
+          for (int i_node = 0; i_node < 2; ++i_node) {
+            jacobian[i_dim][j_dim][ind.i_qpoint(i_node)] = diff/nominal_shape(j_dim);
+          }
+        }
+      }
+    }
+    Gauss_lobatto check_basis(row_size);
+    Mat<row_size> weights = check_basis.node_weights();
+    Result result {0., 1., 1.};
+    constexpr int n_qpoint = math::pow(row_size, n_dim);
+    for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
+      double weight = 1;
+      for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+        weight *= weights(math::row_coordinate(n_dim, row_size, i_dim, i_qpoint));
+      }
+      Mat<3, 3> point_jac = Mat<3, 3>::Zero();
+      for (int i_vert = 0; i_vert < nv; ++i_vert) {
+        double interp = 1;
+        for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+          double node = check_basis.node(math::row_coordinate(n_dim, row_size, i_dim, i_qpoint));
+          interp *= math::row_coordinate(n_dim, 2, i_dim, i_vert) ? node : 1. - node;
+        }
+        for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+          for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
+            point_jac(i_dim, j_dim) += interp*jacobian[i_dim][j_dim][i_vert];
+          }
+        }
+      }
+      for (int i_dim = n_dim; i_dim < 3; ++i_dim) point_jac(i_dim, i_dim) = 1;
+      for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+        Mat<3> nrml = point_jac(all, (i_dim + 1)%3).cross(point_jac(all, (i_dim + 2)%3)).normalized();
+        double spacing = point_jac(all, i_dim).dot(nrml);
+        double orth = spacing/point_jac(all, i_dim).norm();
+        result.worst_ortho = std::min(result.worst_ortho, orth);
+        result.worst_spacing = std::min(result.worst_spacing, spacing);
+        double point_obj = 1/orth + math::pow(spacing - 1., 2)*(1. + .01/(spacing*spacing));
+        result.objective += weight*point_obj;
+      }
+    }
+    return result;
+  }
+};
+
 void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimization_state& state,
                                     Element_shape* elem, Vertex* ignore,
                                     bool ignore_orig, bool ignore_neighb, double extra_tol) {
-  std::optional<Stopwatch_tree::Thread_starter> starter;
-  if (smooth_opts.stopwatch) starter.emplace(*smooth_opts.stopwatch, 1);
+  Stopwatch_tree::Thread_starter starter (*smooth_opts.stopwatch, 1);
   int nd = elem->n_dim();
   int nv = math::pow(2, nd);
   Array<double> pos({3, nv});
-  std::optional<Stopwatch_tree::Thread_starter> fetch_starter;
-  if (smooth_opts.stopwatch) fetch_starter.emplace((*smooth_opts.stopwatch)["point fetching"], nv);
   for (int i_vert = 0; i_vert < nv; ++i_vert) {
     pos.column(i_vert).vector() = elem->vertex(i_vert)._unwarped_point(ignore, ignore_orig, ignore_neighb, 100);
   }
-  if (smooth_opts.stopwatch) fetch_starter.reset();
-  Array<double> jacobian = Array<double>::make_uniform({3, 3, nv}, 0.);
-  Mat<2, 2> vertex_diff_mat;
-  vertex_diff_mat << -1., 1., -1., 1.;
-  for (int i_dim = 0; i_dim < nd; ++i_dim) {
-    for (int j_dim = 0; j_dim < nd; ++j_dim) {
-      jacobian(i_dim)(j_dim).vector() = math::dimension_matvec(vertex_diff_mat, pos(i_dim).vector(), j_dim);
-    }
-  }
-  int rs = elem->row_size() + 2;
-  Gauss_lobatto check_basis(rs);
-  Mat<> weights = math::pow_outer(check_basis.node_weights(), nd);
-  int np = math::pow(rs, nd);
-  Mat<3> ns = elem->nominal_shape();
-  for (int i_point = 0; i_point < np; ++i_point) {
-    Mat<> coords(nd);
-    for (int i_dim = 0; i_dim < nd; ++i_dim) {
-      coords[i_dim] = check_basis.node(math::row_coordinate(nd, rs, i_dim, i_point));
-    }
-    Mat<3, 3> point_jac = Mat<3, 3>::Identity();
-    for (int i_dim = 0; i_dim < nd; ++i_dim) {
-      for (int j_dim = 0; j_dim < nd; ++j_dim) {
-        point_jac(i_dim, j_dim) = math::interp(jacobian(i_dim)(j_dim).vector(), coords);
-      }
-    }
-    for (int i_dim = 0; i_dim < nd; ++i_dim) {
-      Mat<3> nrml = point_jac(all, (i_dim + 1)%3).cross(point_jac(all, (i_dim + 2)%3)).normalized();
-      double spacing = point_jac(all, i_dim).dot(nrml);
-      double orth = spacing/point_jac(all, i_dim).norm();
-      spacing /= ns[i_dim];
-      state.worst_ortho = std::min(state.worst_ortho, orth);
-      state.worst_edge = std::min(state.worst_edge, spacing);
-      state.feasible = state.feasible && orth > 0 && spacing > 0;
-      double point_obj = 10/orth + math::pow(spacing - 1., 2)*(1. + .01/(spacing*spacing));
-      state.objective += weights(i_point)*point_obj;
-    }
-  }
+  auto comp = kernel_factory<Quality_computation>(nd, 3);
+  auto result = comp->compute(pos.data(), elem->nominal_shape(), smooth_opts);
+  state.objective += result.objective;
+  state.worst_ortho = std::min(state.worst_ortho, result.worst_ortho);
+  state.worst_edge = std::min(state.worst_edge, result.worst_spacing);
+  state.feasible = state.feasible && result.worst_ortho > 0 && result.worst_spacing > 0;
 }
 
 void Vertex::init_improve() {
@@ -375,6 +404,10 @@ bool Vertex::check_improve(bool updated_neighbors, Smooth_options smooth_opts) {
   auto state1 = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
   _improve_done = state0.objective < _orig_obj && state0.feasible && state1.feasible;
   _last_obj = state1.objective;
+  // if the quality is currently worse than the snapping tolerance, set `_last_snap_failed` to true
+  // to warn the snapping step not to bother trying
+  _last_snap_failed = state1.worst_ortho <= smooth_opts.snap_ortho_tol ||
+                      state1.worst_edge <= smooth_opts.snap_edge_tol;
   return _improve_done || _improve_failed;
 }
 
@@ -385,8 +418,10 @@ void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target) {
   double ns = nominal_size();
   _step_sz = 1.;
   _improve_done = false;
-  _improve_failed = false;
-  _last_snap_failed = false;
+  // note _last_snap_failed is set by `check_improve`
+  // to indicate whether the quality is already worse than the snapping tolerance
+  _last_snap_failed = _last_snap_failed && _orig_dist > 1e-10*ns;
+  _improve_failed = _last_snap_failed;
   _last_improve_iters = 0;
   double max_step = .1*ns;
   if (_orig_dist > max_step) {

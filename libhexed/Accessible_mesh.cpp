@@ -1583,7 +1583,6 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
   _stopwatch["update"]["fit surface"]["optimization"].emplace("relaxation", "vertex update");
   Stopwatch_tree& opt_sw = _stopwatch["update"]["fit surface"]["optimization"]["relaxation"];
   opt_sw.emplace("objective", "element evaluation", false);
-  opt_sw["objective"].emplace("point fetching", "fetches", false);
   opt_sw.emplace("nearest point", "point projection", false);
   _smooth_opts.stopwatch = &opt_sw["objective"];
   _stopwatch["update"]["fit surface"]["optimization"].emplace("assessment", "vertex assessment");
