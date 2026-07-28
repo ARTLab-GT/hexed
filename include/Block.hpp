@@ -143,7 +143,6 @@ class Vertex : public Block {
   struct Smooth_options {
     double snap_ortho_tol = 1e-2;
     double snap_edge_tol = 1e-2;
-    double stretch = .5;
     Stopwatch_tree* stopwatch = nullptr;
   };
   void init_improve();

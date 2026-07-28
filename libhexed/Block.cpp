@@ -257,7 +257,7 @@ class Quality_computation_general {
       double orth = spacing/point_jac(all, i_dim).norm();
       result.worst_ortho = std::min(result.worst_ortho, orth);
       result.worst_spacing = std::min(result.worst_spacing, spacing);
-      double point_obj = 1/orth + math::pow(spacing - smooth_opts.stretch, 2)*(1. + .01/(spacing*spacing));
+      double point_obj = 1/orth + spacing*spacing + .01/(spacing*spacing);
       result.objective += point_obj;
     }
     return result;
@@ -420,6 +420,8 @@ bool Vertex::check_improve(bool updated_neighbors, Smooth_options smooth_opts) {
   return _improve_done || _improve_failed;
 }
 
+const double surface_tol = 1e-6;
+
 void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target) {
   _orig_pos = unwarped_point();
   _step = get_target(_orig_pos) - _orig_pos;
@@ -429,7 +431,7 @@ void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target) {
   _improve_done = false;
   // note _last_snap_failed is set by `check_improve`
   // to indicate whether the quality is already worse than the snapping tolerance
-  _last_snap_failed = _last_snap_failed && _orig_dist > 1e-10*ns;
+  _last_snap_failed = _last_snap_failed && _orig_dist > surface_tol*ns;
   _improve_failed = _last_snap_failed;
   _last_improve_iters = 0;
   double max_step = .1*ns;
@@ -456,7 +458,7 @@ Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options sm
     // including the `_orig_dist` check ensures that if a quality improvement step
     // violates the snapping tolerance for a vertex already on the surface (but keeps the vertex on the surface)
     // it won't mark the vertex as a failed snap
-    _improve_done = state.feasible && (_orig_dist < 1e-10*nominal_size() || within_tol);
+    _improve_done = state.feasible && (_orig_dist < surface_tol*nominal_size() || within_tol);
     if (!_improve_done) {
       _step_sz /= 3;
       _last_snap_failed = true;

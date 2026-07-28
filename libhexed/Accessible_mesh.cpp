@@ -111,10 +111,7 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
           next::Vertex* vert = con_verts[i_vert];
           // Set the offset to be the sum of the 2 face normal vectors
           // scaled so that its dot product with each is 1.
-          vert->offset += .5*nrml;
-          if (vert->dijkstra_updates != 0) {
-            HEXED_ASSERT(vert->dijkstra_updates == 1, "Vertex has more than 2 faces participating in offset.")
-          }
+          vert->offset += nrml;
           ++vert->dijkstra_updates;
         }
       } else {
@@ -168,7 +165,7 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
   for (auto& vert : verts) {
     double scale = offset*vert.nominal_size();
     if (method) {
-      vert.set_pos(vert.unwarped_point() + scale*vert.offset);
+      if (vert.dijkstra_updates) vert.set_pos(vert.unwarped_point() + scale*vert.offset.normalized());
     } else {
       Mat<3> offset_vec = Mat<3>::Zero();
       for (int i_face = 0; i_face < 2*nd; ++i_face) {
@@ -1150,7 +1147,7 @@ void Accessible_mesh::_fit_surface() {
         }
       }
     }
-    _offset_vertices(.01, false);
+    _offset_vertices(.005, true);
   }
   purge();
   _blocks.verts();
@@ -1174,7 +1171,7 @@ void Accessible_mesh::_fit_surface() {
   }
   Int n_failed = 0;
   for (auto& vert : all_verts) {
-    bool failed = !vert.snap_to(_get_snapping_target(vert, vert.unwarped_point(), true), _smooth_opts);
+    bool failed = vert.last_snap_failed();
     if (failed) {
       vert.snapped_edge = -1;
       vert.snapped_endpoint = -1;
@@ -1191,9 +1188,7 @@ void Accessible_mesh::_fit_surface() {
     printers::info("    done\n");
   }
   Int n_total_failure = 0;
-  for (auto& vert : all_verts) {
-    n_total_failure += !vert.snap_to(_get_snapping_target(vert, vert.unwarped_point(), true), _smooth_opts);
-  }
+  for (auto& vert : all_verts) n_total_failure += vert.last_snap_failed();
   if (n_failed) {
     printers::warn.print(true, false, "  Warning: ");
     printers::warn(n_failed, " vertices could not be snapped to their target points.");
