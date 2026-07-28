@@ -111,12 +111,9 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
           next::Vertex* vert = con_verts[i_vert];
           // Set the offset to be the sum of the 2 face normal vectors
           // scaled so that its dot product with each is 1.
-          vert->offset += nrml;
+          vert->offset += .5*nrml;
           if (vert->dijkstra_updates != 0) {
             HEXED_ASSERT(vert->dijkstra_updates == 1, "Vertex has more than 2 faces participating in offset.")
-            // Note that the dot product of the sum with each of the normal vectors should be the same
-            // since there are only 2 and they were both normalized.
-            vert->offset /= vert->offset.dot(nrml);
           }
           ++vert->dijkstra_updates;
         }
@@ -178,6 +175,19 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
         offset_vec[i_face/2] += scale*math::sign(i_face%2)*(vert.dijkstra_updates/math::pow(2, i_face)%2);
       }
       vert.set_pos(vert.unwarped_point() + offset_vec);
+    }
+  }
+  #pragma omp parallel for
+  for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
+    auto& shape = _dereferenced_elems[1][i_elem].active_shape();
+    auto obj = next::Vertex::objective(shape, _smooth_opts);
+    if (!obj.feasible)
+    #pragma omp critical(hexed_offset_vertices)
+    {
+      _reset_for_vis();
+      shape.visualize("default", "bad_elem");
+      visualize("default", "bad_mesh");
+      HEXED_THROW("Tangled element")
     }
   }
 
