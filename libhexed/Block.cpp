@@ -298,7 +298,7 @@ class Quality_computation : public Quality_computation_general {
         double orth = spacing/point_jac(all, i_dim).norm();
         result.worst_ortho = std::min(result.worst_ortho, orth);
         result.worst_spacing = std::min(result.worst_spacing, spacing);
-        double point_obj = 1/orth + math::pow(spacing - 1., 2)*(1. + .01/(spacing*spacing));
+        double point_obj = 1/orth + math::pow(spacing - smooth_opts.stretch, 2)*(1. + .01/(spacing*spacing));
         result.objective += weight*point_obj;
       }
     }
@@ -358,8 +358,9 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_o
     _last_grad = resize(finite_diff.gradient, 3);
     _step = resize(hessian.colPivHouseholderQr().solve(-finite_diff.gradient), 3);
     double norm = _step.norm();
-    if (norm > ns) _step *= ns/norm;
-    _grad_step = -.1*ns*_last_grad.normalized();
+    double max_step = ns*state.worst_edge;
+    if (norm > max_step) _step *= max_step/norm;
+    _grad_step = -.2*max_step*_last_grad.normalized();
     if (!(_step.dot(_last_grad) < 0.)) _step = _grad_step;
     _last_grad = _step;
     if (_orig_dist < 1e-4*ns || _step.normalized().dot((target - _orig_pos)/_orig_dist) > -1. + 1e-2) {
