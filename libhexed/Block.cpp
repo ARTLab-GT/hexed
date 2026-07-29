@@ -253,8 +253,8 @@ class Quality_computation_general {
     Result result {0., 1., 1.};
     for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
       Mat<3> nrml = point_jac(all, (i_dim + 1)%3).cross(point_jac(all, (i_dim + 2)%3)).normalized();
-      double spacing = point_jac(all, i_dim).dot(nrml);
-      double orth = spacing/point_jac(all, i_dim).norm();
+      double spacing = point_jac(all, i_dim).norm();
+      double orth = point_jac(all, i_dim).dot(nrml)/spacing;
       result.worst_ortho = std::min(result.worst_ortho, orth);
       result.worst_spacing = std::min(result.worst_spacing, spacing);
       double point_obj = 1/orth + spacing*spacing + .01/(spacing*spacing);
@@ -324,7 +324,8 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimiz
   for (int i_vert = 0; i_vert < nv; ++i_vert) {
     pos.column(i_vert).vector() = elem->vertex(i_vert)._unwarped_point(ignore, ignore_orig, ignore_neighb, 100);
   }
-  auto comp = kernel_factory<Quality_computation>(nd, 3);
+  int rs = elem->boundary_face() == Mesh_blocks::no_face ? 3 : elem->row_size() + 2;
+  auto comp = kernel_factory<Quality_computation>(nd, rs);
   auto result = comp->compute(pos.data(), elem->nominal_shape(), smooth_opts);
   state.objective += result.objective;
   state.worst_ortho = std::min(state.worst_ortho, result.worst_ortho);

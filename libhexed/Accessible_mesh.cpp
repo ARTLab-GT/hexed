@@ -1444,6 +1444,8 @@ void Accessible_mesh::_optimize() {
   }
   std::vector<next::Vertex*> mobile_verts;
   for (auto& vert : verts) if (vert.mobile()) mobile_verts.push_back(&vert);
+  // randomize the order of vertices to reduce the probability that one thread gets all the most expensive ones
+  std::shuffle(mobile_verts.begin(), mobile_verts.end(), math::global_random_generator);
   Int snaps_failed = mobile_verts.size();
   double total_dist = 0;
   Stopwatch watch;
