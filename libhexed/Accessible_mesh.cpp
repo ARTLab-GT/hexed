@@ -61,7 +61,8 @@ void Accessible_mesh::_reset_for_vis() {
 }
 
 void Accessible_mesh::_offset_vertices(double offset, bool method) {
-  #if 1
+  _reset_for_vis();
+  visualize("default", str_cat("before_offset", _n_offsets), _n_offsets);
   printers::info("    Offsetting vertices...");
   const int nd = params.n_dim;
   auto verts = _blocks.verts();
@@ -187,134 +188,8 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
       HEXED_THROW("Tangled element")
     }
   }
-
   printers::info(" done\n");
-  #elif 0
-  printers::info("    Untangling new elements...\n");
-  for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
-    next::Element_shape& shape = _dereferenced_elems[1][i_elem].active_shape();
-    for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-      next::Vertex* vert = &shape.vertex(i_vert);
-      if (vert->mobile()) {
-        vert->init_improve(); // make sure all internal variables are up to date
-      }
-    }
-  }
-  std::vector<next::Vertex*> mobile_verts;
-  for (auto& con : _neighbor_cons[1]) {
-    auto dir = con.get_direction();
-    if (dir.i_dim[0] != dir.i_dim[1]) continue;
-    bool is_new [2] {false, false};
-    bool has_elements = true;
-    for (int i_side = 0; i_side < 2; ++i_side) {
-      Element* elem = con.face(i_side).element();
-      if (elem) {
-        is_new[i_side] = elem->active_shape().is_new;
-      } else {
-        has_elements = false;
-      }
-    }
-    if (is_new[0] != is_new[1] && has_elements) {
-      auto i_verts = vertex_inds(params.n_dim, dir)[0];
-      for (int i_vert = 0; i_vert < params.n_vertices()/2; ++i_vert) {
-        next::Vertex& vert = con.face(0).element()->active_shape().vertex(i_verts[i_vert]);
-        if (std::none_of(mobile_verts.begin(), mobile_verts.end(), [&vert](next::Vertex* v){return v == &vert;})) {
-          mobile_verts.push_back(&vert);
-        }
-      }
-    }
-  }
-  Int n_tangled = 0;
-  double tangledness = 0;
-  double old_tangledness = 0;
-  auto stop = [&n_tangled, &tangledness, &old_tangledness, this]()->bool {
-    n_tangled = 0;
-    tangledness = 0;
-    #pragma omp parallel for reduction(+:n_tangled,tangledness)
-    for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
-      auto quality = next::Vertex::objective(_dereferenced_elems[1][i_elem].active_shape(), _smooth_opts);
-      n_tangled += !quality.feasible;
-      tangledness += quality.objective;
-    }
-    return tangledness < old_tangledness || !n_tangled;
-  };
-  std::vector<next::Vertex*> opt_verts;
-  std::vector<next::Element_shape*> opt_elems;
-  double old_objective = 0;
-  auto stop_feasible = [&opt_elems, &old_objective, this]()->bool {
-    double objective = 0;
-    #pragma omp parallel for reduction(+:objective)
-    for (next::Element_shape* shape : opt_elems) {
-      objective += next::Vertex::objective(*shape, _smooth_opts}).objective;
-    }
-    return objective < old_objective;
-  };
-  stop(); // evaluate the initial tangledness of the mesh for reference
-  for (int i_sweep = 0; n_tangled > 0 || i_sweep < 3; ++i_sweep) {
-    old_tangledness = tangledness;
-    printers::info("      sweep ", i_sweep, ":");
-    try {
-      _relax(mobile_verts, stop, true, false);
-    } catch (const assert::Internal_error& e) {
-      _reset_for_vis();
-      for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
-        auto& shape = _dereferenced_elems[1][i_elem].active_shape();
-        if (!next::Vertex::objective(shape, _smooth_opts).feasible) {
-          shape.visualize("default", str_cat("elem", i_elem));
-        }
-      }
-      throw e;
-    }
-    #if 1
-    #pragma omp parallel for
-    for (next::Vertex* vert : mobile_verts) {
-      vert->init_improve();
-    }
-    opt_elems.clear();
-    old_objective = 0;
-    for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
-      auto& shape = _dereferenced_elems[1][i_elem].active_shape();
-      if (next::Vertex::objective(shape, _smooth_opts).feasible) {
-        old_objective += next::Vertex::objective(shape, _smooth_opts}).objective;
-        opt_elems.push_back(&shape);
-      }
-    }
-    opt_verts.clear();
-    for (next::Vertex* vert : mobile_verts) {
-      if (vert->eval_quality(_smooth_opts).feasible) opt_verts.push_back(vert);
-    }
-    _relax(opt_verts, stop_feasible, false, false);
-    #endif
-    visualize("default", str_cat("offset_sweep", i_sweep), i_sweep);
-    printers::info(" ", n_tangled, " tangled elements with total tangledness of ", tangledness, "\n");
-  }
-  printers::info("    done\n");
-  #else
-  printers::info("    Untangling new elements...\n");
-  for (next::Vertex& vert : _blocks.verts()) {
-    vert.dijkstra_updates = 0;
-    vert.dijkstra_point.setZero();
-    vert.set_pos(vert.unwarped_point());
-  }
-  for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
-    auto& shape = _dereferenced_elems[1][i_elem].active_shape();
-    if (shape.is_new) {
-      Mat<3> avg = Mat<3>::Zero();
-      for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-        avg += shape.vertex(i_vert).point({});
-      }
-      for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-        shape.vertex(i_vert).dijkstra_point += avg;
-        shape.vertex(i_vert).dijkstra_updates += params.n_vertices();
-      }
-    }
-  }
-  for (next::Vertex& vert : _blocks.verts()) if (vert.dijkstra_updates) {
-    vert.set_pos(vert.point({}) + .05/vert.dijkstra_updates*vert.dijkstra_point);
-    vert.dijkstra_updates = 0;
-    vert.dijkstra_point.setZero();
-  }
-  #endif
+  _reset_for_vis();
   visualize("default", str_cat("after_offset", _n_offsets), _n_offsets);
   ++_n_offsets;
 }
@@ -3292,7 +3167,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
     elems[i_elem].has_surface = false;
     if (surf_geom.use_count()) {
       Tree* t = elems[i_elem].tree.get();
-      auto nearest = surf_geom->nearest_point(t->center(), 3*buffer_dist*t->nominal_size());
+      auto nearest = surf_geom->nearest_point(t->center(), 2*buffer_dist*t->nominal_size());
       elems[i_elem].has_surface = !nearest.empty();
     }
   }
