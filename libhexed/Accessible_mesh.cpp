@@ -471,7 +471,7 @@ bool Accessible_mesh::_dijkstra(std::array<next::Vertex*, 2> start_end,
 }
 
 void Accessible_mesh::_fit_surface() {
-  if (!surf_geom.use_count()) return;
+  if (!_has_surface) return;
   Stopwatch_tree::Starter sw_fit(_stopwatch["update"]["fit surface"]);
   _blocks.edges_2d();
   _blocks.faces_3d();
@@ -490,7 +490,7 @@ void Accessible_mesh::_fit_surface() {
     auto& elem = elem_view[i_elem];
     elem.snapping_problem = false;
   }
-  _offset_vertices(.2, false);
+  _offset_vertices(.1, false);
   {
     printers::info("    Pre-edge-matching mesh optimization...\n");
     _optimize();
@@ -671,7 +671,7 @@ void Accessible_mesh::_fit_surface() {
   for (auto& vert : all_verts) {
     vert.set_pos(vert.nominal_position());
   }
-  _offset_vertices(.2, false);
+  _offset_vertices(.1, false);
   Int elems_sz = elem_view.size();
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < elems_sz; ++i_elem) {
@@ -1006,7 +1006,7 @@ void Accessible_mesh::_fit_surface() {
     vert.record.clear();
   }
   purge();
-  _offset_vertices(.02, true);
+  _offset_vertices(.01, true);
 
   { // add another layer of extruded elements to improve mesh quality on sharp edges
     auto& elem_list = _dereferenced_elems[1];
@@ -1147,7 +1147,7 @@ void Accessible_mesh::_fit_surface() {
         }
       }
     }
-    _offset_vertices(.005, true);
+    _offset_vertices(.0025, true);
   }
   purge();
   _blocks.verts();
@@ -1559,6 +1559,7 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 , _dereferenced_elems{_elements[0], _elements[1]}
 , elems{_dereferenced_elems[0], _dereferenced_elems[1]}
 , kernel_elems{elems}
+, _has_surface{false}
 , _container(params.n_dim)
 , _tree{nullptr}
 , _mask_levels{0}
@@ -1834,7 +1835,7 @@ void request_connection(Element& elem, int n_dim, int i_dim, bool i_sign, int j_
 }
 
 void Accessible_mesh::extrude(bool collapse, bool force) {
-  if (!surf_geom.use_count()) return;
+  if (!_has_surface) return;
   printers::log("start extrude\n");
   Stopwatch_tree::Starter sw_extrude(_stopwatch["update"]["extrusion"]);
   const int nd = params.n_dim;
@@ -2067,7 +2068,7 @@ void Accessible_mesh::set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>> b
 }
 
 bool Accessible_mesh::intersects_surface(Tree* t) {
-  if (!surf_geom.use_count()) return false;
+  if (!_has_surface) return false;
   return !surf_geom->nearest_point(t->center(), buffer_dist*t->nominal_size()).empty();
 }
 
@@ -2075,12 +2076,17 @@ bool Accessible_mesh::is_surface(Tree* t) {
   return t->get_status() == 0;
 }
 
-void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> geometry, std::shared_ptr<Flow_bc> surface_bc,
+void Accessible_mesh::set_geometry(std::shared_ptr<Surface_geom> geometry) {
+  surf_geom = geometry;
+}
+
+void Accessible_mesh::set_surface(std::shared_ptr<Flow_bc> surface_bc,
                                   Eigen::VectorXd flood_fill_start) {
   if (world_rank() == 0) printers::info("  Incorporating surface geometry...\n");
   // take ownership of the surface geometries (do this first to avoid memory leak)
+  HEXED_ASSERT(surf_geom, "No surface geometry has been added (use `set_geometry`)")
   bound_conds.push_back(surface_bc);
-  surf_geom = geometry;
+  _has_surface = true;
   if (!_tree) return;
   // identify surface elements
   auto& elems = elements();
@@ -2485,7 +2491,7 @@ void Accessible_mesh::delete_bad_extrusions() {
           }
         }
         // delete elements with exposed faces, edges, or vertices that face away from the surface geometry
-        if (surf_geom.use_count()) {
+        if (_has_surface) {
           bool exp = false;
           for (int i_face = 0; i_face < 2*nd; ++i_face) exp = exp || exposed[i_face];
           if (exp) {
@@ -2992,7 +2998,7 @@ void Accessible_mesh::execute_adaptation() {
     _container.update_indices();
     connect_new();
   }
-  if (surf_geom) {
+  if (_has_surface) {
     auto verts = _blocks.verts();
     #if !HEXED_USE_MPI
     #pragma omp parallel for
@@ -3012,7 +3018,7 @@ void Accessible_mesh::set_uncert() {
   // determine uncertainty in surface fit
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) elems[i_elem].active_shape().uncertainty = 0;
-  if (surf_geom.use_count()) {
+  if (_has_surface) {
     next::Sequence<next::Boundary_block&> sides = params.n_dim == 3
                                                   ? _blocks.faces_3d().cast<next::Boundary_block&>()
                                                   : _blocks.edges_2d().cast<next::Boundary_block&>();
@@ -3269,7 +3275,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
     ++_stopwatch["update"]["refinement"].work_units_completed;
   }
   extrude(true);
-  if (surf_geom.use_count()) {
+  if (_has_surface) {
     connect_rest(2*params.n_dim);
     _fit_surface();
     connect_rest(2*params.n_dim);
@@ -3283,6 +3289,12 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
   #pragma omp parallel for
   for (int i_elem = 0; i_elem < n_after; ++i_elem) {
     elems[i_elem].refinement_floor() = elems[i_elem].tree->anisotropic_refinement_level();
+    elems[i_elem].has_surface = false;
+    if (surf_geom.use_count()) {
+      Tree* t = elems[i_elem].tree.get();
+      auto nearest = surf_geom->nearest_point(t->center(), 3*buffer_dist*t->nominal_size());
+      elems[i_elem].has_surface = !nearest.empty();
+    }
   }
   _container.check_tree_pointers();
   printers::log("end Accessible_mesh::update\n");
@@ -3517,6 +3529,7 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
   if (surface_bc) {
     bound_conds.push_back(surface_bc);
     surf_geom = geometry;
+    _has_surface = true;
   }
   _container.read(file_name);
   _container.check_tree_pointers();
@@ -3985,7 +3998,7 @@ void Accessible_mesh::balance_load(int n_target_procs) {
     printers::log("end send from rank ", send_rank, "\n");
   }
   connect_new();
-  if (surf_geom) {
+  if (_has_surface) {
     auto verts = _blocks.verts();
     #if !HEXED_USE_MPI
     #pragma omp parallel for

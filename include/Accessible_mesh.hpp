@@ -31,6 +31,7 @@ class Accessible_mesh : public Mesh {
   std::array<std::map<int/*rank*/, Remote_face_data>, 2/*connected, associated*/> _kernel_remote_face_data;
   std::vector<double> _remote_face_buffer;
   std::shared_ptr<Surface_geom> surf_geom;
+  bool _has_surface;
   std::array<std::vector<Mortal_ptr<Neighbor_connection>>, 3> _extrude_cons;
   Tree::Container _container;
   Tree* _tree; // could be null! don't forget to check
@@ -130,7 +131,8 @@ class Accessible_mesh : public Mesh {
 
   void add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, double root_size,
                 Mat<> origin = Mat<>::Zero(3)) override;
-  void set_surface(std::shared_ptr<Surface_geom> geometry, std::shared_ptr<Flow_bc> surface_bc,
+  void set_geometry(std::shared_ptr<Surface_geom> geometry) override;
+  void set_surface(std::shared_ptr<Flow_bc> surface_bc,
                    Eigen::VectorXd flood_fill_start = Eigen::VectorXd::Zero(3)) override;
   void set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>> bcs) override;
   void set_uncert() override;

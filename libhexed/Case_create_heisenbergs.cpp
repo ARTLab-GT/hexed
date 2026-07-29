@@ -270,12 +270,13 @@ void hexed::Case::_create_heisenbergs() {
           }
         }
       };
-      refine_isotropic("init", "Initial", false, false);
       auto geom = _make_geom();
+      _solver().mesh().set_geometry(geom);
+      refine_isotropic("init", "Initial", false, false);
       if (geom.use_count()) {
         printers::info("  Fitting geometry...\n");
         _input.inter.variables->assign("has_geometry", 1);
-        _solver().mesh().set_surface(geom, _input.make_bc(_vars("surface_bc")),
+        _solver().mesh().set_surface(_input.make_bc(_vars("surface_bc")),
                                      _get_vector("flood_fill_start", _vari("n_dim")));
         _solver().calc_jacobian();
         _solver().mesh().set_uncert();
@@ -286,7 +287,8 @@ void hexed::Case::_create_heisenbergs() {
       refine_isotropic("geom", "Geometry", true, true);
       _input.inter.variables->assign("flow_time", 0.);
     } else {
-      _solver().mesh().set_surface(_make_geom(), _input.make_bc(_vars("surface_bc")));
+      _solver().mesh().set_geometry(_make_geom());
+      _solver().mesh().set_surface(_input.make_bc(_vars("surface_bc")));
     }
     _cheap_barrier();
     {
