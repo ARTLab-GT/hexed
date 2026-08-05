@@ -132,20 +132,7 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
                 message += str_cat(vert.dijkstra_updates/math::pow(2, j_face)%2);
               }
               message += str_cat("\ndirection = ", con.get_direction(), "\nis_new[0] = ", is_new[0], "\n");
-              auto faces_3d = _blocks.faces_3d();
-              std::vector<next::Edge*> edges_3d;
-              for (auto& face : faces_3d) {
-                for (int i_edge = 0; i_edge < 4; ++i_edge) {
-                  if (!face.edge(i_edge).glued()) edges_3d.push_back(&face.edge(i_edge));
-                }
-              }
-              std::sort(edges_3d.begin(), edges_3d.end(), [](next::Edge* edge0, next::Edge* edge1) {
-                return edge0->element()->nominal_size() > edge1->element()->nominal_size();
-              });
-              for (next::Edge* edge : edges_3d) edge->reset();
-              auto blocks = _blocks.boundary_sides();
-              #pragma omp parallel for
-              for (auto& b : blocks) b.reset();
+              _reset_for_vis();
               for (int j_side = 0; j_side < 2; ++j_side) {
                 con.face(j_side).element()->active_shape().visualize("default", str_cat("bad_elem", j_side));
               }
@@ -592,6 +579,7 @@ void Accessible_mesh::_fit_surface() {
         }
       }
     }
+    visualize("default", "before_create");
     for (Int i_element = 0; i_element < elems_sz; ++i_element) {
       auto& elem = elem_view[i_element];
       for (int i_face = 0; i_face < 6; ++i_face) elem.face_record[i_face] = -1;
@@ -748,20 +736,34 @@ void Accessible_mesh::_fit_surface() {
         }
       }
     }
+    visualize("default", "before_reset");
+    _reset_for_vis();
+    visualize("default", "before_remember");
+    for (Int i_element = 0; i_element < elem_view.size(); ++i_element) {
+      elem_view[i_element].remember_pos();
+    }
+    {
+      std::string file_name = "doomed_only";
+      std::string format = "default";
+      std::vector<next::Element_shape*> shapes;
+      auto& elems = elements();
+      for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+        if (elems[i_elem].has_shape() && elems[i_elem].record == 2) shapes.push_back(&elems[i_elem].shape());
+      }
+      auto seq = next::Sequence<next::Element_shape*>::vector_view(shapes).dereference<const next::Block&>();
+      next::Block::visualize(format, file_name, seq, _basis.boundary(), 0.);
+    }
+    visualize("default", "before_destruction");
     for (Int i_element = 0; i_element < elem_view.size(); ++i_element) {
       if (elem_view[i_element].record == 2) {
         elem_view[i_element].destroy_shape();
         _container.delete_local_graft(*elem_view[i_element].tree);
-      } else {
-        for (int i_vert = 0; i_vert < 8; ++i_vert) {
-          Mat<3> p = elem_view[i_element].active_shape().vertex(i_vert).unwarped_point();
-          elem_view[i_element].shape().vertex(i_vert).set_pos(p);
-        }
       }
     }
     // purge deleted objects
     _blocks.verts();
     _blocks.boundary_sides();
+    visualize("default", "before_connection");
     Int cons_sz = _neighbor_cons[1].size();
     Int face_refs_sz = _face_refs.size();
     // replace existing connections

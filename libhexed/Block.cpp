@@ -581,11 +581,15 @@ Mat<3> Vertex::_unwarped_point(Vertex* ignore, bool ignore_given, bool ignore_ot
   int nc = _glued_coords.size();
   Mat<8, 3> vert_pos = Mat<8, 3>::Zero(); // if nd < 3, extra entries will simply have no effect
   for (int i_vert = 0; i_vert < nv; ++i_vert) {
+    #if 0
     bool skip = false;
     for (int i_dim = 0; i_dim < nc; ++i_dim) {
       skip = skip || std::abs(_glued_coords[i_dim] - !math::row_coordinate(nd, 2, i_dim, i_vert)) < 1e-12;
     }
     if (!skip) {
+    #else
+    {
+    #endif
       auto& v = _glued_to->vertex(i_vert);
       vert_pos(i_vert, all) = v._unwarped_point(ignore, ignore_given, ignore_others, max_depth - 1).transpose();
     }
