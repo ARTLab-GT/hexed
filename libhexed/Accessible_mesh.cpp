@@ -181,11 +181,14 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
   ++_n_offsets;
 }
 
-Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, bool snap) {
+Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos) {
   HEXED_ASSERT(Int(vert.record.size()) == 2*params.n_dim + 1, "Vertex record has not been set correctly.");
   auto seq = Eigen::seqN(0, params.n_dim);
   double ns = vert.nominal_size();
   if (std::all_of(vert.record.begin(), vert.record.end(), [](int i){return i == 0;})) {
+    // move non-surface vertices with an edge vertex neighbor
+    // into the convex hull of the neighboring surface tangents
+    // to improve edge snapping performance.
     next::Vertex* surf_vert = nullptr;
     for (auto& n : vert.neighbors()) if (n) if (n->is_surface() && n->mobile()) surf_vert = n;
     if (surf_vert) if (surf_vert->snapped_edge >= 0 && surf_vert->snapped_endpoint == -1) {
@@ -241,7 +244,6 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, boo
       } else {
         pos(seq) = surf_geom->nearest_point(pos(seq), huge, ns/2).point();
       }
-      pos = _de_intersect(vert, pos);
     }
   } else {
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
@@ -256,6 +258,7 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, boo
 }
 
 Mat<3> Accessible_mesh::_de_intersect(next::Vertex& vert, Mat<3> pos) {
+  if (std::all_of(vert.record.begin(), vert.record.end(), [](int i){return i == 0;})) return pos;
   Mat<3> p0 = pos;
   bool found = false;
   for (auto& n : vert.neighbors()) if (n) {
@@ -1230,7 +1233,7 @@ std::function<Mat<3>(Mat<3>)> Accessible_mesh::_make_snap_function(next::Vertex*
   Stopwatch_tree& sw = _stopwatch["update"]["fit surface"]["optimization"]["relaxation"]["nearest point"];
   return [vert, &sw, this](Mat<3> p)->Mat<3>{
     Stopwatch_tree::Thread_starter starter(sw, 1);
-    p = _get_snapping_target(*vert, p, true);
+    p = _get_snapping_target(*vert, p);
     return p;
   };
 }
@@ -1252,7 +1255,8 @@ void Accessible_mesh::_relax(std::vector<next::Vertex*>& mobile_verts, std::func
       for (bool done = false; !done;) {
         #pragma omp parallel for
         for (next::Vertex* vert : mobile_verts) {
-          vert->compute_improve(_make_snap_function(vert), opts);
+          auto de_intersect = [this, vert](Mat<3> pos){return _de_intersect(*vert, pos);};
+          vert->compute_improve(_make_snap_function(vert), de_intersect, opts);
         }
         done = true;
         failed = true;
@@ -1347,7 +1351,7 @@ void Accessible_mesh::_optimize() {
     }
     #pragma omp parallel for
     for (next::Vertex* vert : mobile_verts) {
-      vert->init_snap(_make_snap_function(vert));
+      vert->init_snap(_make_snap_function(vert), _smooth_opts);
     }
     for (bool updated_neighbors : {false, true}) {
       for (bool done = false; !done;) {
@@ -1428,7 +1432,7 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 , _stopwatch("mesh")
 , _turb{turb}
 , _is_distributed{false}
-, buffer_dist{std::sqrt(params.n_dim)/2} // if you're getting snapping problems, try multiplying this by 2
+, buffer_dist{1.2*std::sqrt(params.n_dim)/2} // if you're getting snapping problems, try multiplying this by 2
 {
   _stopwatch.emplace("adapt", "adaptation");
   _stopwatch["adapt"].emplace("plan", "adaptation");

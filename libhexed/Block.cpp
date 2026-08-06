@@ -382,11 +382,12 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_o
   HEXED_ASSERT(_pos.squaredNorm(), "Position is not finite.")
 }
 
-void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options smooth_opts) {
+void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, std::function<Mat<3>(Mat<3>)> de_intersect,
+                             Smooth_options smooth_opts) {
   HEXED_ASSERT(mobile(), "Only mobile vertices can be improved.")
   if (_improve_done || _improve_failed) return;
   ++_last_improve_iters;
-  _pos = _orig_pos + _step_sz*_step;
+  _pos = de_intersect(_orig_pos + _step_sz*_step);
   Mat<3> target = get_target(_pos);
   Mat<3> diff = target - _pos;
   double dist = diff.norm();
@@ -394,6 +395,10 @@ void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, Smooth_op
     diff *= (dist - _orig_dist)/dist;
     _pos += diff;
   }
+  //Mat<3> new_target = get_target(_pos);
+  //double new_dist = (new_target - _pos).norm();
+  //HEXED_ASSERT(new_dist < _orig_dist + 1e-10*nominal_size(),
+  //             str_cat("Distance increased: ", _pos, target, new_target, " ", orig_dist, " ", dist, " ", new_dist))
   if (_step_sz < 1e-2) {
     _pos = _orig_pos;
     _improve_failed = true;
@@ -414,24 +419,20 @@ bool Vertex::check_improve(bool updated_neighbors, Smooth_options smooth_opts) {
   auto state1 = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
   _improve_done = state0.objective < _orig_obj && state0.feasible && state1.feasible;
   _last_obj = state1.objective;
-  // if the quality is currently worse than the snapping tolerance, set `_last_snap_failed` to true
-  // to warn the snapping step not to bother trying
-  _last_snap_failed = state1.worst_ortho <= smooth_opts.snap_ortho_tol ||
-                      state1.worst_edge <= smooth_opts.snap_edge_tol;
   return _improve_done || _improve_failed;
 }
 
 const double surface_tol = 1e-6;
 
-void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target) {
+void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options smooth_opts) {
   _orig_pos = unwarped_point();
   _step = get_target(_orig_pos) - _orig_pos;
   _orig_dist = _step.norm();
   double ns = nominal_size();
   _improve_done = false;
-  // note _last_snap_failed is set by `check_improve`
-  // to indicate whether the quality is already worse than the snapping tolerance
-  _last_snap_failed = _last_snap_failed && _orig_dist > surface_tol*ns;
+  auto state = _compute_state(smooth_opts, true, false, false, 0.);
+  _last_snap_failed = (state.worst_ortho <= smooth_opts.snap_ortho_tol ||
+                       state.worst_edge <= smooth_opts.snap_edge_tol) && _orig_dist > surface_tol*ns;
   _improve_failed = _last_snap_failed;
   _step_sz = !_last_snap_failed;
   _last_improve_iters = 0;
@@ -445,8 +446,13 @@ void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target) {
 void Vertex::compute_snap() {
   if (_improve_done || _improve_failed) return;
   _pos = _orig_pos + _step_sz*_step;
+  //Mat<3> new_target = get_target(_pos);
+  //double new_dist = (new_target - _pos).norm();
+  //HEXED_ASSERT(new_dist < _orig_dist + 1e-10*nominal_size(),
+  //             str_cat("Distance increased: ", _pos, new_target, " ", orig_dist, " ", new_dist))
   if (_step_sz < 1e-2) {
     _improve_failed = true;
+    _step_sz = 0;
     _pos = _orig_pos;
   }
   ++_last_improve_iters;
@@ -465,7 +471,7 @@ Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options sm
       _last_snap_failed = true;
     }
   }
-  return {_improve_done || _improve_failed, _last_snap_failed, (1 - _step_sz)*_orig_dist};
+  return {_improve_done || _improve_failed, _last_snap_failed, _orig_dist - _step_sz*_step.norm()};
 }
 
 bool Vertex::snap_to(Mat<3> target, Smooth_options smooth_opts) {

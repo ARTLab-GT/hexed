@@ -89,7 +89,7 @@ class Accessible_mesh : public Mesh {
 
   void _reset_for_vis();
   void _offset_vertices(double, bool method);
-  Mat<3> _get_snapping_target(next::Vertex&, Mat<3>, bool untangle);
+  Mat<3> _get_snapping_target(next::Vertex&, Mat<3>);
   Mat<3> _de_intersect(next::Vertex&, Mat<3>);
   bool _dijkstra(std::array<next::Vertex*, 2> start_end,
                  std::function<double(next::Vertex&, next::Vertex&, next::Edge&)> cost,
