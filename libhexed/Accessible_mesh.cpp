@@ -1463,7 +1463,7 @@ Element& Accessible_mesh::_add_element(Tree& t, bool is_deformed, int surface_fa
   _elements[is_deformed].push_back(std::make_unique<Element>(p, t, is_deformed));
   Element& elem = *_elements[is_deformed].back();
   elem.create_shape(_blocks, surface_face);
-  if (is_deformed) elem.create_fake(_blocks);
+  elem.create_fake(_blocks);
   return elem;
 }
 
