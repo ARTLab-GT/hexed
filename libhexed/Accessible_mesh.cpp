@@ -1586,8 +1586,8 @@ void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
   int nv = params.n_vertices();
   std::vector<Mortal_ptr<Face>> faces;
   std::array<std::vector<next::Element_shape*>, 2> shapes;
-  std::array<std::vector<next::Element_shape*>, 2> active_shapes;
-  bool shared_fake = false;
+  std::array<std::vector<next::Element_shape*>, 2> fake_shapes;
+  bool unshared_fake = true;
   bool all_trees_connected = true;
   for (int i_side = 0; i_side < 2; ++i_side) {
     HEXED_ASSERT(Int(elems[i_side].size()) == nv/2, "wrong number of element pointers " + context)
@@ -1595,8 +1595,8 @@ void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
       HEXED_ASSERT(elems[i_side][i_elem], "null element " + context)
       faces.emplace_back(&elems[i_side][i_elem]->face(dir.i_face(i_side)));
       shapes[i_side].push_back(&elems[i_side][i_elem]->shape());
-      active_shapes[i_side].push_back(&elems[i_side][i_elem]->active_shape());
-      shared_fake = shared_fake || elems[i_side][i_elem]->shared_fake();
+      fake_shapes[i_side].push_back(elems[i_side][i_elem]->fake_shape());
+      unshared_fake = unshared_fake && elems[i_side][i_elem]->fake_shape() && !elems[i_side][i_elem]->shared_fake();
       auto search_dir = Tree::get_direction(dir.i_face(i_side), params.n_dim);
       bool connected = exists(elems[i_side][i_elem]->tree.value().info().find_neighbor(search_dir).address());
       all_trees_connected = all_trees_connected && connected;
@@ -1618,7 +1618,7 @@ void Accessible_mesh::_connect(std::array<std::vector<Element*>, 2> elems,
   TRY_CONNECT((connected = _connect_faces(faces, dir, context + "[connect elements]")))
   // the order of the following two line is important to make sure that true vertices are glued to true shapes
   if (connected && !is_distributed()) {
-    if (!shared_fake) TRY_CONNECT((next::Element_shape::connect(active_shapes, dir)))
+    if (unshared_fake) TRY_CONNECT((next::Element_shape::connect(fake_shapes, dir)))
     TRY_CONNECT((next::Element_shape::connect(shapes, dir)))
     if (!all_trees_connected) {
       std::array<std::vector<Tree*>, 2> trees;
@@ -3642,14 +3642,30 @@ void Accessible_mesh::visualize_deformed(std::string format, std::string file_na
 
 void Accessible_mesh::visualize(std::string format, std::string file_name, double time) {
   printers::log("start Accessible_mesh::visualize\n");
-  if (_is_distributed) file_name = str_cat(file_name, "_rank", world_rank());
+  std::string rank_str = is_distributed() ? str_cat("_rank", world_rank()) : "";
   std::vector<next::Element_shape*> shapes;
+  std::vector<std::unique_ptr<next::Edge>> real_glued;
+  std::vector<std::unique_ptr<next::Edge>> fake_glued;
   auto& elems = elements();
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    if (elems[i_elem].has_shape()) shapes.push_back(&elems[i_elem].shape());
+    if (elems[i_elem].has_shape()) {
+      shapes.push_back(&elems[i_elem].shape());
+      for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
+        next::Vertex* vert = &shapes.back()->vertex(i_vert);
+        if (vert->glued()) real_glued.push_back(std::make_unique<next::Edge>(*vert, *vert, _basis));
+        if (elems[i_elem].fake_shape()) {
+          vert = &elems[i_elem].fake_shape()->vertex(i_vert);
+          if (vert->glued()) fake_glued.push_back(std::make_unique<next::Edge>(*vert, *vert, _basis));
+        }
+      }
+    }
   }
   auto seq = next::Sequence<next::Element_shape*>::vector_view(shapes).dereference<const next::Block&>();
-  next::Block::visualize(format, file_name, seq, _basis.boundary(), time);
+  next::Block::visualize(format, file_name + rank_str, seq, _basis.boundary(), time);
+  auto seq_real = next::Sequence<std::unique_ptr<next::Edge>&>::vector_view(real_glued).dereference<const next::Block&>();
+  next::Block::visualize(format, file_name + "_real_glued_verts" + rank_str, seq_real, time);
+  auto seq_fake = next::Sequence<std::unique_ptr<next::Edge>&>::vector_view(fake_glued).dereference<const next::Block&>();
+  next::Block::visualize(format, file_name + "_fake_glued_verts" + rank_str, seq_fake, time);
   printers::log("end Accessible_mesh::visualize\n");
 }
 

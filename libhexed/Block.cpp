@@ -1033,7 +1033,7 @@ void Element_shape::connect(std::array<std::vector<Element_shape*>, 2> elems, Co
         if (!redundant) {
           Vertex& vert = elems[!i_side][face_inds[i_side][i_elem]]->vertex(inds[!i_side][face_inds[i_side][i_vert]]);
           if (glue) {
-            vert.glue(*elems[i_side][i_elem], coords);
+            if (!vert.glued()) vert.glue(*elems[i_side][i_elem], coords);
           } else {
             vert.eat(elems[i_side][i_elem]->vertex(inds[i_side][i_vert]));
           }
