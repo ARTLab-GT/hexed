@@ -1038,6 +1038,7 @@ void Accessible_mesh::_fit_surface() {
       for (auto& edge : vert.edges()) {
         edge.snapped_edge = -1;
       }
+      for (next::Element_shape& elem : vert.elements()) elem.snapping_problem = true;
     }
     n_failed += failed;
   }
