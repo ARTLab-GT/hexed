@@ -350,7 +350,7 @@ void Accessible_mesh::_fit_surface() {
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
     auto& elem = elem_view[i_elem];
-    elem.snapping_problem = false;
+    elem.active_shape().snapping_problem = false;
   }
   _offset_vertices(.1, false);
   {
@@ -1187,11 +1187,13 @@ void Accessible_mesh::_fit_surface() {
   for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
     auto& elem = elem_view[i_elem];
     if (elem.active_shape().boundary_block()) {
-      elem.snapping_problem = elem.snapping_problem || elem.active_shape().boundary_block()->snapping_problem;
+      elem.active_shape().snapping_problem = elem.active_shape().snapping_problem
+                                             || elem.active_shape().boundary_block()->snapping_problem;
     }
     for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
       auto& vert = elem.active_shape().vertex(i_vert);
-      elem.snapping_problem = elem.snapping_problem || vert.last_snap_failed() || vert.incompatible_snap;
+      elem.active_shape().snapping_problem = elem.active_shape().snapping_problem
+                                             || vert.last_snap_failed() || vert.incompatible_snap;
     }
   }
   #pragma omp parallel for
@@ -1357,7 +1359,6 @@ void Accessible_mesh::_optimize() {
         total_dist = 0;
         #pragma omp parallel for reduction(&&:done) reduction(+:snaps_failed,total_dist)
         for (next::Vertex* vert : mobile_verts) {
-          // can't combine these because of short-circuit evaluation
           auto result = vert->check_snap(updated_neighbors, _smooth_opts);
           done = done && result.done;
           snaps_failed += result.failed;
@@ -2917,9 +2918,46 @@ void Accessible_mesh::set_uncert() {
       #endif
     }
   }
+  // propagate surface fit metrics to non-extruded elements
+  for (int i = 0; i < 3; ++i) {
+    for (auto& con : _extrude_cons[i]) {
+      HEXED_ASSERT(con, "null extruded connection")
+      HEXED_ASSERT(con->face(0).element() && con->face(1).element(),
+                   "extruded connection is not connected to elements")
+      next::Element_shape* shapes [2] {&con->face(0).element()->active_shape(),
+                                       &con->face(1).element()->active_shape()};
+      bool snapping_problem = shapes[0]->snapping_problem || shapes[1]->snapping_problem;
+      double uncert = std::max(shapes[0]->uncertainty, shapes[1]->uncertainty);
+      for (int i_side : {0, 1}) {
+        shapes[i_side]->uncertainty = uncert;
+        shapes[i_side]->snapping_problem = snapping_problem;
+      }
+    }
+  }
   #pragma omp parallel for
-  for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    elems[i_elem].uncertainty = elems[i_elem].active_shape().uncertainty;
+  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+    elems[i_elem].active_shape().record = elems[i_elem].is_extruded() + 2*elems[i_elem].refinement_level();
+  }
+  #pragma omp parallel for
+  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+    auto& elem = elems[i_elem];
+    auto& shape = elem.active_shape();
+    if (!elem.is_extruded()) {
+      for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
+        auto& vert = shape.vertex(i_vert);
+        for (auto& vert_elem : vert.elements()) {
+          if (vert_elem.record%2 && vert_elem.record/2 >= elem.refinement_level()) {
+            shape.snapping_problem = shape.snapping_problem || vert_elem.snapping_problem;
+            shape.uncertainty = std::max(shape.uncertainty, vert_elem.uncertainty);
+          }
+        }
+      }
+    }
+    elem.uncertainty = shape.uncertainty;
+  }
+  #pragma omp parallel for
+  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+    elems[i_elem].active_shape().record = 0;
   }
 }
 
@@ -2955,15 +2993,6 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
     if (!action_needed) {
       printers::log("end Accessible_mesh::update early\n");
       return false;
-    }
-    for (int i = 0; i < 3; ++i) {
-      for (auto& con : _extrude_cons[i]) {
-        HEXED_ASSERT(con, "null extruded connection")
-        HEXED_ASSERT(con->face(0).element() && con->face(1).element(),
-                     "extruded connection is not connected to elements")
-        int max_record = std::max(con->face(0).element()->record, con->face(1).element()->record);
-        for (int i_side : {0, 1}) con->face(i_side).element()->record = max_record;
-      }
     }
     // delete extruded elements
     #pragma omp parallel for
@@ -3046,20 +3075,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
             if (neighbor_info) {
               Tree* neighbor = &neighbor_info.address().local();
               if (!exists(neighbor)) {
-                if (neighbor->refinement_level() > elem.refinement_level()) {
-                  Tree* p = neighbor->parent();
-                  bool can_unref = true;
-                  for (Tree* child : p->children()) can_unref = can_unref && !exists(child);
-                  if (can_unref && !needs_refine(p)) {
-                    changed = true;
-                    for (Tree* child : p->children()) {
-                      if (child->elem) {
-                        child->elem->record = 2;
-                      }
-                    }
-                    p->unrefine();
-                  }
-                } else if (neighbor->refinement_level() < elem.refinement_level() - 1) {
+                if (neighbor->refinement_level() < elem.refinement_level() - 1) {
                   changed = true;
                   refine_set_status(neighbor);
                 } else if (neighbor->refinement_level() < elem.refinement_level()) {

@@ -50,8 +50,6 @@ class Element : public Kernel_element, public Mortal {
   //! \brief Pointer to state data at faces. Must be populated by user
   double uncertainty = 0; //!< \brief refinement algorithms should set this value to some uncertainty metric
   Reciprocal_ptr<Element, Tree> tree; //!< \brief `Tree` this element was created from
-  //! \brief if `true`, this element has a face on the surface which was not properly snapped
-  bool snapping_problem = false;
   //! \brief once any faces of this element have been snapped to the surface, set this to `false`
   bool needs_snapping = true;
   const Mat<> origin; //!< \brief origin which integer coordinates are relative to

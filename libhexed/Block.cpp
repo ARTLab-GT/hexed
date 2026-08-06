@@ -394,12 +394,12 @@ void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, Smooth_op
     diff *= (dist - _orig_dist)/dist;
     _pos += diff;
   }
-  if (_step_sz < 1e-9) {
+  if (_step_sz < 1e-2) {
     _pos = _orig_pos;
     _improve_failed = true;
     _last_step_rejected = true;
   }
-  _step_sz /= 2;
+  _step_sz /= 3;
   if (_step_sz < 0.1) _step = _grad_step;
   HEXED_ASSERT(std::isfinite(_pos.squaredNorm()), "Improved position is not finite.")
 }
@@ -428,16 +428,16 @@ void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target) {
   _step = get_target(_orig_pos) - _orig_pos;
   _orig_dist = _step.norm();
   double ns = nominal_size();
-  _step_sz = 1.;
   _improve_done = false;
   // note _last_snap_failed is set by `check_improve`
   // to indicate whether the quality is already worse than the snapping tolerance
   _last_snap_failed = _last_snap_failed && _orig_dist > surface_tol*ns;
   _improve_failed = _last_snap_failed;
+  _step_sz = !_last_snap_failed;
   _last_improve_iters = 0;
   double max_step = .1*ns;
   if (_orig_dist > max_step) {
-    _step_sz *= max_step/_orig_dist;
+    _step *= max_step/_orig_dist;
     _last_snap_failed = true;
   }
 }
@@ -445,7 +445,7 @@ void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target) {
 void Vertex::compute_snap() {
   if (_improve_done || _improve_failed) return;
   _pos = _orig_pos + _step_sz*_step;
-  if (_step_sz < 1e-10) {
+  if (_step_sz < 1e-2) {
     _improve_failed = true;
     _pos = _orig_pos;
   }
@@ -465,7 +465,7 @@ Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options sm
       _last_snap_failed = true;
     }
   }
-  return {_improve_done || _improve_failed, _last_snap_failed, (1 - _step_sz)*_step.norm()};
+  return {_improve_done || _improve_failed, _last_snap_failed, (1 - _step_sz)*_orig_dist};
 }
 
 bool Vertex::snap_to(Mat<3> target, Smooth_options smooth_opts) {
@@ -929,6 +929,8 @@ Element_shape::Element_shape(int nd, const Basis& b)
 , extruded_direction{Mesh_blocks::no_face}
 , is_new{false}
 , record{0}
+, uncertainty{0.}
+, snapping_problem{false}
 , _basis{&b}
 , _i_bf{6}
 , _bf(this)

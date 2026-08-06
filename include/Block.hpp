@@ -479,6 +479,7 @@ class Element_shape : public Block {
   bool is_new;
   int record;
   double uncertainty;
+  bool snapping_problem;
   Lock lock;
   Int index;
 

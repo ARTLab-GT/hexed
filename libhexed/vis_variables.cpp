@@ -14,7 +14,7 @@ void element(Namespace& space, Element& elem) {
   space.assign("wall_dimension", elem.wall_dimension());
   space.assign("has_wall", int(elem.has_wall()));
   space.assign("uncertainty", elem.uncertainty);
-  space.assign("snapping_problem", int(elem.snapping_problem));
+  space.assign("snapping_problem", int(elem.active_shape().snapping_problem));
   space.assign("is_deformed", int(elem.deformed()));
   space.assign("rms_residual", elem.residual);
   space.assign("tree_status", elem.tree->get_status());
