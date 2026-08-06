@@ -1103,6 +1103,7 @@ void Accessible_mesh::_fit_surface() {
     }
   };
 
+  // do the snapping for 2D
   auto edges_2d = _blocks.edges_2d();
   #pragma omp parallel for
   for (auto& edge : edges_2d) {
@@ -1112,6 +1113,8 @@ void Accessible_mesh::_fit_surface() {
       edge.snapping_problem = true;
     }
   }
+
+  // do the snapping for 3D
   auto faces_3d = _blocks.faces_3d();
   std::vector<next::Edge*> edges_3d;
   for (auto& face : faces_3d) {
@@ -1125,16 +1128,16 @@ void Accessible_mesh::_fit_surface() {
   for (next::Edge* edge : edges_3d) edge->reset();
   for (auto& face : faces_3d) face.reset();
   next::Vertex::Smooth_options minimum_options {.snap_ortho_tol = 0., .snap_edge_tol = 0.};
-  #define CHECK_QUALITY \
+  #define CHECK_QUALITY(message) \
     for (int i_elem = 0; i_elem < elem_view.size(); ++i_elem) { \
       auto& elem = elem_view[i_elem]; \
       if (!elem.active_shape().acceptable_quality(minimum_options)) { \
         visualize("default", "failed_mesh", 0.); \
         elem.active_shape().visualize("default", "bad_elem"); \
-        HEXED_THROW("Unacceptable quality before surface warping.") \
+        HEXED_THROW(message) \
       } \
     }
-  CHECK_QUALITY
+  CHECK_QUALITY("Unacceptable quality before surface warping.")
   for (next::Edge* edge : edges_3d) {
     if (!edge->glued()) {
       edge->reset();
@@ -1167,7 +1170,7 @@ void Accessible_mesh::_fit_surface() {
       }
     }
   }
-  CHECK_QUALITY
+  CHECK_QUALITY("Unacceptable quality after edge snapping.")
   // snap face interiors (if 3D) to surface
   #pragma omp parallel for
   for (auto& face : faces_3d) {
@@ -1182,6 +1185,7 @@ void Accessible_mesh::_fit_surface() {
       face.snapping_problem = face.snapping_problem || edge->snapping_problem;
     }
   }
+  CHECK_QUALITY("Unacceptable quality after face warping.")
   ++_stopwatch["update"]["fit surface"].work_units_completed;
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
@@ -1218,14 +1222,6 @@ void Accessible_mesh::_fit_surface() {
       vert.wall_distance = (vert.point({}) - resize(surf_geom->nearest_point(vert.point({})).point(), 3)).norm();
     }
   }
-  for (int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
-    auto& elem = elem_view[i_elem];
-    if (!elem.active_shape().acceptable_quality(minimum_options)) {
-      visualize("default", "failed_mesh", 0.);
-      elem.active_shape().visualize("default", "bad_elem");
-      HEXED_THROW("Unacceptable quality after surface warping.")
-    }
-  }
   _container.update_indices();
 }
 
@@ -1249,8 +1245,8 @@ void Accessible_mesh::_relax(std::vector<next::Vertex*>& mobile_verts, std::func
   for (next::Vertex* vert : mobile_verts) {
     vert->compute_gradient(_make_snap_function(vert), opts);
   }
-  for (int subsweep = 0;; ++subsweep) {
-    HEXED_ASSERT(subsweep < 100, "Failed to find an update that improves quality.")
+  while (true) {
+    bool failed;
     for (bool updated_neighbors : {false, true}) {
       for (bool done = false; !done;) {
         #pragma omp parallel for
@@ -1258,15 +1254,17 @@ void Accessible_mesh::_relax(std::vector<next::Vertex*>& mobile_verts, std::func
           vert->compute_improve(_make_snap_function(vert), opts);
         }
         done = true;
-        #pragma omp parallel for reduction(&&:done)
+        failed = true;
+        #pragma omp parallel for reduction(&&:done,failed)
         for (next::Vertex* vert : mobile_verts) {
           // can't combine these because of short-circuit evaluation
           bool d = vert->check_improve(updated_neighbors, opts);
           done = done && d;
+          failed = failed && vert->improve_failed();
         }
       }
     }
-    if (stop()) break;
+    if (failed || stop()) break;
     for (next::Vertex* vert : mobile_verts) vert->force_continue_improve();
   }
   _stopwatch["update"]["fit surface"]["optimization"]["relaxation"].work_units_completed += mobile_verts.size();

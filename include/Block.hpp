@@ -150,6 +150,7 @@ class Vertex : public Block {
   void compute_improve(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options);
   void force_continue_improve();
   bool check_improve(bool updated_neighbors, Smooth_options);
+  inline bool improve_failed() {return _improve_failed;}
   void init_snap(std::function<Mat<3>(Mat<3>)> get_target);
   inline int last_improve_iters() const {return _last_improve_iters;}
   void compute_snap();

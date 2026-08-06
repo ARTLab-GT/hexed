@@ -657,8 +657,18 @@ Edge::Edge(Vertex& vertex0, Vertex& vertex1, const Basis& b)
 
 std::vector<Element_shape*> Edge::dependent_elements() {
   std::vector<Element_shape*> depend;
+  // add `this`'s own element
   if (alive() && !glued()) depend.push_back(element());
+  // add elements of edges glued to `this`
   for (Edge* e : _glued.theirs()) if (e) if (e->alive()) depend.push_back(e->element());
+  // add elements with a vertex glued to `this`'s element
+  for (Vertex& v : element()->glued_verts()) {
+    for (Element_shape& elem : v.elements()) {
+      if (std::none_of(depend.begin(), depend.end(), [&elem](Element_shape* e){return e == &elem;})) {
+        depend.push_back(&elem);
+      }
+    }
+  }
   return depend;
 }
 
