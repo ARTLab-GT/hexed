@@ -579,7 +579,6 @@ void Accessible_mesh::_fit_surface() {
         }
       }
     }
-    visualize("default", "before_create");
     for (Int i_element = 0; i_element < elems_sz; ++i_element) {
       auto& elem = elem_view[i_element];
       for (int i_face = 0; i_face < 6; ++i_face) elem.face_record[i_face] = -1;
@@ -736,24 +735,9 @@ void Accessible_mesh::_fit_surface() {
         }
       }
     }
-    visualize("default", "before_reset");
-    _reset_for_vis();
-    visualize("default", "before_remember");
     for (Int i_element = 0; i_element < elem_view.size(); ++i_element) {
       elem_view[i_element].remember_pos();
     }
-    {
-      std::string file_name = "doomed_only";
-      std::string format = "default";
-      std::vector<next::Element_shape*> shapes;
-      auto& elems = elements();
-      for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-        if (elems[i_elem].has_shape() && elems[i_elem].record == 2) shapes.push_back(&elems[i_elem].shape());
-      }
-      auto seq = next::Sequence<next::Element_shape*>::vector_view(shapes).dereference<const next::Block&>();
-      next::Block::visualize(format, file_name, seq, _basis.boundary(), 0.);
-    }
-    visualize("default", "before_destruction");
     for (Int i_element = 0; i_element < elem_view.size(); ++i_element) {
       if (elem_view[i_element].record == 2) {
         elem_view[i_element].destroy_shape();
@@ -763,7 +747,6 @@ void Accessible_mesh::_fit_surface() {
     // purge deleted objects
     _blocks.verts();
     _blocks.boundary_sides();
-    visualize("default", "before_connection");
     Int cons_sz = _neighbor_cons[1].size();
     Int face_refs_sz = _face_refs.size();
     // replace existing connections
@@ -876,7 +859,6 @@ void Accessible_mesh::_fit_surface() {
       }
     }
   }
-  visualize("default", "test", 0);
 
   #pragma omp parallel for
   for (auto& vert : all_verts) {
@@ -3644,28 +3626,12 @@ void Accessible_mesh::visualize(std::string format, std::string file_name, doubl
   printers::log("start Accessible_mesh::visualize\n");
   std::string rank_str = is_distributed() ? str_cat("_rank", world_rank()) : "";
   std::vector<next::Element_shape*> shapes;
-  std::vector<std::unique_ptr<next::Edge>> real_glued;
-  std::vector<std::unique_ptr<next::Edge>> fake_glued;
   auto& elems = elements();
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    if (elems[i_elem].has_shape()) {
-      shapes.push_back(&elems[i_elem].shape());
-      for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-        next::Vertex* vert = &shapes.back()->vertex(i_vert);
-        if (vert->glued()) real_glued.push_back(std::make_unique<next::Edge>(*vert, *vert, _basis));
-        if (elems[i_elem].fake_shape()) {
-          vert = &elems[i_elem].fake_shape()->vertex(i_vert);
-          if (vert->glued()) fake_glued.push_back(std::make_unique<next::Edge>(*vert, *vert, _basis));
-        }
-      }
-    }
+    if (elems[i_elem].has_shape()) shapes.push_back(&elems[i_elem].shape());
   }
   auto seq = next::Sequence<next::Element_shape*>::vector_view(shapes).dereference<const next::Block&>();
   next::Block::visualize(format, file_name + rank_str, seq, _basis.boundary(), time);
-  auto seq_real = next::Sequence<std::unique_ptr<next::Edge>&>::vector_view(real_glued).dereference<const next::Block&>();
-  next::Block::visualize(format, file_name + "_real_glued_verts" + rank_str, seq_real, time);
-  auto seq_fake = next::Sequence<std::unique_ptr<next::Edge>&>::vector_view(fake_glued).dereference<const next::Block&>();
-  next::Block::visualize(format, file_name + "_fake_glued_verts" + rank_str, seq_fake, time);
   printers::log("end Accessible_mesh::visualize\n");
 }
 
