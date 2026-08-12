@@ -367,7 +367,7 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_o
     _last_grad = resize(finite_diff.gradient, 3);
     _step = resize(hessian.colPivHouseholderQr().solve(-finite_diff.gradient), 3);
     double norm = _step.norm();
-    double max_step = ns*state.worst_edge;
+    double max_step = ns;
     if (norm > max_step) _step *= max_step/norm;
     _grad_step = -.2*max_step*_last_grad.normalized();
     if (!(_step.dot(_last_grad) < 0.)) _step = _grad_step;
@@ -395,11 +395,7 @@ void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, std::func
     diff *= (dist - _orig_dist)/dist;
     _pos += diff;
   }
-  //Mat<3> new_target = get_target(_pos);
-  //double new_dist = (new_target - _pos).norm();
-  //HEXED_ASSERT(new_dist < _orig_dist + 1e-10*nominal_size(),
-  //             str_cat("Distance increased: ", _pos, target, new_target, " ", orig_dist, " ", dist, " ", new_dist))
-  if (_step_sz < 1e-2) {
+  if (_step_sz < 1e-3) {
     _pos = _orig_pos;
     _improve_failed = true;
     _last_step_rejected = true;
@@ -446,10 +442,6 @@ void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options 
 void Vertex::compute_snap() {
   if (_improve_done || _improve_failed) return;
   _pos = _orig_pos + _step_sz*_step;
-  //Mat<3> new_target = get_target(_pos);
-  //double new_dist = (new_target - _pos).norm();
-  //HEXED_ASSERT(new_dist < _orig_dist + 1e-10*nominal_size(),
-  //             str_cat("Distance increased: ", _pos, new_target, " ", orig_dist, " ", new_dist))
   if (_step_sz < 1e-2) {
     _improve_failed = true;
     _step_sz = 0;
@@ -459,19 +451,32 @@ void Vertex::compute_snap() {
 }
 
 Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options smooth_opts) {
+  bool orig_within = false;
   if (!_improve_failed) {
     auto state = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
     bool within_tol = state.worst_ortho > smooth_opts.snap_ortho_tol && state.worst_edge > smooth_opts.snap_edge_tol;
+    orig_within = _orig_dist < surface_tol*nominal_size();
     // including the `_orig_dist` check ensures that if a quality improvement step
     // violates the snapping tolerance for a vertex already on the surface (but keeps the vertex on the surface)
     // it won't mark the vertex as a failed snap
-    _improve_done = state.feasible && (_orig_dist < surface_tol*nominal_size() || within_tol);
+    _improve_done = state.feasible && (orig_within || within_tol);
     if (!_improve_done) {
       _step_sz /= 3;
       _last_snap_failed = true;
     }
   }
-  return {_improve_done || _improve_failed, _last_snap_failed, _orig_dist - _step_sz*_step.norm()};
+  return {_improve_done || _improve_failed, _last_snap_failed, !orig_within && !_improve_failed,
+          _orig_dist - _step_sz*_step.norm()};
+}
+
+void Vertex::check_distance(std::function<Mat<3>(Mat<3>)> get_target, std::function<Mat<3>(Mat<3>)> de_intersect) {
+  double ns = nominal_size();
+  double diff = (de_intersect(_pos) - _pos).norm();
+  HEXED_ASSERT(diff < 1e-3*ns, "Surface-to-non-surface vertex connection intersects geometry.")
+  Mat<3> target = get_target(_pos);
+  diff = (target - _pos).norm();
+  HEXED_ASSERT(diff < _orig_dist + 1e-3*ns,
+               str_cat("Vertex distance increased from ", _orig_dist, " to ", diff, " (",  _step, " ", _step_sz, " ", _pos, _orig_pos, target, get_target(_orig_pos), ")."))
 }
 
 bool Vertex::snap_to(Mat<3> target, Smooth_options smooth_opts) {

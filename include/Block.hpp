@@ -158,9 +158,11 @@ class Vertex : public Block {
   struct Snap_result {
     bool done;
     bool failed;
+    bool progress;
     double distance;
   };
   Snap_result check_snap(bool updated_neighbors, Smooth_options);
+  void check_distance(std::function<Mat<3>(Mat<3>)> get_target, std::function<Mat<3>(Mat<3>)> de_intersect);
   inline bool last_snap_failed() const {return _last_snap_failed;}
   inline bool last_step_rejected() const {return _last_step_rejected;}
   inline Mat<3> last_grad() const {return _last_grad;}

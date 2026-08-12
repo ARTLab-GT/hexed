@@ -192,22 +192,23 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos) {
     next::Vertex* surf_vert = nullptr;
     for (auto& n : vert.neighbors()) if (n) if (n->is_surface() && n->mobile()) surf_vert = n;
     if (surf_vert) if (surf_vert->snapped_edge >= 0 && surf_vert->snapped_endpoint == -1) {
-      bool failed_neighbor = false;
-      for (next::Vertex* n : surf_vert->neighbors()) if (n) {
-        failed_neighbor = failed_neighbor || (n->is_surface() && n->mobile() && n->snapped_edge < 0 &&
-                                              n->last_snap_failed());
-      }
-      if (failed_neighbor) {
-        Int i_edge = surf_vert->snapped_edge;
-        auto& edge = surf_geom->edges()[i_edge];
+      Int i_edge = surf_vert->snapped_edge;
+      auto& edge = surf_geom->edges()[i_edge];
+      Mat<3> nom_pos = vert.nominal_position();
+      double nom_arg_nearest = edge.arg_nearest_point(nom_pos);
+      Mat<3> nom_nearest = edge.point(nom_arg_nearest);
+      Mat<3> nom_tangent = edge.tangent_average(nom_arg_nearest).normalized();
+      Mat<3> tangent_target = nom_nearest - .01*(nom_pos - nom_nearest).norm()*nom_tangent;
+      if (surf_geom->intersections(resize(nom_pos, params.n_dim),
+                                   resize(tangent_target, params.n_dim), false).empty()) {
         double nearest = edge.arg_nearest_point(pos);
         Mat<3> tangent = edge.tangent_average(nearest).normalized();
         double radius = edge.tangent_radius(nearest);
         Mat<3> diff = edge.point(nearest) - pos;
-        double dot = diff.dot(tangent);
+        double dot = std::abs(diff.dot(tangent));
         Mat<3> orth_diff = diff - dot*tangent;
         if (orth_diff.norm() > radius*dot) {
-          pos += (orth_diff.norm() - radius*dot)*orth_diff.normalized();
+          pos = _de_intersect(vert, pos + (orth_diff.norm() - radius*dot)*orth_diff.normalized());
         }
       }
     }
@@ -1272,6 +1273,11 @@ void Accessible_mesh::_relax(std::vector<next::Vertex*>& mobile_verts, std::func
     if (failed || stop()) break;
     for (next::Vertex* vert : mobile_verts) vert->force_continue_improve();
   }
+  #pragma omp parallel for
+  for (next::Vertex* vert : mobile_verts) {
+    auto de_intersect = [this, vert](Mat<3> pos){return _de_intersect(*vert, pos);};
+    vert->check_distance(_make_snap_function(vert), de_intersect);
+  }
   _stopwatch["update"]["fit surface"]["optimization"]["relaxation"].work_units_completed += mobile_verts.size();
 }
 
@@ -1311,6 +1317,7 @@ void Accessible_mesh::_optimize() {
   // randomize the order of vertices to reduce the probability that one thread gets all the most expensive ones
   std::shuffle(mobile_verts.begin(), mobile_verts.end(), math::global_random_generator);
   Int snaps_failed = mobile_verts.size();
+  Int made_progress = 0;
   double total_dist = 0;
   Stopwatch watch;
   watch.start();
@@ -1328,7 +1335,7 @@ void Accessible_mesh::_optimize() {
   }
   double starting_objective = objective;
   double old_objective;
-  for (Int i_relax = 0, last_failed_iter = 0; i_relax < 300; ++i_relax) {
+  for (Int i_relax = 0, last_progress_iter = 0; i_relax < 500; ++i_relax) {
     old_objective = objective;
     //visualize("default", "elem_mesh" + to_string(i_relax), (double)i_relax);
     auto stop = [&]()->bool {
@@ -1345,9 +1352,9 @@ void Accessible_mesh::_optimize() {
     double total_improve_iters = 0;
     int max_improve_iters = 0;
     #pragma omp parallel for reduction(+:total_improve_iters) reduction(max:max_improve_iters)
-    for (auto& vert : verts) {
-      total_improve_iters += vert.last_improve_iters();
-      max_improve_iters = std::max(max_improve_iters, vert.last_improve_iters());
+    for (next::Vertex* vert : mobile_verts) {
+      total_improve_iters += vert->last_improve_iters();
+      max_improve_iters = std::max(max_improve_iters, vert->last_improve_iters());
     }
     #pragma omp parallel for
     for (next::Vertex* vert : mobile_verts) {
@@ -1359,12 +1366,14 @@ void Accessible_mesh::_optimize() {
         for (next::Vertex* vert : mobile_verts) vert->compute_snap();
         done = true;
         snaps_failed = 0;
+        made_progress = 0;
         total_dist = 0;
-        #pragma omp parallel for reduction(&&:done) reduction(+:snaps_failed,total_dist)
+        #pragma omp parallel for reduction(&&:done) reduction(+:snaps_failed,made_progress,total_dist)
         for (next::Vertex* vert : mobile_verts) {
           auto result = vert->check_snap(updated_neighbors, _smooth_opts);
           done = done && result.done;
           snaps_failed += result.failed;
+          made_progress += result.progress;
           total_dist += result.distance;
         }
       }
@@ -1372,9 +1381,11 @@ void Accessible_mesh::_optimize() {
     double total_snap_iters = 0;
     int max_snap_iters = 0;
     #pragma omp parallel for reduction(+:total_snap_iters) reduction(max:max_snap_iters)
-    for (auto& vert : verts) {
-      total_snap_iters += vert.last_improve_iters();
-      max_snap_iters = std::max(max_snap_iters, vert.last_improve_iters());
+    for (next::Vertex* vert : mobile_verts) {
+      total_snap_iters += vert->last_improve_iters();
+      max_snap_iters = std::max(max_snap_iters, vert->last_improve_iters());
+      auto de_intersect = [this, vert](Mat<3> pos){return _de_intersect(*vert, pos);};
+      vert->check_distance(_make_snap_function(vert), de_intersect);
     }
     {
       Stopwatch_tree::Starter sw_assess(_stopwatch["update"]["fit surface"]["optimization"]["relaxation"]);
@@ -1402,8 +1413,8 @@ void Accessible_mesh::_optimize() {
       last_time += .1;
       printers::info.print(false, true, message);
     }
-    if (snaps_failed) last_failed_iter = i_relax;
-    if (i_relax >= last_failed_iter + 50) break;
+    if (made_progress) last_progress_iter = i_relax;
+    if (i_relax >= last_progress_iter + 50) break;
   }
   printers::info.print(false, true, message);
   printers::info("\n");
