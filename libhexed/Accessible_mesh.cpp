@@ -869,7 +869,7 @@ void Accessible_mesh::_fit_surface() {
     vert.record.clear();
   }
   purge();
-  _offset_vertices(.01, true);
+  _offset_vertices(_edge_offset, true);
 
   { // add another layer of extruded elements to improve mesh quality on sharp edges
     auto& elem_list = _dereferenced_elems[1];
@@ -1443,7 +1443,8 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 , _stopwatch("mesh")
 , _turb{turb}
 , _is_distributed{false}
-, buffer_dist{1.2*std::sqrt(params.n_dim)/2} // if you're getting snapping problems, try multiplying this by 2
+, _edge_offset{.01}
+, buffer_dist{std::sqrt(params.n_dim)/2} // if you're getting snapping problems, try multiplying this by 2
 {
   _stopwatch.emplace("adapt", "adaptation");
   _stopwatch["adapt"].emplace("plan", "adaptation");
@@ -1943,7 +1944,7 @@ void Accessible_mesh::set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>> b
 
 bool Accessible_mesh::intersects_surface(Tree* t) {
   if (!_has_surface) return false;
-  return !surf_geom->nearest_point(t->center(), buffer_dist*t->nominal_size()).empty();
+  return surf_geom->intersects_cube(t->center(), t->nominal_size()*(1 + 2*_edge_offset));
 }
 
 bool Accessible_mesh::is_surface(Tree* t) {
@@ -3077,7 +3078,13 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
       }
     }
     // incremental flood fill
+    int i_sweep = 0;
     do {
+      #pragma omp parallel for
+      for (auto& vert : _blocks.verts()) {
+        vert.set_pos(vert.nominal_position());
+      }
+      visualize("default", str_cat("flood_fill_sweep", i_sweep), i_sweep, true);
       changed = false;
       // synchronize refinement level of surface elements with their non-surface neighbors
       for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
@@ -3128,7 +3135,13 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
           }
         }
       }
+      ++i_sweep;
     } while (changed);
+    #pragma omp parallel for
+    for (auto& vert : _blocks.verts()) {
+      vert.set_pos(vert.nominal_position());
+    }
+    visualize("default", str_cat("flood_fill_sweep", i_sweep), i_sweep, true);
     // ref level smoothing: refine elements to satisfy solver requirements on neighbors
     do {
       changed = false;
@@ -3652,13 +3665,14 @@ void Accessible_mesh::visualize_deformed(std::string format, std::string file_na
   }
 }
 
-void Accessible_mesh::visualize(std::string format, std::string file_name, double time) {
+void Accessible_mesh::visualize(std::string format, std::string file_name, double time, bool use_record) {
   printers::log("start Accessible_mesh::visualize\n");
   std::string rank_str = is_distributed() ? str_cat("_rank", world_rank()) : "";
   std::vector<next::Element_shape*> shapes;
   auto& elems = elements();
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    if (elems[i_elem].has_shape()) shapes.push_back(&elems[i_elem].shape());
+    Element& elem = elems[i_elem];
+    if ((!use_record || elem.record != 2) && elem.has_shape()) shapes.push_back(&elem.shape());
   }
   auto seq = next::Sequence<next::Element_shape*>::vector_view(shapes).dereference<const next::Block&>();
   next::Block::visualize(format, file_name + rank_str, seq, _basis.boundary(), time);

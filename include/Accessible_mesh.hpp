@@ -45,6 +45,7 @@ class Accessible_mesh : public Mesh {
   Turbulence_model _turb;
   bool _is_distributed;
   next::Vertex::Smooth_options _smooth_opts;
+  double _edge_offset;
   int _n_offsets = 0;
 
   // masked sequences
@@ -201,7 +202,7 @@ class Accessible_mesh : public Mesh {
   void write(std::string file_name) override;
   void export_polymesh(std::string dir_name) override;
   void visualize_deformed(std::string format, std::string file_name, double time = 0);
-  void visualize(std::string format, std::string file_name, double time = 0) override;
+  void visualize(std::string format, std::string file_name, double time = 0, bool use_record = false);
   inline const Stopwatch_tree& stopwatch_tree() const override {return _stopwatch;}
   void balance_load(int n_target_procs = 0) override;
 };

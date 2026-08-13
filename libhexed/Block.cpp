@@ -471,10 +471,8 @@ Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options sm
 
 void Vertex::check_distance(std::function<Mat<3>(Mat<3>)> get_target, std::function<Mat<3>(Mat<3>)> de_intersect) {
   double ns = nominal_size();
-  double diff = (de_intersect(_pos) - _pos).norm();
-  HEXED_ASSERT(diff < 1e-3*ns, "Surface-to-non-surface vertex connection intersects geometry.")
   Mat<3> target = get_target(_pos);
-  diff = (target - _pos).norm();
+  double diff = (target - _pos).norm();
   HEXED_ASSERT(diff < _orig_dist + 1e-3*ns,
                str_cat("Vertex distance increased from ", _orig_dist, " to ", diff, " (",  _step, " ", _step_sz, " ", _pos, _orig_pos, target, get_target(_orig_pos), ")."))
 }

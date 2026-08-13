@@ -19,8 +19,7 @@ class Simplex_geom_nd : public Surface_geom {
   //! \details Only for 3D. For 2D, does nothing.
   virtual void visualize(std::string format, std::string file_name) = 0;
   virtual Intersections simplex_intersections(Mat<> point0, Mat<> point1) = 0;
-
-  protected:
+  bool intersects_cube(Mat<3> center, double size) override;
 };
 
 /*! \brief Represents discrete geometry composed of [simplices](https://en.wikipedia.org/wiki/Simplex).

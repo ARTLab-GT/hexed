@@ -281,6 +281,7 @@ class Trimmed_surface {
    */
   Nearest_point<3> nearest_point(Mat<3> point, double max_dist) const;
   std::vector<double> intersections(Mat<3, 2> endpoints, bool high_prec = true) const;
+  bool intersects_cube(Mat<3> center, double size) const;
   Mat<3> normal(Mat<2> params) const;
   Mat<3> point(Mat<2> params) const;
   Mat<3, 2> bounding_box() const;
@@ -293,6 +294,7 @@ class Trimmed_surface {
                           bool check_inside) const;
   void _recursive_intersections(std::vector<double>&, Mat<3> start, Mat<3> diff,
                                 Int i_start, Int j_start, Int level, bool high_prec) const;
+  bool _recursive_intersects_cube(Mat<3> center, double size, Int i_start, Int j_start, Int level) const;
   void _evaluate_excession(Int i_start, Int j_start, Int n_panel);
   Mat<2> _nearest_params(Mat<3> point, double dist_guess) const;
   Int _n_div_min;
@@ -337,6 +339,7 @@ class Geom_2d : public Surface_geom {
   void visualize(std::string format, std::string file_name, Int n_div = 100);
   Nearest_point<dyn> nearest_point(Mat<> point, double max_distance = huge, double distance_guess = huge) override;
   std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_prec = true) override;
+  bool intersects_cube(Mat<3> center, double size) override;
   next::Sequence<Mat<3>> points() override;
   private:
   std::vector<std::unique_ptr<Parametric<1>>> _curves;
@@ -382,9 +385,11 @@ class Geom_3d : public Surface_geom {
    *   This can be a good way to debug the distance calculations, assuming the geometry is correct.
    */
   void visualize(std::string format, std::string file_name,
-                 Int n_div = 100, bool vis_volume = true, Mat<3, 2> bounds = Mat<3>::Ones()*Mat<2>::Unit(1).transpose());
+                 Int n_div = 100, bool vis_volume = true,
+                 Mat<3, 2> bounds = Mat<3>::Ones()*Mat<2>::Unit(1).transpose());
   Nearest_point<dyn> nearest_point(Mat<> point, double max_distance = huge, double distance_guess = huge) override;
   std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_prec = true) override;
+  bool intersects_cube(Mat<3> center, double size) override;
   next::Sequence<const Geom_edge&> edges() override;
   next::Sequence<const Trimmed_surface&> surfaces();
   private:
