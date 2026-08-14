@@ -1406,7 +1406,7 @@ void Accessible_mesh::_optimize() {
       last_time += .1;
       printers::info.print(false, true, message);
     }
-    if (made_progress) last_progress_iter = i_relax;
+    if (made_progress && snaps_failed) last_progress_iter = i_relax;
     if (i_relax >= last_progress_iter + 50) break;
   }
   printers::info.print(false, true, message);
@@ -2319,11 +2319,14 @@ void Accessible_mesh::delete_bad_extrusions() {
           }
           // marks whichever of the provided elements is closer to the geometry for deletion
           auto delete_one = [&](Element* elem0, Element* elem1) {
+            if (elem0->record == 3 || elem1->record == 3) return;
             std::array<Element*, 2> both {elem0, elem1};
             std::array<double, 2> dist;
             for (int i : {0, 1}) {
-              Mat<> center = elem.tree->center();
-              dist[i] = (center - surf_geom->nearest_point(center, huge, 2*elem.tree->nominal_size()).point()).norm();
+              Mat<> center = both[i]->tree->center();
+              double sz = both[i]->tree->nominal_size();
+              // rough approximation to the distance of the farthest vertex from the surface
+              dist[i] = (center - surf_geom->nearest_point(center, huge, 2*sz).point()).norm() + sz/2;
             }
             both[dist[1] < dist[0]]->record = 3;
             changed = true;
@@ -3075,14 +3078,19 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
                   refine_set_status(neighbor);
                 } else if (neighbor->refinement_level() < elem.refinement_level()) {
                   int min_rl = std::numeric_limits<int>::max();
-                  bool opposite = false;
-                  for (int j_face = 0; j_face < 2*params.n_dim; ++j_face) {
-                    for (auto n : neighbor_info.find_neighbors(j_face)) {
-                      if (exists(n.address())) {
-                        min_rl = std::min(min_rl, n->ref_level().extreme(0));
-                        opposite = opposite || j_face == i_face;
-                      }
+                  for (int i_direction = 1; i_direction < math::pow(3, params.n_dim); ++i_direction) {
+                    Array<int> direction({params.n_dim});
+                    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+                      int dir = i_direction/math::pow(3, i_dim)%3;
+                      direction[i_dim] = (dir == 2) ? -1 : dir;
                     }
+                    for (auto n : neighbor_info.find_neighbors(direction)) {
+                      if (exists(n.address())) min_rl = std::min(min_rl, n->ref_level().extreme(0));
+                    }
+                  }
+                  bool opposite = false;
+                  for (auto n : neighbor_info.find_neighbors(i_face)) {
+                    opposite = opposite || exists(n.address());
                   }
                   if (opposite || neighbor->refinement_level() < min_rl) {
                     changed = true;
