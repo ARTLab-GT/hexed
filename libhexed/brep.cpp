@@ -945,7 +945,7 @@ bool Trimmed_surface::_recursive_intersects_cube(Mat<3> center, double size, Int
   radius = std::sqrt(radius);
   radius += _excession(std::min(_levels, level))[0]*(radius + _excession_epsilon[0]);
   // if the entire panel is definitively not inside the trimming region, then return false
-  if (!is_inside({(i_start + .5)*n_panel*_sz_max, (j_start + .5)*n_panel*_sz_max})) {
+  if (!is_inside({(i_start + n_panel/2)*_sz_max, (j_start + n_panel/2)*_sz_max})) {
     // if the center is outside and all the trimming curves are more than `radius` away,
     // then the entire panel is outside.
     bool within_radius = false;
