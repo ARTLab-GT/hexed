@@ -99,6 +99,7 @@ Vertex::Vertex(Mat<3> pos, int row_size)
 , snapped_point{-1}
 , snapped_edge{-1}
 , snapped_endpoint{-1}
+, snapping_problem{false}
 , incompatible_snap{false}
 , wall_distance{0.}
 , _pos{pos}

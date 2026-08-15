@@ -332,6 +332,7 @@ class Tree : public Mortal {
   Reciprocal_ptr<Tree, Element> elem;
   //! \brief As the name implies, used to store whatever random information you want
   std::vector<int> misc_data;
+  bool needs_refine;
 
   //! \name basic instance information
   //!\{
