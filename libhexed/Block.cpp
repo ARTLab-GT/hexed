@@ -440,6 +440,20 @@ void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options 
   }
 }
 
+void Vertex::limit_snap() {
+  if (_orig_dist < surface_tol*nominal_size()) return;
+  for (Vertex* n : neighbors()) {
+    if ((n->snapped_point >= 0 && snapped_point < 0) ||
+        (n->snapped_endpoint >= 0 && snapped_endpoint < 0) ||
+        (n->snapped_edge >= 0 && snapped_edge < 0)) {
+      if (n->_orig_dist > surface_tol*n->nominal_size()) {
+        _step_sz = std::min(_step_sz, std::max(0., (_orig_dist - n->_orig_dist)/_orig_dist));
+        _last_snap_failed = true;
+      }
+    }
+  }
+}
+
 void Vertex::compute_snap() {
   if (_improve_done || _improve_failed) return;
   _pos = _orig_pos + _step_sz*_step;
@@ -509,7 +523,8 @@ int Vertex::n_elements() const {
       for (int i_vert = 0; i_vert < nv; ++i_vert) { \
         CONST Vertex* vert = &elem->vertex(i_vert); \
         for (int stride = 1; stride < nv; stride *= 2) { \
-          if (i_this - i_vert == stride*(2*(i_this/stride%2) - 1) && std::find(n.begin(), n.end(), vert) == n.end()) { \
+          if (i_this - i_vert == stride*(2*(i_this/stride%2) - 1) \
+              && std::find(n.begin(), n.end(), vert) == n.end()) { \
             n.push_back(vert); \
           } \
         } \

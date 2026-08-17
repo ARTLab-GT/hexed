@@ -192,6 +192,7 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos) {
     next::Vertex* surf_vert = nullptr;
     for (auto& n : vert.neighbors()) if (n) if (n->is_surface() && n->mobile()) surf_vert = n;
     if (surf_vert) if (surf_vert->snapped_edge >= 0 && surf_vert->snapped_endpoint == -1) {
+      #if 0
       Int i_edge = surf_vert->snapped_edge;
       auto& edge = surf_geom->edges()[i_edge];
       Mat<3> nom_pos = vert.nominal_position();
@@ -211,6 +212,7 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos) {
           pos = _de_intersect(vert, pos + (orth_diff.norm() - radius*dot)*orth_diff.normalized());
         }
       }
+      #endif
     }
   } else if (vert.record[2*params.n_dim]) {
     if (vert.snapped_point >= 0) {
@@ -1358,6 +1360,10 @@ void Accessible_mesh::_optimize() {
     #pragma omp parallel for
     for (next::Vertex* vert : mobile_verts) {
       vert->init_snap(_make_snap_function(vert), _smooth_opts);
+    }
+    #pragma omp parallel for
+    for (next::Vertex* vert : mobile_verts) {
+      vert->limit_snap();
     }
     for (bool updated_neighbors : {false, true}) {
       for (bool done = false; !done;) {
@@ -2950,8 +2956,10 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
       elem.record = 0;
       if (refine_criterion(elem)) {
         action_needed = true;
+        Mat<3> center = elem.active_shape().vertex_center();
         for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-          Tree* t = _tree->find_leaf(elem.active_shape().vertex(i_vert).point({}));
+          Mat<3> p = .9*elem.active_shape().vertex(i_vert).point({}) + .1*center;
+          Tree* t = _tree->find_leaf(p);
           if (t) {
             t->needs_refine = true;
             t->info().visualize("default", str_cat("refine_tree", i_refine));
