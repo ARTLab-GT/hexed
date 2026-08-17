@@ -47,6 +47,7 @@ class Accessible_mesh : public Mesh {
   next::Vertex::Smooth_options _smooth_opts;
   double _edge_offset;
   int _n_offsets = 0;
+  int _n_optimization = 0;
 
   // masked sequences
   template <typename view_t, typename storage_t>

@@ -1334,7 +1334,9 @@ void Accessible_mesh::_optimize() {
   double old_objective;
   for (Int i_relax = 0, last_progress_iter = 0; i_relax < 500; ++i_relax) {
     old_objective = objective;
-    //visualize("default", "elem_mesh" + to_string(i_relax), (double)i_relax);
+    if (i_relax%10 == 0) {
+      visualize("default", str_cat("optimization", _n_optimization, "iter", i_relax), (double)i_relax);
+    }
     auto stop = [&]()->bool {
       objective = 0;
       #pragma omp parallel for reduction(+:objective)
@@ -1414,6 +1416,7 @@ void Accessible_mesh::_optimize() {
   printers::info.print(false, true, message);
   printers::info("\n");
   ++_stopwatch["update"]["fit surface"]["optimization"].work_units_completed;
+  ++_n_optimization;
 }
 
 Storage_params incr_res_cache(Storage_params params) {
