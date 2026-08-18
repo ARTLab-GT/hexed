@@ -1367,10 +1367,6 @@ void Accessible_mesh::_optimize() {
     for (next::Vertex* vert : mobile_verts) {
       vert->init_snap(_make_snap_function(vert), _smooth_opts);
     }
-    #pragma omp parallel for
-    for (next::Vertex* vert : mobile_verts) {
-      vert->limit_snap();
-    }
     for (bool updated_neighbors : {false, true}) {
       for (bool done = false; !done;) {
         #pragma omp parallel for
@@ -2998,10 +2994,35 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
       tree.needs_refine = false;
     };
     _container.traverse([](Tree&){}, do_refine);
-    while (smooth_refinement()) {}
     // incremental flood fill
     for (bool changed = true; changed;) {
       changed = false;
+      // synchronize refinement level of surface elements with their non-surface neighbors
+      for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+        auto& elem = elems[i_elem];
+        if (exists(elem.tree.get())) {
+          elem.tree->set_status(1);
+          for (int i_face = 0; i_face < 2*nd; ++i_face) {
+            auto neighbor_info = elem.tree->info().find_neighbor(compute_direction(nd, i_face));
+            if (neighbor_info) {
+              Tree* neighbor = &neighbor_info.address().local();
+              if (!exists(neighbor)) {
+                if (neighbor->refinement_level() < elem.refinement_level()) {
+                  bool opposite = false;
+                  for (auto n : neighbor_info.find_neighbors(i_face)) {
+                    opposite = opposite || exists(n.address());
+                  }
+                  if (opposite) {
+                    changed = true;
+                    refine_set_status(neighbor);
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      while (smooth_refinement()) {}
       for (bool is_deformed : {0, 1}) {
         auto& elem_view = _dereferenced_elems[is_deformed];
         int sz = elem_view.size();
