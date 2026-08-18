@@ -258,7 +258,8 @@ class Quality_computation_general {
       double orth = point_jac(all, i_dim).dot(nrml)/spacing;
       result.worst_ortho = std::min(result.worst_ortho, orth);
       result.worst_spacing = std::min(result.worst_spacing, spacing);
-      double point_obj = 1/(orth*orth) + spacing*spacing + math::pow(.1/spacing, 3);
+      double point_obj = 1/math::pow(orth - smooth_opts.ortho_tol, 2)
+                         + spacing*spacing + math::pow(.1/(spacing - smooth_opts.edge_tol), 2);
       result.objective += point_obj;
     }
     return result;
@@ -331,7 +332,8 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimiz
   state.objective += result.objective;
   state.worst_ortho = std::min(state.worst_ortho, result.worst_ortho);
   state.worst_edge = std::min(state.worst_edge, result.worst_spacing);
-  state.feasible = state.feasible && result.worst_ortho > 0 && result.worst_spacing > 0;
+  state.feasible = state.feasible && result.worst_ortho > smooth_opts.ortho_tol &&
+                   result.worst_spacing > smooth_opts.edge_tol;
 }
 
 void Vertex::init_improve() {
@@ -428,8 +430,8 @@ void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options 
   double ns = nominal_size();
   _improve_done = false;
   auto state = _compute_state(smooth_opts, true, false, false, 0.);
-  _last_snap_failed = (state.worst_ortho <= smooth_opts.snap_ortho_tol ||
-                       state.worst_edge <= smooth_opts.snap_edge_tol) && _orig_dist > surface_tol*ns;
+  _orig_obj = state.objective;
+  _last_snap_failed = false;
   _improve_failed = _last_snap_failed;
   _step_sz = !_last_snap_failed;
   _last_improve_iters = 0;
@@ -469,12 +471,8 @@ Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options sm
   bool orig_within = false;
   if (!_improve_failed) {
     auto state = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
-    bool within_tol = state.worst_ortho > smooth_opts.snap_ortho_tol && state.worst_edge > smooth_opts.snap_edge_tol;
-    orig_within = _orig_dist < surface_tol*nominal_size();
-    // including the `_orig_dist` check ensures that if a quality improvement step
-    // violates the snapping tolerance for a vertex already on the surface (but keeps the vertex on the surface)
-    // it won't mark the vertex as a failed snap
-    _improve_done = state.feasible && (orig_within || within_tol);
+    bool within_tol = state.feasible && state.objective < std::min(10*_orig_obj, 1e10);
+    _improve_done = state.feasible && within_tol;
     if (!_improve_done) {
       _step_sz /= 3;
       _last_snap_failed = true;
@@ -490,15 +488,6 @@ void Vertex::check_distance(std::function<Mat<3>(Mat<3>)> get_target, std::funct
   double diff = (target - _pos).norm();
   HEXED_ASSERT(diff < _orig_dist + 1e-3*ns,
                str_cat("Vertex distance increased from ", _orig_dist, " to ", diff, " (",  _step, " ", _step_sz, " ", _pos, _orig_pos, target, get_target(_orig_pos), ")."))
-}
-
-bool Vertex::snap_to(Mat<3> target, Smooth_options smooth_opts) {
-  Mat<3> orig_pos = unwarped_point();
-  set_pos(target);
-  _Optimization_state state = _compute_state(smooth_opts);
-  bool feasible = state.worst_ortho > smooth_opts.snap_ortho_tol && state.worst_edge > smooth_opts.snap_edge_tol;
-  if (!feasible) set_pos(orig_pos);
-  return feasible;
 }
 
 math::Objective_finite_diff::Objective_sample Vertex::objective(Element_shape& shape, Smooth_options smooth_opts) {
@@ -1131,8 +1120,8 @@ bool Element_shape::acceptable_quality(Vertex::Smooth_options smooth_opts) const
       for (int j_dim = 0; j_dim < nd; ++j_dim) point_jac(i_dim, j_dim) = jacobian(i_dim)(j_dim)[i_point];
     }
     auto result = Quality_computation_general::compute_point(smooth_opts, point_jac, nd);
-    feasible = feasible && result.worst_ortho > smooth_opts.snap_ortho_tol
-                        && result.worst_spacing > smooth_opts.snap_edge_tol;
+    feasible = feasible && result.worst_ortho > smooth_opts.ortho_tol
+                        && result.worst_spacing > smooth_opts.edge_tol;
   }
   return feasible;
 }

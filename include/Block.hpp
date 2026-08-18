@@ -141,8 +141,8 @@ class Vertex : public Block {
   Mat<3> nominal_position() const;
   bool mobile() const;
   struct Smooth_options {
-    double snap_ortho_tol = 1e-2;
-    double snap_edge_tol = 1e-2;
+    double ortho_tol = 1e-2;
+    double edge_tol = 1e-2;
     Stopwatch_tree* stopwatch = nullptr;
   };
   void init_improve();
@@ -167,7 +167,6 @@ class Vertex : public Block {
   inline bool last_snap_failed() const {return _last_snap_failed;}
   inline bool last_step_rejected() const {return _last_step_rejected;}
   inline Mat<3> last_grad() const {return _last_grad;}
-  bool snap_to(Mat<3> target, Smooth_options);
   static math::Objective_finite_diff::Objective_sample objective(Element_shape& elem, Smooth_options);
   int n_elements() const; //!< \brief The number of elements sharing this vertex
   inline bool is_surface() const {return _edges.theirs().size();}

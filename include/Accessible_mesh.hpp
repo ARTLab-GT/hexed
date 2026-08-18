@@ -92,15 +92,15 @@ class Accessible_mesh : public Mesh {
 
   void _reset_for_vis();
   void _offset_vertices(double, bool method);
-  Mat<3> _get_snapping_target(next::Vertex&, Mat<3>);
+  Mat<3> _get_snapping_target(next::Vertex&, Mat<3>, int snap_level);
   Mat<3> _de_intersect(next::Vertex&, Mat<3>);
   bool _dijkstra(std::array<next::Vertex*, 2> start_end,
                  std::function<double(next::Vertex&, next::Vertex&, next::Edge&)> cost,
                  std::function<void(next::Vertex&)> snap);
   void _fit_surface();
-  std::function<Mat<3>(Mat<3>)> _make_snap_function(next::Vertex*);
-  void _relax(std::vector<next::Vertex*>&, std::function<bool()> stop, next::Vertex::Smooth_options);
-  void _optimize();
+  std::function<Mat<3>(Mat<3>)> _make_snap_function(next::Vertex*, int snap_level);
+  void _relax(std::vector<next::Vertex*>&, std::function<bool()> stop, next::Vertex::Smooth_options, int snap_level);
+  void _optimize(int snap_level);
 
   public:
   //! \brief how far must the center of an element be from the geometry relative to the nominal size
