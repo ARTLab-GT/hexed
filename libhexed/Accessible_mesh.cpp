@@ -394,14 +394,14 @@ void Accessible_mesh::_fit_surface() {
     for (auto& vert : verts) {
       if (!vert.glued()) {
         double ns = vert.nominal_size();
-        Mat<3> unwarped = vert.unwarped_point();
-        double d = (unwarped - point).squaredNorm();
+        double d = (vert.dijkstra_point - point).squaredNorm();
+        if (vert.snapped_edge >= 0) d *= 1e6;
         d += 1e6*(_de_intersect(vert, point) - point).squaredNorm();
         for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
           for (int sign : {0, 1}) {
             double extreme = _tree->origin()(i_dim) + sign*_tree->nominal_size();
             if ((std::abs(point(i_dim) - extreme) > 3e-2*ns) !=
-                (std::abs(unwarped(i_dim) - extreme) > 3e-2*ns)) d = huge;
+                (std::abs(vert.dijkstra_point(i_dim) - extreme) > 3e-2*ns)) d = huge;
           }
         }
         // don't bother to account for snapped neighbors unless d is initially < dist_sq
@@ -424,16 +424,16 @@ void Accessible_mesh::_fit_surface() {
       }
       if (!start_end[0] || !start_end[1] || start_end[0] == start_end[1]) continue;
       for (int i_endpoint = 0; i_endpoint < 2; ++i_endpoint) {
-        if (start_end[i_endpoint]) {
-          start_end[i_endpoint]->snapped_edge = i_geom_edge;
-          start_end[i_endpoint]->snapped_endpoint = i_endpoint;
-        }
+        start_end[i_endpoint]->snapped_edge = i_geom_edge;
+        start_end[i_endpoint]->snapped_endpoint = i_endpoint;
+        start_end[i_endpoint]->dijkstra_point = geom_edge.point(i_endpoint);
       }
       #pragma omp parallel for
       for (next::Vertex& vert : verts) {
         double nearest = geom_edge.arg_nearest_point(vert.dijkstra_point);
         Mat<3> edge_point = geom_edge.point(nearest);
         vert.dijkstra_curve_dist_sq = (vert.dijkstra_point - edge_point).squaredNorm();
+        if (vert.snapped_edge >= 0) vert.dijkstra_curve_dist_sq *= 1e6;
         vert.dijkstra_curve_dist_sq += 1e6*(_de_intersect(vert, edge_point) - edge_point).squaredNorm();
         vert.dijkstra_arc_len = geom_edge.arc_length(nearest);
       }
@@ -442,16 +442,22 @@ void Accessible_mesh::_fit_surface() {
                                    std::abs(vert.dijkstra_arc_len - curr_vert.dijkstra_arc_len));
         return .5*(curr_vert.dijkstra_curve_dist_sq + vert.dijkstra_curve_dist_sq)*interval;
       };
-      auto snap = [&edges, i_geom_edge](next::Vertex& vert) {
+      auto snap = [this, &edges, i_geom_edge](next::Vertex& vert) {
+        if (vert.snapped_endpoint >= 0) {
+          if (vert.snapped_edge != i_geom_edge) {
+            vert.incompatible_snap = true;
+          } else {
+            vert.dijkstra_prev_edge->snapped_edge = i_geom_edge;
+          }
+          return;
+        }
         bool snap = false;
-        Mat<3> unwarped = vert.unwarped_point();
-        Mat<3> edge_point = edges[i_geom_edge].point(edges[i_geom_edge].arg_nearest_point(unwarped));
+        Mat<3> edge_point = edges[i_geom_edge].point(edges[i_geom_edge].arg_nearest_point(vert.dijkstra_point));
         if (vert.snapped_edge < 0 || vert.dijkstra_prev_edge->snapped_edge < 0) {
           snap = true;
         } else {
-          if ((edge_point - vert.dijkstra_point).norm() > 1e-3*vert.nominal_size()) vert.incompatible_snap = true;
-          if ((edge_point - unwarped).squaredNorm() < (vert.dijkstra_point - unwarped).squaredNorm()) {
-            snap = true;
+          if ((edge_point - vert.dijkstra_point).norm() > _smooth_opts.snap_edge_tol*vert.nominal_size()) {
+            vert.incompatible_snap = true;
           }
         }
         if (snap) {
