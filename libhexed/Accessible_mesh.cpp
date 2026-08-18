@@ -454,7 +454,10 @@ void Accessible_mesh::_fit_surface() {
           return;
         }
         bool snap = false;
-        Mat<3> edge_point = edges[i_geom_edge].point(edges[i_geom_edge].arg_nearest_point(vert.dijkstra_point));
+        double nearest_arc = edges[i_geom_edge].arg_nearest_point(vert.dijkstra_point);
+        double buffer = _smooth_opts.edge_tol*vert.nominal_size()/(edges[i_geom_edge].arc_length(1.));
+        nearest_arc = std::max(buffer, std::min(1 - buffer, nearest_arc));
+        Mat<3> edge_point = edges[i_geom_edge].point(nearest_arc);
         if (vert.snapped_edge < 0 || vert.dijkstra_prev_edge->snapped_edge < 0) {
           snap = true;
         } else {
@@ -1346,7 +1349,8 @@ void Accessible_mesh::_optimize(int snap_level) {
   }
   double starting_objective = objective;
   double old_objective;
-  for (Int i_relax = 0, last_progress_iter = 0; i_relax < 1000; ++i_relax) {
+  for (Int i_relax = 0, last_change_iter = 0, last_failed_iter = 0; i_relax < 1000; ++i_relax) {
+    Int last_snaps_failed = snaps_failed;
     old_objective = objective;
     if (i_relax%10 == 0) {
       visualize("default", str_cat("optimization", _n_optimization, "iter", i_relax), (double)i_relax);
@@ -1424,8 +1428,9 @@ void Accessible_mesh::_optimize(int snap_level) {
       last_time += .1;
       printers::info.print(false, true, message);
     }
-    if (made_progress && snaps_failed) last_progress_iter = i_relax;
-    if (i_relax >= last_progress_iter + 50) break;
+    if (snaps_failed != last_snaps_failed) last_change_iter = i_relax;
+    if (snaps_failed != 0) last_failed_iter = i_relax;
+    if (i_relax >= std::min(last_change_iter + 100, last_failed_iter + 50)) break;
   }
   printers::info.print(false, true, message);
   printers::info("\n");
