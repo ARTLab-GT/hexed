@@ -1340,7 +1340,7 @@ void Accessible_mesh::_optimize() {
   }
   double starting_objective = objective;
   double old_objective;
-  for (Int i_relax = 0, last_progress_iter = 0; i_relax < 500; ++i_relax) {
+  for (Int i_relax = 0, last_progress_iter = 0; i_relax < 1000; ++i_relax) {
     old_objective = objective;
     if (i_relax%10 == 0) {
       visualize("default", str_cat("optimization", _n_optimization, "iter", i_relax), (double)i_relax);
@@ -1366,6 +1366,10 @@ void Accessible_mesh::_optimize() {
     #pragma omp parallel for
     for (next::Vertex* vert : mobile_verts) {
       vert->init_snap(_make_snap_function(vert), _smooth_opts);
+    }
+    #pragma omp parallel for
+    for (next::Vertex* vert : mobile_verts) {
+      vert->limit_snap();
     }
     for (bool updated_neighbors : {false, true}) {
       for (bool done = false; !done;) {

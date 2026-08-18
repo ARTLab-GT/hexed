@@ -258,7 +258,7 @@ class Quality_computation_general {
       double orth = point_jac(all, i_dim).dot(nrml)/spacing;
       result.worst_ortho = std::min(result.worst_ortho, orth);
       result.worst_spacing = std::min(result.worst_spacing, spacing);
-      double point_obj = 1/orth + spacing*spacing + .01/(spacing*spacing);
+      double point_obj = 1/(orth*orth) + spacing*spacing + math::pow(.1/spacing, 3);
       result.objective += point_obj;
     }
     return result;
