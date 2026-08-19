@@ -222,7 +222,7 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
       if (vert.snapped_endpoint == -1) {
         if (snap_level >= 1) {
           double nearest_arc = geom_edge.arg_nearest_point(pos);
-          double buffer = 2*_smooth_opts.edge_tol*vert.nominal_size()/(geom_edge.arc_length(1.));
+          double buffer = std::min(.01, 0.1*vert.nominal_size()/(geom_edge.arc_length(1.)));
           nearest_arc = std::max(buffer, std::min(1 - buffer, nearest_arc));
           pos = geom_edge.point(nearest_arc);
         }
@@ -1046,35 +1046,27 @@ void Accessible_mesh::_fit_surface() {
     #pragma omp parallel for
     for (auto& b : blocks) b.reset();
   }
+  Int n_failed = 0;
   {
     printers::info("    Post-edge-matching mesh optimization...\n");
-    _optimize(0);
     _optimize(1);
-    _optimize(2);
-    printers::info("    done\n");
-  }
-  Int n_failed = 0;
-  for (auto& vert : all_verts) {
-    bool failed = vert.last_snap_failed();
-    if (failed) {
-      vert.snapped_edge = -1;
-      vert.snapped_endpoint = -1;
-      vert.snapped_point = -1;
-      vert.snapping_problem = true;
-      for (auto& edge : vert.edges()) {
-        edge.snapped_edge = -1;
+    for (auto& vert : all_verts) {
+      bool failed = vert.last_snap_failed();
+      if (failed) {
+        vert.snapped_edge = -1;
+        vert.snapped_endpoint = -1;
+        vert.snapped_point = -1;
+        vert.snapping_problem = true;
+        for (auto& edge : vert.edges()) {
+          edge.snapped_edge = -1;
+        }
+        for (next::Element_shape& elem : vert.elements()) elem.snapping_problem = true;
+        ++n_failed;
       }
-      for (next::Element_shape& elem : vert.elements()) elem.snapping_problem = true;
     }
-    n_failed += failed;
-  }
-  #if 0
-  if (n_failed) {
-    printers::info("    Snap-failure mitigation optimization...\n");
     _optimize(2);
     printers::info("    done\n");
   }
-  #endif
   Int n_total_failure = 0;
   for (auto& vert : all_verts) n_total_failure += vert.last_snap_failed();
   if (n_failed) {
@@ -1132,18 +1124,7 @@ void Accessible_mesh::_fit_surface() {
     }
   };
 
-  // do the snapping for 2D
-  auto edges_2d = _blocks.edges_2d();
-  #pragma omp parallel for
-  for (auto& edge : edges_2d) {
-    plain_snap(edge);
-    if (!edge.element()->acceptable_quality(_smooth_opts)) {
-      edge.reset();
-      edge.snapping_problem = true;
-    }
-  }
-
-  // do the snapping for 3D
+  // determine edges for 3D
   auto faces_3d = _blocks.faces_3d();
   std::vector<next::Edge*> edges_3d;
   for (auto& face : faces_3d) {
@@ -1156,6 +1137,7 @@ void Accessible_mesh::_fit_surface() {
   });
   for (next::Edge* edge : edges_3d) edge->reset();
   for (auto& face : faces_3d) face.reset();
+  for (auto& edge : _blocks.edges_2d()) edge.reset();
   next::Vertex::Smooth_options minimum_options {.ortho_tol = 0., .edge_tol = 0.};
   #define CHECK_QUALITY(message) \
     for (int i_elem = 0; i_elem < elem_view.size(); ++i_elem) { \
@@ -1167,6 +1149,18 @@ void Accessible_mesh::_fit_surface() {
       } \
     }
   CHECK_QUALITY("Unacceptable quality before surface warping.")
+  // do the snapping for 2D
+  auto edges_2d = _blocks.edges_2d();
+  #pragma omp parallel for
+  for (auto& edge : edges_2d) {
+    plain_snap(edge);
+    if (!edge.element()->acceptable_quality(_smooth_opts)) {
+      edge.reset();
+      edge.snapping_problem = true;
+    }
+  }
+
+  // do the snapping for 3D
   for (next::Edge* edge : edges_3d) {
     if (!edge->glued()) {
       edge->reset();

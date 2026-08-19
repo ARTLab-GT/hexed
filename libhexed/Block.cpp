@@ -287,41 +287,32 @@ class Quality_computation : public Quality_computation_general {
     Gauss_lobatto check_basis(row_size);
     Mat<row_size> weights = check_basis.node_weights();
     Result result {0., 1., 1.};
-    if constexpr (n_dim == 2) {
+    constexpr int n_qpoint = math::pow(row_size, n_dim);
+    for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
+      double weight = 1;
+      for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+        weight *= weights(math::row_coordinate(n_dim, row_size, i_dim, i_qpoint));
+      }
+      Mat<3, 3> point_jac = Mat<3, 3>::Zero();
       for (int i_vert = 0; i_vert < nv; ++i_vert) {
-        Mat<3, 3> point_jac = Mat<3, 3>::Identity();
-        for (int i_dim = 0; i_dim < 2; ++i_dim) {
-          for (int j_dim = 0; j_dim < 2; ++j_dim) {
-            point_jac(i_dim, j_dim) = jacobian[i_dim][j_dim][i_vert];
-          }
+        double interp = 1;
+        for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+          double node = check_basis.node(math::row_coordinate(n_dim, row_size, i_dim, i_qpoint));
+          interp *= math::row_coordinate(n_dim, 2, i_dim, i_vert) ? node : 1. - node;
         }
-        _add_point(smooth_opts, result, point_jac, .25);
-      }
-    } else if constexpr (n_dim == 3) {
-      for (int i_dim = 0; i_dim < 3; ++i_dim) {
-        for (Row_index ind(3, 2, i_dim); ind; ++ind) {
-          for (int i_node = 0; i_node < row_size; ++i_node) {
-            double node = check_basis.node(i_node);
-            Mat<3, 3> point_jac;
-            for (int j_dim = 0; j_dim < 3; ++j_dim) {
-              for (int k_dim = 0; k_dim < 3; ++k_dim) {
-                point_jac(j_dim, k_dim) = (1 - node)*jacobian[j_dim][k_dim][ind.i_qpoint(0)] +
-                                                node*jacobian[j_dim][k_dim][ind.i_qpoint(1)];
-              }
-            }
-            _add_point(smooth_opts, result, point_jac, weights(i_node)/(nv/2*n_dim));
+        for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+          for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
+            point_jac(i_dim, j_dim) += interp*jacobian[i_dim][j_dim][i_vert];
           }
         }
       }
+      for (int i_dim = n_dim; i_dim < 3; ++i_dim) point_jac(i_dim, i_dim) = 1;
+      auto r = compute_point(smooth_opts, point_jac, n_dim);
+      result.objective += weight*r.objective;
+      result.worst_ortho = std::min(result.worst_ortho, r.worst_ortho);
+      result.worst_spacing = std::min(result.worst_spacing, r.worst_spacing);
     }
     return result;
-  }
-  private:
-  void _add_point(Vertex::Smooth_options smooth_opts, Result& result, Mat<3, 3> point_jac, double weight) {
-    auto r = compute_point(smooth_opts, point_jac, n_dim);
-    result.objective += weight*r.objective;
-    result.worst_ortho = std::min(result.worst_ortho, r.worst_ortho);
-    result.worst_spacing = std::min(result.worst_spacing, r.worst_spacing);
   }
 };
 
@@ -335,7 +326,8 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, _Optimiz
   for (int i_vert = 0; i_vert < nv; ++i_vert) {
     pos.column(i_vert).vector() = elem->vertex(i_vert)._unwarped_point(ignore, ignore_orig, ignore_neighb, 100);
   }
-  auto comp = kernel_factory<Quality_computation>(nd, elem->row_size() + 2);
+  int rs = elem->boundary_face() == Mesh_blocks::no_face ? 3 : elem->row_size() + 2;
+  auto comp = kernel_factory<Quality_computation>(nd, rs);
   auto result = comp->compute(pos.data(), elem->nominal_shape(), smooth_opts);
   state.objective += result.objective;
   state.worst_ortho = std::min(state.worst_ortho, result.worst_ortho);
