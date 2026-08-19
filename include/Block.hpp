@@ -141,7 +141,7 @@ class Vertex : public Block {
   Mat<3> nominal_position() const;
   bool mobile() const;
   struct Smooth_options {
-    double ortho_tol = 1e-3;
+    double ortho_tol = 3e-2;
     double edge_tol = 1e-3;
     Stopwatch_tree* stopwatch = nullptr;
   };

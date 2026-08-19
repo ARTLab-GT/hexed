@@ -220,7 +220,12 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
     } else if (vert.snapped_edge >= 0) {
       auto& geom_edge = surf_geom->edges()[vert.snapped_edge];
       if (vert.snapped_endpoint == -1) {
-        if (snap_level >= 1) pos = geom_edge.point(geom_edge.arg_nearest_point(pos));
+        if (snap_level >= 1) {
+          double nearest_arc = geom_edge.arg_nearest_point(pos);
+          double buffer = 2*_smooth_opts.edge_tol*vert.nominal_size()/(geom_edge.arc_length(1.));
+          nearest_arc = std::max(buffer, std::min(1 - buffer, nearest_arc));
+          pos = geom_edge.point(nearest_arc);
+        }
       } else {
         pos = geom_edge.point(vert.snapped_endpoint);
       }
@@ -1024,7 +1029,7 @@ void Accessible_mesh::_fit_surface() {
         }
       }
     }
-    _offset_vertices(.0025, true);
+    _offset_vertices(_edge_offset/4, true);
   }
   purge();
   _blocks.verts();
@@ -1350,7 +1355,7 @@ void Accessible_mesh::_optimize(int snap_level) {
   double starting_objective = objective;
   double old_objective;
   for (Int i_relax = 0, last_change_iter = 0, last_failed_iter = 0; i_relax < 1000; ++i_relax) {
-    Int last_snaps_failed = snaps_failed;
+    double last_dist = total_dist;
     old_objective = objective;
     if (i_relax%10 == 0) {
       visualize("default", str_cat("optimization", _n_optimization, "iter", i_relax), (double)i_relax);
@@ -1428,7 +1433,7 @@ void Accessible_mesh::_optimize(int snap_level) {
       last_time += .1;
       printers::info.print(false, true, message);
     }
-    if (snaps_failed != last_snaps_failed) last_change_iter = i_relax;
+    if (std::abs(last_dist - total_dist) > 1e-4*total_dist) last_change_iter = i_relax;
     if (snaps_failed != 0) last_failed_iter = i_relax;
     if (i_relax >= std::min(last_change_iter + 100, last_failed_iter + 50)) break;
   }
@@ -1460,7 +1465,7 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 , _stopwatch("mesh")
 , _turb{turb}
 , _is_distributed{false}
-, _edge_offset{.01}
+, _edge_offset{.03}
 , buffer_dist{std::sqrt(params.n_dim)/2} // if you're getting snapping problems, try multiplying this by 2
 {
   _stopwatch.emplace("adapt", "adaptation");
