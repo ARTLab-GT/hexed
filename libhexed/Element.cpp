@@ -374,6 +374,10 @@ void Element::remember_pos() {
       coords[i_dim] = math::row_coordinate(params.n_dim, 2, i_dim, i_vert);
     }
     _shape->vertex(i_vert).set_pos(_shape->interpolate(coords));
+    if (_fake_shape.use_count()) {
+      Lock::Set set(_fake_shape->lock);
+      _fake_shape->vertex(i_vert).set_pos(_fake_shape->interpolate(coords));
+    }
   }
 }
 
