@@ -1229,7 +1229,7 @@ std::function<Mat<3>(Mat<3>)> Accessible_mesh::_make_snap_function(next::Vertex*
   };
 }
 
-void Accessible_mesh::_relax(std::vector<next::Vertex*>& mobile_verts, std::function<bool()> stop,
+void Accessible_mesh::_relax(std::vector<next::Vertex*>& mobile_verts,
                              next::Vertex::Smooth_options opts, int snap_level) {
   Stopwatch_tree::Starter sw_relax(_stopwatch["update"]["fit surface"]["optimization"]["relaxation"]);
   #pragma omp parallel for
@@ -1240,28 +1240,21 @@ void Accessible_mesh::_relax(std::vector<next::Vertex*>& mobile_verts, std::func
   for (next::Vertex* vert : mobile_verts) {
     vert->compute_gradient(_make_snap_function(vert, snap_level), opts);
   }
-  while (true) {
-    bool failed;
-    for (bool updated_neighbors : {false, true}) {
-      for (bool done = false; !done;) {
-        #pragma omp parallel for
-        for (next::Vertex* vert : mobile_verts) {
-          auto de_intersect = [this, vert](Mat<3> pos){return _de_intersect(*vert, pos);};
-          vert->compute_improve(_make_snap_function(vert, snap_level), de_intersect, opts);
-        }
-        done = true;
-        failed = true;
-        #pragma omp parallel for reduction(&&:done,failed)
-        for (next::Vertex* vert : mobile_verts) {
-          // can't combine these because of short-circuit evaluation
-          bool d = vert->check_improve(updated_neighbors, opts);
-          done = done && d;
-          failed = failed && vert->improve_failed();
-        }
+  for (bool updated_neighbors : {false, true}) {
+    for (bool done = false; !done;) {
+      #pragma omp parallel for
+      for (next::Vertex* vert : mobile_verts) {
+        auto de_intersect = [this, vert](Mat<3> pos){return _de_intersect(*vert, pos);};
+        vert->compute_improve(_make_snap_function(vert, snap_level), de_intersect, opts);
+      }
+      done = true;
+      #pragma omp parallel for reduction(&&:done)
+      for (next::Vertex* vert : mobile_verts) {
+        // can't combine these because of short-circuit evaluation
+        bool d = vert->check_improve(updated_neighbors, opts);
+        done = done && d;
       }
     }
-    if (failed || stop()) break;
-    for (next::Vertex* vert : mobile_verts) vert->force_continue_improve();
   }
   _stopwatch["update"]["fit surface"]["optimization"]["relaxation"].work_units_completed += mobile_verts.size();
 }
@@ -1318,22 +1311,12 @@ void Accessible_mesh::_optimize(int snap_level) {
     }
   }
   double starting_objective = objective;
-  double old_objective;
   for (Int i_relax = 0, last_change_iter = 0, last_failed_iter = 0; i_relax < 1000; ++i_relax) {
     double last_dist = total_dist;
-    old_objective = objective;
     if (i_relax%10 == 0) {
       visualize("default", str_cat("optimization", _n_optimization, "iter", i_relax), (double)i_relax);
     }
-    auto stop = [&]()->bool {
-      objective = 0;
-      #pragma omp parallel for reduction(+:objective)
-      for (int i_elem = 0; i_elem < def_elems.size(); ++i_elem) {
-        objective += def_elems[i_elem].active_shape().quality(_smooth_opts).objective;
-      }
-      return objective < old_objective;
-    };
-    _relax(mobile_verts, stop, _smooth_opts, snap_level);
+    _relax(mobile_verts, _smooth_opts, snap_level);
     double total_improve_iters = 0;
     int max_improve_iters = 0;
     #pragma omp parallel for reduction(+:total_improve_iters) reduction(max:max_improve_iters)
@@ -1375,7 +1358,7 @@ void Accessible_mesh::_optimize(int snap_level) {
       objective = 0;
       #pragma omp parallel for reduction(+:objective)
       for (int i_elem = 0; i_elem < def_elems.size(); ++i_elem) {
-        objective += def_elems[i_elem].active_shape().quality(_smooth_opts).objective;
+        objective += next::Vertex::unwarped_quality(def_elems[i_elem].active_shape(), _smooth_opts).objective;
       }
       _stopwatch["update"]["fit surface"]["optimization"]["relaxation"].work_units_completed += verts.size();
     }

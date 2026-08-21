@@ -99,7 +99,7 @@ class Accessible_mesh : public Mesh {
                  std::function<void(next::Vertex&)> snap);
   void _fit_surface();
   std::function<Mat<3>(Mat<3>)> _make_snap_function(next::Vertex*, int snap_level);
-  void _relax(std::vector<next::Vertex*>&, std::function<bool()> stop, next::Vertex::Smooth_options, int snap_level);
+  void _relax(std::vector<next::Vertex*>&, next::Vertex::Smooth_options, int snap_level);
   void _optimize(int snap_level);
 
   public:

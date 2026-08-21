@@ -329,13 +329,19 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, Optimiza
   state.objective += result.objective;
   state.worst_ortho = std::min(state.worst_ortho, result.worst_ortho);
   state.worst_edge = std::min(state.worst_edge, result.worst_edge);
-  state.feasible = state.feasible && result.worst_ortho > smooth_opts.ortho_tol &&
-                   result.worst_edge > smooth_opts.edge_tol;
+  state.feasible = state.feasible && result.worst_ortho > smooth_opts.ortho_tol + 1e-10 &&
+                   result.worst_edge > smooth_opts.edge_tol + 1e-10;
 }
 
 void Vertex::Optimization_state::assert_feasible() {
   HEXED_ASSERT(feasible, str_cat("Quality criteria violated: worst orthogonality = ", worst_ortho,
                                  "; worst relative edge length = ", worst_edge));
+}
+
+Vertex::Optimization_state Vertex::unwarped_quality(Element_shape& elem, Smooth_options smooth_opts) {
+  Optimization_state state;
+  _compute_element_state(smooth_opts, state, &elem, nullptr, false, false, 0.);
+  return state;
 }
 
 void Vertex::init_improve() {
@@ -351,29 +357,29 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_o
   HEXED_ASSERT(std::isfinite(_get_pos().squaredNorm()), "Position is not finite.")
   auto state = _compute_state(smooth_opts, true, false, true, 0.);
   state.assert_feasible();
-  bool gn = false;
-  for (Vertex* n : neighbors()) gn = gn || n->glued();
   _orig_obj = state.objective;
   int nd = _elems.theirs()[0]->n_dim();
   double ns = nominal_size();
-  math::Objective_finite_diff finite_diff(
-    [this, smooth_opts](Mat<> point)->math::Objective_finite_diff::Objective_sample {
-      set_pos(resize(point, 3));
-      auto fd_state = _compute_state(smooth_opts, true, false, true, 0.);
-      return {fd_state.objective, fd_state.feasible};
-    }, resize(_orig_pos, nd), 1e-5*ns);
-  Mat<3, 3> hessian = finite_diff.hessian;
-  set_pos(_orig_pos);
   Mat<3> target = get_target(_orig_pos);
   _orig_dist = (target - _orig_pos).norm();
   _step_sz = 1.;
   _improve_done = false;
   _improve_failed = false;
   _last_step_rejected = false;
-  if (finite_diff.feasible) {
-    _last_grad = resize(finite_diff.gradient, 3);
-    _step = -.1*ns*_last_grad.normalized();
+  for (int i_dim = 0; i_dim < nd; ++i_dim) {
+    double step = 1e-5*ns*math::sign(target(i_dim) - _orig_pos(i_dim) <= 0);
+    _pos(i_dim) += step;
+    auto incr_state = _compute_state(smooth_opts, true, false, true, 0.);
+    _pos(i_dim) = _orig_pos(i_dim);
+    if (!incr_state.feasible) {
+      _step.setZero();
+      _last_grad.setZero();
+      _improve_done = _improve_failed = _last_step_rejected = true;
+      return;
+    }
+    _last_grad(i_dim) = (incr_state.objective - _orig_obj)/step;
   }
+  _step = -.1*ns*_last_grad.normalized();
 }
 
 void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, std::function<Mat<3>(Mat<3>)> de_intersect,
@@ -405,7 +411,7 @@ bool Vertex::check_improve(bool updated_neighbors, Smooth_options smooth_opts) {
   HEXED_ASSERT(mobile(), "Only mobile vertices can be improved.")
   auto state0 = _compute_state(smooth_opts, true, false, true, 0.);
   auto state1 = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
-  _improve_done = state0.objective < _orig_obj && state0.feasible && state1.feasible;
+  _improve_done = state1.objective < _orig_obj && state0.feasible && state1.feasible;
   _last_obj = state1.objective;
   return _improve_done || _improve_failed;
 }
@@ -461,8 +467,7 @@ Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options sm
   bool orig_within = false;
   if (!_improve_failed) {
     auto state = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
-    bool within_tol = state.feasible && state.objective < std::min(10*_orig_obj, 1e10);
-    _improve_done = state.feasible && within_tol;
+    _improve_done = state.feasible && state.objective < std::min(10*_orig_obj, 1e10);
     if (!_improve_done) {
       _step_sz /= 3;
       _last_snap_failed = true;

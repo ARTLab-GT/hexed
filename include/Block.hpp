@@ -152,6 +152,7 @@ class Vertex : public Block {
     double worst_edge = huge;
     void assert_feasible();
   };
+  static Optimization_state unwarped_quality(Element_shape& elem, Smooth_options);
   void init_improve();
   void compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options);
   void compute_improve(std::function<Mat<3>(Mat<3>)> get_target, std::function<Mat<3>(Mat<3>)> de_intersect,
