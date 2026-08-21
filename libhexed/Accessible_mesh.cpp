@@ -162,21 +162,20 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
       vert.set_pos(vert.unwarped_point() + offset_vec);
     }
   }
+  _reset_for_vis();
   #pragma omp parallel for
   for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
     auto& shape = _dereferenced_elems[1][i_elem].active_shape();
-    auto obj = next::Vertex::objective(shape, _smooth_opts);
-    if (!obj.feasible)
+    auto quality = shape.quality(_smooth_opts);
+    if (!quality.feasible)
     #pragma omp critical(hexed_offset_vertices)
     {
-      _reset_for_vis();
       shape.visualize("default", "bad_elem");
       visualize("default", "bad_mesh");
-      HEXED_THROW("Tangled element")
+      quality.assert_feasible();
     }
   }
   printers::info(" done\n");
-  _reset_for_vis();
   visualize("default", str_cat("after_offset", _n_offsets), _n_offsets);
   ++_n_offsets;
 }
@@ -185,36 +184,7 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
   HEXED_ASSERT(Int(vert.record.size()) == 2*params.n_dim + 1, "Vertex record has not been set correctly.");
   auto seq = Eigen::seqN(0, params.n_dim);
   double ns = vert.nominal_size();
-  if (std::all_of(vert.record.begin(), vert.record.end(), [](int i){return i == 0;})) {
-    #if 0
-    // move non-surface vertices with an edge vertex neighbor
-    // into the convex hull of the neighboring surface tangents
-    // to improve edge snapping performance.
-    next::Vertex* surf_vert = nullptr;
-    for (auto& n : vert.neighbors()) if (n) if (n->is_surface() && n->mobile()) surf_vert = n;
-    if (surf_vert) if (surf_vert->snapped_edge >= 0 && surf_vert->snapped_endpoint == -1) {
-      Int i_edge = surf_vert->snapped_edge;
-      auto& edge = surf_geom->edges()[i_edge];
-      Mat<3> nom_pos = vert.nominal_position();
-      double nom_arg_nearest = edge.arg_nearest_point(nom_pos);
-      Mat<3> nom_nearest = edge.point(nom_arg_nearest);
-      Mat<3> nom_tangent = edge.tangent_average(nom_arg_nearest).normalized();
-      Mat<3> tangent_target = nom_nearest - .01*(nom_pos - nom_nearest).norm()*nom_tangent;
-      if (surf_geom->intersections(resize(nom_pos, params.n_dim),
-                                   resize(tangent_target, params.n_dim), false).empty()) {
-        double nearest = edge.arg_nearest_point(pos);
-        Mat<3> tangent = edge.tangent_average(nearest).normalized();
-        double radius = edge.tangent_radius(nearest);
-        Mat<3> diff = edge.point(nearest) - pos;
-        double dot = std::abs(diff.dot(tangent));
-        Mat<3> orth_diff = diff - dot*tangent;
-        if (orth_diff.norm() > radius*dot) {
-          pos = _de_intersect(vert, pos + (orth_diff.norm() - radius*dot)*orth_diff.normalized());
-        }
-      }
-    }
-    #endif
-  } else if (vert.record[2*params.n_dim]) {
+  if (vert.record[2*params.n_dim]) {
     if (vert.snapped_point >= 0) {
       return surf_geom->points()[vert.snapped_point];
     } else if (vert.snapped_edge >= 0) {
@@ -255,7 +225,7 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
         }
       }
     }
-  } else {
+  } else if (std::any_of(vert.record.begin(), vert.record.end(), [](int i){return i != 0;})) {
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
       for (int sign : {0, 1}) {
         if (vert.record[2*i_dim + sign]) {
@@ -651,8 +621,6 @@ void Accessible_mesh::_fit_surface() {
           elem.record = 2;
           std::vector<Element*> matched_elems(6, nullptr);
           for (int i_vert = 0; i_vert < 8; ++i_vert) {
-            HEXED_ASSERT(std::isfinite(inside.active_shape().vertex(i_vert).unwarped_point().squaredNorm()),
-                         "Vertex pos is not finite.")
             HEXED_ASSERT(std::isfinite(surface.active_shape().vertex(i_vert).unwarped_point().squaredNorm()),
                          "Vertex pos is not finite.")
             // add size constraints to prevent over-large offsets
@@ -1138,23 +1106,27 @@ void Accessible_mesh::_fit_surface() {
   for (next::Edge* edge : edges_3d) edge->reset();
   for (auto& face : faces_3d) face.reset();
   for (auto& edge : _blocks.edges_2d()) edge.reset();
-  next::Vertex::Smooth_options minimum_options {.ortho_tol = 0., .edge_tol = 0.};
-  #define CHECK_QUALITY(message) \
+  next::Vertex::Smooth_options relaxed_options {
+    .ortho_tol = .9*_smooth_opts.ortho_tol,
+    .edge_tol = .9*_smooth_opts.edge_tol,
+  };
+  #define CHECK_QUALITY \
     for (int i_elem = 0; i_elem < elem_view.size(); ++i_elem) { \
       auto& elem = elem_view[i_elem]; \
-      if (!elem.active_shape().acceptable_quality(minimum_options)) { \
+      auto quality = elem.active_shape().quality(relaxed_options); \
+      if (!quality.feasible) { \
         visualize("default", "failed_mesh", 0.); \
         elem.active_shape().visualize("default", "bad_elem"); \
-        HEXED_THROW(message) \
+        quality.assert_feasible(); \
       } \
     }
-  CHECK_QUALITY("Unacceptable quality before surface warping.")
+  CHECK_QUALITY
   // do the snapping for 2D
   auto edges_2d = _blocks.edges_2d();
   #pragma omp parallel for
   for (auto& edge : edges_2d) {
     plain_snap(edge);
-    if (!edge.element()->acceptable_quality(_smooth_opts)) {
+    if (!edge.element()->quality(_smooth_opts).feasible) {
       edge.reset();
       edge.snapping_problem = true;
     }
@@ -1184,7 +1156,7 @@ void Accessible_mesh::_fit_surface() {
           auto face = elem->boundary_face_3d();
           HEXED_ASSERT(face, "Dependent element of an edge does not have a boundary face.")
           face->reset();
-          if (!elem->acceptable_quality(_smooth_opts)) edge->snapping_problem = true;
+          if (!elem->quality(_smooth_opts).feasible) edge->snapping_problem = true;
         }
       }
       if (edge->snapping_problem) {
@@ -1193,12 +1165,12 @@ void Accessible_mesh::_fit_surface() {
       }
     }
   }
-  CHECK_QUALITY("Unacceptable quality after edge snapping.")
+  CHECK_QUALITY
   // snap face interiors (if 3D) to surface
   #pragma omp parallel for
   for (auto& face : faces_3d) {
     plain_snap(face);
-    if (!face.element()->acceptable_quality(_smooth_opts)) {
+    if (!face.element()->quality(_smooth_opts).feasible) {
       face.snapping_problem = true;
       face.reset();
     }
@@ -1208,7 +1180,7 @@ void Accessible_mesh::_fit_surface() {
       face.snapping_problem = face.snapping_problem || edge->snapping_problem;
     }
   }
-  CHECK_QUALITY("Unacceptable quality after face warping.")
+  CHECK_QUALITY
   ++_stopwatch["update"]["fit surface"].work_units_completed;
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
@@ -1342,8 +1314,7 @@ void Accessible_mesh::_optimize(int snap_level) {
     Stopwatch_tree::Starter sw_relax(_stopwatch["update"]["fit surface"]["optimization"]["relaxation"]);
     #pragma omp parallel for reduction(+:objective)
     for (int i_elem = 0; i_elem < def_elems.size(); ++i_elem) {
-      auto obj = next::Vertex::objective(def_elems[i_elem].active_shape(), _smooth_opts);
-      objective += obj.objective;
+      objective += def_elems[i_elem].active_shape().quality(_smooth_opts).objective;
     }
   }
   double starting_objective = objective;
@@ -1358,9 +1329,7 @@ void Accessible_mesh::_optimize(int snap_level) {
       objective = 0;
       #pragma omp parallel for reduction(+:objective)
       for (int i_elem = 0; i_elem < def_elems.size(); ++i_elem) {
-        HEXED_ASSERT(!def_elems[i_elem].active_shape().glued(), "Active shape should never be glued.")
-        auto obj = next::Vertex::objective(def_elems[i_elem].active_shape(), _smooth_opts);
-        objective += obj.objective;
+        objective += def_elems[i_elem].active_shape().quality(_smooth_opts).objective;
       }
       return objective < old_objective;
     };
@@ -1406,8 +1375,7 @@ void Accessible_mesh::_optimize(int snap_level) {
       objective = 0;
       #pragma omp parallel for reduction(+:objective)
       for (int i_elem = 0; i_elem < def_elems.size(); ++i_elem) {
-        auto obj = next::Vertex::objective(def_elems[i_elem].active_shape(), _smooth_opts);
-        objective += obj.objective;
+        objective += def_elems[i_elem].active_shape().quality(_smooth_opts).objective;
       }
       _stopwatch["update"]["fit surface"]["optimization"]["relaxation"].work_units_completed += verts.size();
     }

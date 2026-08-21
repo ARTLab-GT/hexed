@@ -145,6 +145,13 @@ class Vertex : public Block {
     double edge_tol = 1e-3;
     Stopwatch_tree* stopwatch = nullptr;
   };
+  struct Optimization_state {
+    double objective = 0;
+    bool feasible = true;
+    double worst_ortho = 1;
+    double worst_edge = huge;
+    void assert_feasible();
+  };
   void init_improve();
   void compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options);
   void compute_improve(std::function<Mat<3>(Mat<3>)> get_target, std::function<Mat<3>(Mat<3>)> de_intersect,
@@ -163,11 +170,9 @@ class Vertex : public Block {
     double distance;
   };
   Snap_result check_snap(bool updated_neighbors, Smooth_options);
-  void check_distance(std::function<Mat<3>(Mat<3>)> get_target, std::function<Mat<3>(Mat<3>)> de_intersect);
   inline bool last_snap_failed() const {return _last_snap_failed;}
   inline bool last_step_rejected() const {return _last_step_rejected;}
   inline Mat<3> last_grad() const {return _last_grad;}
-  static math::Objective_finite_diff::Objective_sample objective(Element_shape& elem, Smooth_options);
   int n_elements() const; //!< \brief The number of elements sharing this vertex
   inline bool is_surface() const {return _edges.theirs().size();}
   /*! \brief The list of vertices that share an edge with `this`.
@@ -227,22 +232,14 @@ class Vertex : public Block {
   double wall_distance;
 
   private:
-  struct _Optimization_state {
-    double objective = 0;
-    bool feasible = true;
-    std::vector<Element_shape*> skip;
-    double worst_ortho = 1;
-    double worst_edge = huge;
-    bool has_glued_neighbor = false;
-  };
-  _Optimization_state _compute_state(Smooth_options, bool include_neighbors = true, bool ignore = false,
+  Optimization_state _compute_state(Smooth_options, bool include_neighbors = true, bool ignore = false,
                                      bool ignore_neighb = false, double extra_tol = 0.);
   // will treat the vertex `ignore` as being at its `_orig_pos`;
   Mat<3> _unwarped_point(Vertex* ignore, bool ignore_given, bool ignore_others, int max_depth) const;
-  void _compute_state_recursive(Smooth_options, _Optimization_state& state, bool include_neighbors,
+  void _compute_state_recursive(Smooth_options, Optimization_state& state, bool include_neighbors,
                                 Vertex* ignore = nullptr, bool ignore_orig = false, bool ignore_neighb = false,
                                 double extra_tol = 0.);
-  static void _compute_element_state(Smooth_options, _Optimization_state&, Element_shape*, Vertex* ignore,
+  static void _compute_element_state(Smooth_options, Optimization_state&, Element_shape*, Vertex* ignore,
                                      bool ignore_orig, bool ignore_neighb, double extra_tol);
   Mat<3> _point(const std::vector<int>&, Int recursion_depth = 0) const override;
   Mat<3> _get_pos() const; // fetches `_pos` with atomic reads
@@ -476,7 +473,7 @@ class Element_shape : public Block {
   inline int boundary_face() const {return _i_bf;}
   bool glued_to_face(int i_face) const;
   inline Sequence<Vertex&> glued_verts() {return _glued_verts.theirs().dereference();}
-  bool acceptable_quality(Vertex::Smooth_options) const;
+  Vertex::Optimization_state quality(Vertex::Smooth_options) const;
 
   bool deformed;
   bool for_matching;
