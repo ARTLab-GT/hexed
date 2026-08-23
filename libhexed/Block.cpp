@@ -4,6 +4,7 @@
 #include <hexed/Mesh_assessment.hpp>
 #include <hexed/Printer.hpp>
 #include <hexed/Gauss_lobatto.hpp>
+#include <hexed/Gauss_legendre.hpp>
 #include <hexed/Row_index.hpp>
 #include <hexed/kernel_factory.hpp>
 
@@ -281,7 +282,7 @@ class Quality_computation : public Quality_computation_general {
         }
       }
     }
-    Gauss_lobatto check_basis(row_size);
+    Gauss_legendre check_basis(row_size);
     Mat<row_size> weights = check_basis.node_weights();
     Result result {0., 1., 1.};
     constexpr int n_qpoint = math::pow(row_size, n_dim);
@@ -309,6 +310,18 @@ class Quality_computation : public Quality_computation_general {
       result.worst_ortho = std::min(result.worst_ortho, r.worst_ortho);
       result.worst_edge = std::min(result.worst_edge, r.worst_edge);
     }
+    for (int i_vert = 0; i_vert < nv; ++i_vert) {
+      Mat<3, 3> point_jac = Mat<3, 3>::Identity();
+      for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+        for (int j_dim = 0; j_dim < n_dim; ++j_dim) {
+          point_jac(i_dim, j_dim) = jacobian[i_dim][j_dim][i_vert];
+        }
+      }
+      auto r = compute_point(smooth_opts, point_jac, n_dim);
+      result.objective += r.objective/nv;
+      result.worst_ortho = std::min(result.worst_ortho, r.worst_ortho);
+      result.worst_edge = std::min(result.worst_edge, r.worst_edge);
+    }
     return result;
   }
 };
@@ -323,7 +336,7 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, Optimiza
   for (int i_vert = 0; i_vert < nv; ++i_vert) {
     pos.column(i_vert).vector() = elem->vertex(i_vert)._unwarped_point(ignore, ignore_orig, ignore_neighb, 100);
   }
-  auto comp = kernel_factory<Quality_computation>(nd, 4);
+  auto comp = kernel_factory<Quality_computation>(nd, elem->row_size());
   auto result = comp->compute(pos.data(), elem->nominal_shape(), smooth_opts);
   state.objective += result.objective;
   state.worst_ortho = std::min(state.worst_ortho, result.worst_ortho);
@@ -1081,10 +1094,9 @@ bool Element_shape::glued_to_face(int i_face) const {
 
 Vertex::Optimization_state Element_shape::quality(Vertex::Smooth_options smooth_opts) const {
   int nd = n_dim();
-  int rs = row_size() + 2;
-  Gauss_lobatto check_basis(rs);
+  Gauss_legendre check_basis(row_size());
   Mat<> weights = math::pow_outer(check_basis.node_weights(), nd);
-  int np = math::pow(rs, nd);
+  int np = math::pow(row_size(), nd);
   Mat<3> ns = nominal_shape();
   Array<double> orig_pts = points().reshaped({3, whatever}).copy();
   Mat<dyn, dyn> interp_mat = basis().interpolate(check_basis.nodes());
