@@ -241,7 +241,7 @@ class Vertex : public Block {
                                 Vertex* ignore = nullptr, bool ignore_orig = false, bool ignore_neighb = false,
                                 double extra_tol = 0.);
   static void _compute_element_state(Smooth_options, Optimization_state&, Element_shape*, Vertex* ignore,
-                                     bool ignore_orig, bool ignore_neighb, double extra_tol);
+                                     bool ignore_neighb, bool compute);
   Mat<3> _point(const std::vector<int>&, Int recursion_depth = 0) const override;
   Mat<3> _get_pos() const; // fetches `_pos` with atomic reads
   Mat<3> _pos;
@@ -502,6 +502,8 @@ class Element_shape : public Block {
   Reciprocal_list<Element_shape, Vertex> _glued_verts;
   Mortal_ptr<Element_shape> _glued_to;
   std::array<std::vector<double>, 2> _glued_corners;
+  Vertex::Optimization_state _cached_state;
+  friend Vertex;
 };
 
 /*! \brief Stores all the `Block`s for an entire mesh.

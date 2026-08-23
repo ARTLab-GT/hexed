@@ -1247,6 +1247,12 @@ void Accessible_mesh::_relax(std::vector<next::Vertex*>& mobile_verts,
         auto de_intersect = [this, vert](Mat<3> pos){return _de_intersect(*vert, pos);};
         vert->compute_improve(_make_snap_function(vert, snap_level), de_intersect, opts);
       }
+      if (updated_neighbors) {
+        #pragma omp parallel for
+        for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
+          next::Vertex::unwarped_quality(_dereferenced_elems[1][i_elem].active_shape(), _smooth_opts);
+        }
+      }
       done = true;
       #pragma omp parallel for reduction(&&:done)
       for (next::Vertex* vert : mobile_verts) {
@@ -1332,6 +1338,12 @@ void Accessible_mesh::_optimize(int snap_level) {
       for (bool done = false; !done;) {
         #pragma omp parallel for
         for (next::Vertex* vert : mobile_verts) vert->compute_snap();
+        if (updated_neighbors) {
+          #pragma omp parallel for
+          for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
+            next::Vertex::unwarped_quality(_dereferenced_elems[1][i_elem].active_shape(), _smooth_opts);
+          }
+        }
         done = true;
         snaps_failed = 0;
         made_progress = 0;

@@ -226,7 +226,7 @@ void Vertex::_compute_state_recursive(Vertex::Smooth_options smooth_opts, Optimi
   for (Element_shape* elem : _elems.theirs()) {
     HEXED_ASSERT(elem, "element is null");
     if (elem->glued() || !elem->deformed) continue;
-    _compute_element_state(smooth_opts, state, elem, ignore, ignore_orig, ignore_neighb, extra_tol);
+    _compute_element_state(smooth_opts, state, elem, ignore, ignore_neighb, ignore_neighb);
     if (include_neighbors) {
       int nd = elem->n_dim();
       int i_this = get_index(*elem);
@@ -327,22 +327,28 @@ class Quality_computation : public Quality_computation_general {
 };
 
 void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, Optimization_state& state,
-                                    Element_shape* elem, Vertex* ignore,
-                                    bool ignore_orig, bool ignore_neighb, double extra_tol) {
+                                    Element_shape* elem, Vertex* orig,
+                                    bool ignore_neighb, bool compute) {
   Stopwatch_tree::Thread_starter starter (*smooth_opts.stopwatch, 1);
-  int nd = elem->n_dim();
-  int nv = math::pow(2, nd);
-  Array<double> pos({3, nv});
-  for (int i_vert = 0; i_vert < nv; ++i_vert) {
-    pos.column(i_vert).vector() = elem->vertex(i_vert)._unwarped_point(ignore, ignore_orig, ignore_neighb, 100);
+  if (compute) {
+    int nd = elem->n_dim();
+    int nv = math::pow(2, nd);
+    Array<double> pos({3, nv});
+    for (int i_vert = 0; i_vert < nv; ++i_vert) {
+      pos.column(i_vert).vector() = elem->vertex(i_vert)._unwarped_point(orig, false, ignore_neighb, 100);
+    }
+    auto comp = kernel_factory<Quality_computation>(nd, elem->row_size());
+    auto result = comp->compute(pos.data(), elem->nominal_shape(), smooth_opts);
+    state.objective += result.objective;
+    state.worst_ortho = std::min(state.worst_ortho, result.worst_ortho);
+    state.worst_edge = std::min(state.worst_edge, result.worst_edge);
+  } else {
+    state.objective += elem->_cached_state.objective;
+    state.worst_ortho = std::min(state.worst_ortho, elem->_cached_state.worst_ortho);
+    state.worst_edge = std::min(state.worst_edge, elem->_cached_state.worst_edge);
   }
-  auto comp = kernel_factory<Quality_computation>(nd, elem->row_size());
-  auto result = comp->compute(pos.data(), elem->nominal_shape(), smooth_opts);
-  state.objective += result.objective;
-  state.worst_ortho = std::min(state.worst_ortho, result.worst_ortho);
-  state.worst_edge = std::min(state.worst_edge, result.worst_edge);
-  state.feasible = state.feasible && result.worst_ortho > smooth_opts.ortho_tol + 1e-10 &&
-                   result.worst_edge > smooth_opts.edge_tol + 1e-10;
+  state.feasible = state.feasible && state.worst_ortho > smooth_opts.ortho_tol + 1e-10 &&
+                   state.worst_edge > smooth_opts.edge_tol + 1e-10;
 }
 
 void Vertex::Optimization_state::assert_feasible() {
@@ -351,9 +357,9 @@ void Vertex::Optimization_state::assert_feasible() {
 }
 
 Vertex::Optimization_state Vertex::unwarped_quality(Element_shape& elem, Smooth_options smooth_opts) {
-  Optimization_state state;
-  _compute_element_state(smooth_opts, state, &elem, nullptr, false, false, 0.);
-  return state;
+  elem._cached_state = {};
+  _compute_element_state(smooth_opts, elem._cached_state, &elem, nullptr, false, true);
+  return elem._cached_state;
 }
 
 void Vertex::init_improve() {
@@ -425,6 +431,7 @@ void Vertex::force_continue_improve() {
 
 bool Vertex::check_improve(bool updated_neighbors, Smooth_options smooth_opts) {
   HEXED_ASSERT(mobile(), "Only mobile vertices can be improved.")
+  if (_improve_failed || (_improve_done && !updated_neighbors)) return true;
   auto state1 = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
   _improve_done = state1.objective < _orig_obj && state1.feasible;
   _last_obj = state1.objective;
@@ -479,8 +486,7 @@ void Vertex::compute_snap() {
 }
 
 Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options smooth_opts) {
-  bool orig_within = false;
-  if (!_improve_failed) {
+  if (!_improve_failed && (!_improve_done || updated_neighbors)) {
     auto state = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
     _improve_done = state.feasible && state.objective < std::min(10*_orig_obj, 1e10);
     if (!_improve_done) {
@@ -488,7 +494,7 @@ Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options sm
       _last_snap_failed = true;
     }
   }
-  return {_improve_done || _improve_failed, _last_snap_failed, !orig_within && !_improve_failed,
+  return {_improve_done || _improve_failed, _last_snap_failed, !_improve_failed,
           _orig_dist - _step_sz*_step.norm()};
 }
 
