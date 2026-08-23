@@ -323,8 +323,7 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, Optimiza
   for (int i_vert = 0; i_vert < nv; ++i_vert) {
     pos.column(i_vert).vector() = elem->vertex(i_vert)._unwarped_point(ignore, ignore_orig, ignore_neighb, 100);
   }
-  int rs = elem->boundary_face() == Mesh_blocks::no_face ? 3 : elem->row_size() + 2;
-  auto comp = kernel_factory<Quality_computation>(nd, rs);
+  auto comp = kernel_factory<Quality_computation>(nd, 4);
   auto result = comp->compute(pos.data(), elem->nominal_shape(), smooth_opts);
   state.objective += result.objective;
   state.worst_ortho = std::min(state.worst_ortho, result.worst_ortho);
@@ -353,6 +352,8 @@ void Vertex::init_improve() {
   _last_improve_iters = 0;
 }
 
+const double min_step_sz = 1e-3;
+
 void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options smooth_opts) {
   HEXED_ASSERT(std::isfinite(_get_pos().squaredNorm()), "Position is not finite.")
   auto state = _compute_state(smooth_opts, true, false, true, 0.);
@@ -362,12 +363,14 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_o
   double ns = nominal_size();
   Mat<3> target = get_target(_orig_pos);
   _orig_dist = (target - _orig_pos).norm();
-  _step_sz = 1.;
+  _step_sz = .1;
   _improve_done = false;
   _improve_failed = false;
   _last_step_rejected = false;
+  Mat<3> nom_pos = nominal_position();
+  const double diff_sz = 1e-5*ns;
   for (int i_dim = 0; i_dim < nd; ++i_dim) {
-    double step = 1e-5*ns*math::sign(target(i_dim) - _orig_pos(i_dim) <= 0);
+    double step = diff_sz*math::sign(nom_pos(i_dim) >= 0);
     _pos(i_dim) += step;
     auto incr_state = _compute_state(smooth_opts, true, false, true, 0.);
     _pos(i_dim) = _orig_pos(i_dim);
@@ -379,7 +382,7 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_o
     }
     _last_grad(i_dim) = (incr_state.objective - _orig_obj)/step;
   }
-  _step = -.1*ns*_last_grad.normalized();
+  _step = -ns*_last_grad.normalized();
 }
 
 void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, std::function<Mat<3>(Mat<3>)> de_intersect,
@@ -395,7 +398,7 @@ void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, std::func
     diff *= (dist - _orig_dist)/dist;
     _pos += diff;
   }
-  if (_step_sz < 1e-2) {
+  if (_step_sz < min_step_sz) {
     _pos = _orig_pos;
     _improve_failed = true;
     _last_step_rejected = true;
@@ -409,9 +412,8 @@ void Vertex::force_continue_improve() {
 
 bool Vertex::check_improve(bool updated_neighbors, Smooth_options smooth_opts) {
   HEXED_ASSERT(mobile(), "Only mobile vertices can be improved.")
-  auto state0 = _compute_state(smooth_opts, true, false, true, 0.);
   auto state1 = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
-  _improve_done = state1.objective < _orig_obj && state0.feasible && state1.feasible;
+  _improve_done = state1.objective < _orig_obj && state1.feasible;
   _last_obj = state1.objective;
   return _improve_done || _improve_failed;
 }

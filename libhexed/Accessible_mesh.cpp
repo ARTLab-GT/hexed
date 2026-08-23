@@ -1107,8 +1107,8 @@ void Accessible_mesh::_fit_surface() {
   for (auto& face : faces_3d) face.reset();
   for (auto& edge : _blocks.edges_2d()) edge.reset();
   next::Vertex::Smooth_options relaxed_options {
-    .ortho_tol = .9*_smooth_opts.ortho_tol,
-    .edge_tol = .9*_smooth_opts.edge_tol,
+    .ortho_tol = 1e-2*_smooth_opts.ortho_tol,
+    .edge_tol = 1e-2*_smooth_opts.edge_tol,
   };
   #define CHECK_QUALITY \
     for (int i_elem = 0; i_elem < elem_view.size(); ++i_elem) { \
@@ -1384,6 +1384,7 @@ void Accessible_mesh::_optimize(int snap_level) {
   }
   printers::info.print(false, true, message);
   printers::info("\n");
+  printers::log(_stopwatch.report(false));
   ++_stopwatch["update"]["fit surface"]["optimization"].work_units_completed;
   ++_n_optimization;
 }
