@@ -256,7 +256,7 @@ class Quality_computation_general {
       double orth = point_jac(all, i_dim).dot(nrml)/edge;
       result.worst_ortho = std::min(result.worst_ortho, orth);
       result.worst_edge = std::min(result.worst_edge, edge);
-      double point_obj = 1/math::pow(orth - smooth_opts.ortho_tol, 3)
+      double point_obj = 1/math::pow(orth - smooth_opts.ortho_tol, 2)
                          + edge*edge + math::pow(.1/(edge - smooth_opts.edge_tol), 2);
       result.objective += point_obj;
     }
@@ -306,7 +306,7 @@ class Quality_computation : public Quality_computation_general {
       }
       for (int i_dim = n_dim; i_dim < 3; ++i_dim) point_jac(i_dim, i_dim) = 1;
       auto r = compute_point(smooth_opts, point_jac, n_dim);
-      result.objective += weight*r.objective;
+      result.objective += 0.1*weight*r.objective;
       result.worst_ortho = std::min(result.worst_ortho, r.worst_ortho);
       result.worst_edge = std::min(result.worst_edge, r.worst_edge);
     }
@@ -371,7 +371,7 @@ void Vertex::init_improve() {
   _last_improve_iters = 0;
 }
 
-const double min_step_sz = 1e-3;
+const double min_step_sz = 1e-4;
 
 void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options smooth_opts) {
   HEXED_ASSERT(std::isfinite(_get_pos().squaredNorm()), "Position is not finite.")
@@ -488,7 +488,7 @@ void Vertex::compute_snap() {
 Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options smooth_opts) {
   if (!_improve_failed && (!_improve_done || updated_neighbors)) {
     auto state = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
-    _improve_done = state.feasible && state.objective < std::min(10*_orig_obj, 1e10);
+    _improve_done = state.feasible && state.objective < std::min(2*_orig_obj, 1e100);
     if (!_improve_done) {
       _step_sz /= 3;
       _last_snap_failed = true;
@@ -1100,9 +1100,10 @@ bool Element_shape::glued_to_face(int i_face) const {
 
 Vertex::Optimization_state Element_shape::quality(Vertex::Smooth_options smooth_opts) const {
   int nd = n_dim();
-  Gauss_legendre check_basis(row_size());
+  int rs = row_size() + 2;
+  Gauss_lobatto check_basis(rs);
   Mat<> weights = math::pow_outer(check_basis.node_weights(), nd);
-  int np = math::pow(row_size(), nd);
+  int np = math::pow(rs, nd);
   Mat<3> ns = nominal_shape();
   Array<double> orig_pts = points().reshaped({3, whatever}).copy();
   Mat<dyn, dyn> interp_mat = basis().interpolate(check_basis.nodes());

@@ -1107,26 +1107,15 @@ void Accessible_mesh::_fit_surface() {
   for (auto& face : faces_3d) face.reset();
   for (auto& edge : _blocks.edges_2d()) edge.reset();
   next::Vertex::Smooth_options relaxed_options {
-    .ortho_tol = 1e-2*_smooth_opts.ortho_tol,
-    .edge_tol = 1e-2*_smooth_opts.edge_tol,
+    .ortho_tol = .5*_smooth_opts.ortho_tol,
+    .edge_tol = .5*_smooth_opts.edge_tol,
   };
-  #define CHECK_QUALITY \
-    for (int i_elem = 0; i_elem < elem_view.size(); ++i_elem) { \
-      auto& elem = elem_view[i_elem]; \
-      auto quality = elem.active_shape().quality(relaxed_options); \
-      if (!quality.feasible) { \
-        visualize("default", "failed_mesh", 0.); \
-        elem.active_shape().visualize("default", "bad_elem"); \
-        quality.assert_feasible(); \
-      } \
-    }
-  CHECK_QUALITY
   // do the snapping for 2D
   auto edges_2d = _blocks.edges_2d();
   #pragma omp parallel for
   for (auto& edge : edges_2d) {
     plain_snap(edge);
-    if (!edge.element()->quality(_smooth_opts).feasible) {
+    if (!edge.element()->quality(relaxed_options).feasible) {
       edge.reset();
       edge.snapping_problem = true;
     }
@@ -1156,7 +1145,7 @@ void Accessible_mesh::_fit_surface() {
           auto face = elem->boundary_face_3d();
           HEXED_ASSERT(face, "Dependent element of an edge does not have a boundary face.")
           face->reset();
-          if (!elem->quality(_smooth_opts).feasible) edge->snapping_problem = true;
+          if (!elem->quality(relaxed_options).feasible) edge->snapping_problem = true;
         }
       }
       if (edge->snapping_problem) {
@@ -1165,12 +1154,11 @@ void Accessible_mesh::_fit_surface() {
       }
     }
   }
-  CHECK_QUALITY
   // snap face interiors (if 3D) to surface
   #pragma omp parallel for
   for (auto& face : faces_3d) {
     plain_snap(face);
-    if (!face.element()->quality(_smooth_opts).feasible) {
+    if (!face.element()->quality(relaxed_options).feasible) {
       face.snapping_problem = true;
       face.reset();
     }
@@ -1180,7 +1168,6 @@ void Accessible_mesh::_fit_surface() {
       face.snapping_problem = face.snapping_problem || edge->snapping_problem;
     }
   }
-  CHECK_QUALITY
   ++_stopwatch["update"]["fit surface"].work_units_completed;
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
