@@ -431,8 +431,11 @@ Array<int> Tree::Info::needs_refine(bool only_elems) {
         for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
           bool cross_mismatch = i_dim != con_dim && min_diff < 0 && desired_rl_diff[i_dim] > 0
                                 && _reader.desired_refinement(i_dim) <= 0;
+	  #if 0
           bool aspect_mismatch = drl[con_dim] - drl[i_dim] > 2 && desired_rl_diff[i_dim] > 0
                                  && !_reader.desired_refinement(i_dim);
+          #endif
+	  bool aspect_mismatch = false;
           needs[i_dim] = needs[i_dim] || desired_rl_diff[i_dim] > 1 || cross_mismatch || aspect_mismatch;
         }
       }
