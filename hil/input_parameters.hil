@@ -216,7 +216,7 @@ relative to the element size, exceeds this value.
 In other words, reducing this value will require the geometry to be resolved more precisely.
 \see geom_refine_if
 "}
-geom_tol = 1e-3
+geom_tol = 1e-4
 
 {"
 Tolerance on the spectral convergence of the element polynomials for AMR criteria.
