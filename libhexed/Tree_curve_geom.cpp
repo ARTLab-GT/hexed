@@ -26,6 +26,10 @@ std::vector<double> Tree_curve_geom::intersections(Mat<> point0, Mat<> point1, b
   return _curve.intersections_2d(p0, p1);
 }
 
+bool Tree_curve_geom::intersects_cube(Mat<3> center, double size) {
+  return _curve.intersects_cube(center, size);
+}
+
 next::Sequence<Mat<3>> Tree_curve_geom::points() {
   return {
     [this](Int ind)->Mat<3>{return _curve.nodes()(ind*(_curve.n_points() - 1)).vector();},

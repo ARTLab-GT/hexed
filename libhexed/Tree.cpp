@@ -1900,6 +1900,7 @@ Tree::Tree(Dynamic_window& win, int nd, double root_size, Mat<> origin, Array<in
            Array<Int> root_coords)
 : n_dim{nd}
 , elem(this)
+, needs_refine{false}
 , _root_sz{root_size}
 , _storage(win, n_dim)
 {

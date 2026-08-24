@@ -77,6 +77,11 @@ std::vector<double> Compound_geom::intersections(Mat<> point0, Mat<> point1, boo
   return inters;
 }
 
+bool Compound_geom::intersects_cube(Mat<3> center, double size) {
+  for (auto& comp : _components) if (comp->intersects_cube(center, size)) return true;
+  return false;
+}
+
 next::Sequence<const Geom_edge&> Compound_geom::edges() {
   next::Sequence<const Geom_edge&> e;
   for (auto& comp : _components) e = e + comp->edges();
@@ -116,6 +121,10 @@ std::vector<double> Hypersphere::intersections(Mat<> point0, Mat<> point1, bool)
     double root = std::sqrt(discr);
     return {(-b - root)/2/a, (-b + root)/2/a};
   }
+}
+
+bool Hypersphere::intersects_cube(Mat<3> center, double size) {
+  return std::abs((center - _center).norm() - _radius) < std::sqrt(3.)*size;
 }
 
 }
