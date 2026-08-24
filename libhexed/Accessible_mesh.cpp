@@ -3667,6 +3667,7 @@ void Accessible_mesh::balance_load(int n_target_procs) {
   printers::log(" for ", n_target_procs, " procs\n");
   HEXED_ASSERT(n_target_procs <= ws, "`n_target_procs` must not exceed `world_size()`");
   int vert_size = 3*params.n_vertices();
+  int n_edges = 4*(params.n_dim == 3);
   _is_distributed = true;
   _container.update_indices();
   Int n_elem = elems.size();
@@ -3777,8 +3778,21 @@ void Accessible_mesh::balance_load(int n_target_procs) {
             }
             MPI_Send(shape_data.data(), shape_data.size(), MPI_DOUBLE, rank, tag::send_shape, MPI_COMM_WORLD);
             if (elem.active_shape().boundary_face() != next::Mesh_blocks::no_face) {
-              Array<double> points = elem.active_shape().boundary_block()->points();
+              auto& shape = elem.active_shape();
+              Array<double> points = shape.boundary_block()->points();
               MPI_Send(points.data(), points.size(), MPI_DOUBLE, rank, tag::send_shape, MPI_COMM_WORLD);
+              std::vector<Int> snapping_info(3*params.n_vertices() + n_edges + 1);
+              for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
+                auto& vert = shape.vertex(i_vert);
+                snapping_info[3*i_vert] = vert.snapped_point;
+                snapping_info[3*i_vert + 1] = vert.snapped_edge;
+                snapping_info[3*i_vert + 2] = vert.snapped_endpoint;
+              }
+              for (int i_edge = 0; i_edge < n_edges; ++i_edge) {
+                snapping_info[3*params.n_vertices() + i_edge] = shape.boundary_face_3d()->edge(i_edge).snapped_edge;
+              }
+              snapping_info[3*params.n_vertices() + n_edges] = shape.snapping_problem;
+              MPI_Send(snapping_info.data(), snapping_info.size(), mpi_Int, rank, tag::send_shape, MPI_COMM_WORLD);
             }
           }
           elem.record = 2;
@@ -3844,6 +3858,19 @@ void Accessible_mesh::balance_load(int n_target_procs) {
             MPI_Recv(points.data(), points.size(), MPI_DOUBLE, send_rank, tag::send_shape, MPI_COMM_WORLD,
                      MPI_STATUS_IGNORE);
             shape->boundary_block()->set_points(points());
+            std::vector<Int> snapping_info(3*params.n_vertices() + n_edges + 1);
+            MPI_Recv(snapping_info.data(), snapping_info.size(), mpi_Int, send_rank, tag::send_shape, MPI_COMM_WORLD,
+                     MPI_STATUS_IGNORE);
+            for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
+              auto& vert = shape->vertex(i_vert);
+              vert.snapped_point = snapping_info[3*i_vert];
+              vert.snapped_edge = snapping_info[3*i_vert + 1];
+              vert.snapped_endpoint = snapping_info[3*i_vert + 2];
+            }
+            for (int i_edge = 0; i_edge < n_edges; ++i_edge) {
+              shape->boundary_face_3d()->edge(i_edge).snapped_edge = snapping_info[3*params.n_vertices() + i_edge];
+            }
+            shape->snapping_problem = snapping_info[3*params.n_vertices() + n_edges];
           }
           std::array<std::vector<double>, 2> glued_corners;
           for (int sign : {0, 1}) {

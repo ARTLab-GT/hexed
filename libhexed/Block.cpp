@@ -488,7 +488,7 @@ void Vertex::compute_snap() {
 Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options smooth_opts) {
   if (!_improve_failed && (!_improve_done || updated_neighbors)) {
     auto state = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
-    _improve_done = state.feasible && state.objective < std::min(2*_orig_obj, 1e100);
+    _improve_done = state.feasible && state.objective < std::min(10*_orig_obj, 1e10);
     if (!_improve_done) {
       _step_sz /= 3;
       _last_snap_failed = true;
