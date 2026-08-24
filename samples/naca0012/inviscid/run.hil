@@ -7,12 +7,4 @@ altitude = 0.
 freestream_mach = 0.3
 attack = 4*degree
 
-vis_field_vars = vis_field_vars + {is_target = is_target_element; adjoint0 = adjoint0; adjoint1 = adjoint1; adjoint2 = adjoint2; adjoint3 = adjoint3;}
-{
-print_freq = 10
-vis_freq = 10
-done = {iteration >= 100}
-}
-
 $simulate
-$print_force

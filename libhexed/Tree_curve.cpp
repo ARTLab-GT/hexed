@@ -5,8 +5,8 @@ namespace hexed {
 
 Array<double>& check(Array<double>& nodes) {
   HEXED_ASSERT(nodes.shape()[0] == math::pow(2, math::log(2, nodes.shape()[0] - 1)) + 1,
-               "number of `nodes` must be one greater than a power of 2");
-  HEXED_ASSERT(nodes.shape()[1] == 3, "`nodes` must have 3 columns");
+               "number of `nodes` must be one greater than a power of 2")
+  HEXED_ASSERT(nodes.shape()[1] == 3, "`nodes` must have 3 columns")
   return nodes;
 }
 
@@ -101,6 +101,10 @@ std::vector<double> Tree_curve::intersections_2d(Mat<3> p0, Mat<3> p1) const {
   return sections;
 }
 
+bool Tree_curve::intersects_cube(Mat<3> center, double size) const {
+  return _recursive_intersects_cube(center, size, root());
+}
+
 void Tree_curve::_recursive_intersections(Mat<3> p0, Mat<3> p1, std::vector<double>& vec, const Segment& seg) const {
   auto seq = Eigen::seqN(0, 2);
   Mat<2> diff = p1(seq) - p0(seq);
@@ -122,6 +126,26 @@ void Tree_curve::_recursive_intersections(Mat<3> p0, Mat<3> p1, std::vector<doub
       }
     }
   }
+}
+
+bool Tree_curve::_recursive_intersects_cube(Mat<3> center, double size, const Segment& seg) const {
+  for (int i_dim = 0; i_dim < 3; ++i_dim) {
+    if (std::abs(seg.center(i_dim) - center(i_dim)) > size/2 + seg.radius) return false;
+  }
+  if (seg.segments.size()) {
+    for (int i_segment = 0; i_segment < 2; ++i_segment) {
+      if (_recursive_intersects_cube(center, size, seg.segments[i_segment])) return true;
+    }
+  } else {
+    for (int i_node = 0; i_node < seg.nodes.shape()[0]; ++i_node) {
+      bool inside = true;
+      for (int i_dim = 0; i_dim < 3; ++i_dim) {
+        inside = inside && std::abs(seg.nodes(i_node)[i_dim] - center(i_dim)) <= size/2;
+      }
+      if (inside) return true;
+    }
+  }
+  return false;
 }
 
 }

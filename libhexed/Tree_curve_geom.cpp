@@ -27,7 +27,7 @@ std::vector<double> Tree_curve_geom::intersections(Mat<> point0, Mat<> point1, b
 }
 
 bool Tree_curve_geom::intersects_cube(Mat<3> center, double size) {
-  HEXED_THROW("Still need to implement this.", assert::Not_implemented_error) throw;
+  return _curve.intersects_cube(center, size);
 }
 
 next::Sequence<Mat<3>> Tree_curve_geom::points() {
