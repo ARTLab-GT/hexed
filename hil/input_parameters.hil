@@ -216,7 +216,7 @@ relative to the element size, exceeds this value.
 In other words, reducing this value will require the geometry to be resolved more precisely.
 \see geom_refine_if
 "}
-geom_tol = 1e-4
+geom_tol = 1e-5
 
 {"
 Tolerance on the spectral convergence of the element polynomials for AMR criteria.
@@ -739,7 +739,7 @@ This is actually 6 variables describing each face of the bounding box, similar t
 "}
 
 {"Expression defining the variables to include in the field visualization."}
-vis_field_vars = state_vars + wall_dist_expr + art_visc_expr + transport_expr
+vis_field_vars = state_vars + wall_dist_expr + art_visc_expr + transport_expr + {has_wall = has_wall; uncertainty = uncertainty;}
 {"Expression defining the variables to include in the field edge visualization."}
 vis_field_edges_vars = bounding_box_expr
 {"Expression defining the variables to include in the contour visualization."}

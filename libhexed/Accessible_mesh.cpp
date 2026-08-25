@@ -1054,21 +1054,27 @@ void Accessible_mesh::_fit_surface() {
   auto plain_snap = [this](next::Boundary_block& block) {
     block.reset();
     Array<double> interior {block.interior().reshaped({whatever, 3})};
-    const Basis& b = block.basis();
     block.snapping_problem = false;
-    int i_face = block.element()->boundary_face();
     Array<double> line_points({2, interior.shape()[0], 3});
-    int block_nd = block.n_dim();
     int n_point = interior.shape()[0];
-    for (int i_point = 0; i_point < n_point; ++i_point) {
-      std::vector<int> coords(block_nd);
-      for (int i_dim = 0; i_dim < block_nd; ++i_dim) {
-        coords[i_dim] = math::row_coordinate(block_nd, b.row_size - 2, i_dim, i_point) + 1;
+    line_points(1) = interior;
+    auto block_verts = block.vertices();
+    Mat<3> average_normal = Mat<3>::Zero();
+    for (next::Vertex* vert : block_verts) {
+      Mat<3> p1 = vert->point({});
+      Mat<3> p0 = Mat<3>::Zero();
+      bool found = false;
+      for (auto& n : vert->neighbors()) if (n) {
+        if (!n->is_surface()) {
+          p0 = n->point({});
+          found = true;
+        }
       }
-      std::vector<int> elem_coords = block.element_coords(coords);
-      line_points(1)(i_point).vector() = block.element()->point(elem_coords);
-      elem_coords[i_face/2] = b.row_size - 1 - elem_coords[i_face/2];
-      line_points(0)(i_point).vector() = block.element()->point(elem_coords);
+      HEXED_ASSERT(found, "no non-surface neighbor found")
+      average_normal += (p0 - p1)/block_verts.size();
+    }
+    for (int i_point = 0; i_point < n_point; ++i_point) {
+      line_points(0)(i_point).vector() = line_points(1)(i_point).vector() + average_normal;
     }
     Array<double> interp_coefs({n_point});
     interp_coefs = 0;

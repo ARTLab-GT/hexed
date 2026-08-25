@@ -45,6 +45,10 @@ std::shared_ptr<Surface_geom> Case::_make_geom() {
   for (int i_geom = 0;; ++i_geom) {
     auto geom = _input.inter.variables->lookup<std::string>("geom" + std::to_string(i_geom));
     if (!geom) break;
+    if (geom == "unit ball") {
+      geoms.push_back(std::make_shared<Hypersphere>(Mat<>::Zero(nd), 1.));
+      break;
+    }
     HEXED_ASSERT(std::filesystem::exists(geom.value()),
                  format_str(1000, "geometry file `%s` not found", geom->c_str()), assert::User_error)
     if (world_rank() == 0) printers::info("  reading geometry file `", geom.value(), "`...");
@@ -65,6 +69,16 @@ std::shared_ptr<Surface_geom> Case::_make_geom() {
       Array<double> data_reshaped({data.value().shape()[0], 3});
       data_reshaped = 0;
       for (int row = 0; row < data.value().shape()[0]; ++row) data_reshaped(row)(0, 2) = data.value()(row)(0, 2);
+      if (world_rank() == 0) {
+        Int np = data_reshaped.shape()[0];
+        Array<double> vis_data({3, np});
+        for (int i_point = 0; i_point < np; ++i_point) {
+          vis_data.column(i_point) = data_reshaped(i_point);
+        }
+        auto vis = Visualizer::create("default", 3, 1, str_cat(_vars("working_dir"), without_ext), {}, 0.,
+                                      Visualizer::block, false, 1, np);
+        vis->write_block(vis_data, Array<double>({}));
+      }
       geoms.push_back(std::make_shared<Tree_curve_geom>(std::move(data_reshaped), 4));
     } else if (ext == "igs" || ext == "iges") {
       if (nd == 3) {

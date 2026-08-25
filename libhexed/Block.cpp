@@ -113,6 +113,7 @@ Vertex::Vertex(Mat<3> pos, int row_size)
 , _improve_done{true}
 , _last_step_rejected{false}
 , _last_improve_iters{0}
+, _last_grad{Mat<3>::Zero()}
 , _edges(this)
 , _elems(this)
 , _glued_to(this)
@@ -388,6 +389,9 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_o
   _last_step_rejected = false;
   Mat<3> nom_pos = nominal_position();
   const double diff_sz = 1e-5*ns;
+  // zero-initialize so that unused components (e.g. the 3rd component when `nd == 2`)
+  // do not leak garbage into `_step` via `normalized()` below
+  _last_grad.setZero();
   for (int i_dim = 0; i_dim < nd; ++i_dim) {
     double step = diff_sz*math::sign(nom_pos(i_dim) >= 0);
     _pos(i_dim) += step;
@@ -442,9 +446,11 @@ const double surface_tol = 1e-6;
 
 void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options smooth_opts) {
   _orig_pos = _get_pos();
-  _step = get_target(_orig_pos) - _orig_pos;
+  Mat<3> target = get_target(_orig_pos);
+  _step = target - _orig_pos;
   _orig_dist = _step.norm();
-  HEXED_ASSERT(std::isfinite(_orig_dist), "Distance to target is not finite.")
+  HEXED_ASSERT(std::isfinite(_orig_dist),
+               str_cat("Distance to target is not finite. Position = ", _orig_pos, "; Target = ", target))
   double ns = nominal_size();
   _improve_done = false;
   auto state = _compute_state(smooth_opts, true, false, false, 0.);

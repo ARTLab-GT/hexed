@@ -137,10 +137,12 @@ bool Tree_curve::_recursive_intersects_cube(Mat<3> center, double size, const Se
       if (_recursive_intersects_cube(center, size, seg.segments[i_segment])) return true;
     }
   } else {
-    for (int i_node = 0; i_node < seg.nodes.shape()[0]; ++i_node) {
+    for (int i_node = 0; i_node < seg.nodes.shape()[0] - 1; ++i_node) {
       bool inside = true;
+      Array<double> avg = .5*(seg.nodes(i_node) + seg.nodes(i_node + 1));
+      Array<double> diff = seg.nodes(i_node) - seg.nodes(i_node + 1);
       for (int i_dim = 0; i_dim < 3; ++i_dim) {
-        inside = inside && std::abs(seg.nodes(i_node)[i_dim] - center(i_dim)) <= size/2;
+        inside = inside && std::abs(avg[i_dim] - center(i_dim)) <= size/2 + std::abs(diff[i_dim]);
       }
       if (inside) return true;
     }
