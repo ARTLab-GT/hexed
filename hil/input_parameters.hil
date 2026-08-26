@@ -211,8 +211,8 @@ max_n_elements = huge
 {"
 Tolerance used for geometry refinement.
 During the geometry refinement phase,
-elements will be refined if the magnitude of the highest-order spectral modes of the surface face position functions,
-relative to the element size, exceeds this value.
+elements will be refined if the estimated error in the fit of the element face to the geometry surface,
+normalized by the reference length, exceeds this value.
 In other words, reducing this value will require the geometry to be resolved more precisely.
 \see geom_refine_if
 "}
@@ -561,10 +561,10 @@ Specifically, some points on the faces of surface elements are sampled,
 and `uncertainty` is set to their average distance from the true geometry surface
 (in the \f$ L_2 \f$ Gaussian quadrature norm).
 The default value of `geom_refine_if` will refine elements if their uncertainty is greater than the quantity
-\ref geom_tol * \ref general_tolerance.
+\ref geom_tol \ref reference_length * \ref general_tolerance.
 unless their refinement level exceeds \ref max_ref_level or their nominal edge length is less than \ref min_elem_size.
 "}
-geom_refine_if = {((uncertainty > geom_tol*general_tolerance | snapping_problem) & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_elem_size))}
+geom_refine_if = {((uncertainty > geom_tol*reference_length*general_tolerance | snapping_problem) & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_elem_size))}
 {"Coarsening criterion for geometry-based refinement."}
 geom_unrefine_if = {false}
 
