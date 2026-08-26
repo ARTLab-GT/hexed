@@ -181,6 +181,7 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
   HEXED_ASSERT(Int(vert.record.size()) == 2*params.n_dim + 1, "Vertex record has not been set correctly.");
   auto seq = Eigen::seqN(0, params.n_dim);
   double ns = vert.nominal_size();
+  double buffer_dist = 0.1*vert.nominal_size();
   if (vert.record[2*params.n_dim]) {
     if (vert.snapped_point >= 0) {
       return surf_geom->points()[vert.snapped_point];
@@ -189,7 +190,7 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
       if (vert.snapped_endpoint == -1) {
         if (snap_level >= 1) {
           double nearest_arc = geom_edge.arg_nearest_point(pos);
-          double buffer = std::min(.01, 0.1*vert.nominal_size()/(geom_edge.arc_length(1.)));
+          double buffer = std::min(.01, buffer_dist/(geom_edge.arc_length(1.)));
           nearest_arc = std::max(buffer, std::min(1 - buffer, nearest_arc));
           pos = geom_edge.point(nearest_arc);
         }
@@ -219,6 +220,19 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
           pos = nearest_on_edge.point();
         } else {
           pos(seq) = surf_geom->nearest_point(pos(seq), huge, ns/2).point();
+          const Geom_edge* edge = nullptr;
+          for (next::Vertex* neighbor : vert.neighbors()) {
+            if (neighbor->snapped_edge >= 0) edge = &surf_geom->edges()[neighbor->snapped_edge];
+          }
+          if (edge) {
+            double nearest_arc = edge->arg_nearest_point(pos);
+            Mat<3> edge_point = edge->point(nearest_arc);
+            double dist = (edge_point - pos).norm();
+            if (dist < buffer_dist) {
+              Mat<3> tangent = edge->tangent_average(nearest_arc);
+              pos = _de_intersect(vert, pos + (buffer_dist - dist)*tangent);
+            }
+          }
         }
       }
     }
