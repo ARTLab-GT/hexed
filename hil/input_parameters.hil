@@ -216,7 +216,7 @@ normalized by the reference length, exceeds this value.
 In other words, reducing this value will require the geometry to be resolved more precisely.
 \see geom_refine_if
 "}
-geom_tol = 1e-5
+geom_tol = 40*degree
 
 {"
 Tolerance on the spectral convergence of the element polynomials for AMR criteria.
@@ -564,7 +564,7 @@ The default value of `geom_refine_if` will refine elements if their uncertainty 
 \ref geom_tol \ref reference_length * \ref general_tolerance.
 unless their refinement level exceeds \ref max_ref_level or their nominal edge length is less than \ref min_elem_size.
 "}
-geom_refine_if = {((uncertainty > geom_tol*reference_length*general_tolerance | snapping_problem) & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_elem_size))}
+geom_refine_if = {((uncertainty > geom_tol*general_tolerance | snapping_problem) & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_elem_size))}
 {"Coarsening criterion for geometry-based refinement."}
 geom_unrefine_if = {false}
 

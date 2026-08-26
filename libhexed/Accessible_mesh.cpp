@@ -2856,6 +2856,7 @@ void Accessible_mesh::set_uncert() {
   // determine uncertainty in surface fit
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) elems[i_elem].active_shape().uncertainty = 0;
+  #if 0
   if (_has_surface) {
     next::Sequence<next::Boundary_block&> sides = params.n_dim == 3
                                                   ? _blocks.faces_3d().cast<next::Boundary_block&>()
@@ -2870,7 +2871,8 @@ void Accessible_mesh::set_uncert() {
         sample_points(i_dim).vector() = math::hypercube_matvec(interp, interp_points(i_dim).vector());
       }
       double uncert_sq = 0;
-      Mat<> orth = sample_basis.orthogonal(params.row_size - 1).cwiseProduct(sample_basis.node_weights());
+      int test_degree = std::min(params.row_size - 1, 2);
+      Mat<> orth = sample_basis.orthogonal(test_degree).cwiseProduct(sample_basis.node_weights());
       Mat<> weights = sample_basis.node_weights();
       for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
         for (int j_dim = 0; j_dim < params.n_dim - 1; ++j_dim) {
@@ -2885,12 +2887,26 @@ void Accessible_mesh::set_uncert() {
       block.element()->uncertainty = std::sqrt(uncert_sq);
     }
   }
+  #else
+  Mat<dyn, dyn> boundary = Gauss_legendre(params.row_size).boundary();
   #pragma omp parallel for
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    auto& elem = elems[i_elem];
-    auto& shape = elem.active_shape();
-    elem.uncertainty = shape.uncertainty;
+  for (Boundary_connection& con : _bound_cons) if (con.boundary_condition() == 2*params.n_dim) {
+    Array<double> nrml = con.normal().copy();
+    int nv = params.n_vertices()/2;
+    Array<double> vert_nrml({params.n_dim, nv});
+    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+      vert_nrml(i_dim).vector() = math::hypercube_matvec(boundary, nrml(i_dim).vector());
+    }
+    double max_diff = 0;
+    for (int i_vert = 0; i_vert < nv; ++i_vert) {
+      for (int j_vert = 0; j_vert < i_vert; ++j_vert) {
+        Mat<> diff = vert_nrml.column(i_vert).vector().normalized() - vert_nrml.column(j_vert).vector().normalized();
+        max_diff = std::max(max_diff, diff.norm());
+      }
+    }
+    con.inside().element()->uncertainty = 2*std::asin(max_diff/2);
   }
+  #endif
 }
 
 bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
