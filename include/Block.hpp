@@ -10,6 +10,7 @@
 #include "Sequence.hpp"
 #include "Kernel_connection.hpp"
 #include "Lock.hpp"
+#include "Stopwatch_tree.hpp"
 
 //! \brief %namespace for refactored functionality that may clash with existing names
 namespace hexed::next {
@@ -49,9 +50,15 @@ class Block : public Mortal {
   virtual Array<double> points() const;
   //! \brief Visualizes the nodes of a set of `Block`s.
   //! \details All blocks in the list must have the same `n_dim()`.
+  //! If provided, the `transform` matrix will be applied to the `points()` array with `math::hypercube_matvec`.
+  //! (There is also an overload without it.)
+  static void visualize(std::string format, std::string file_name, next::Sequence<const Block&>,
+                        Mat<dyn, dyn> transform, double time = 0.);
+  //! \brief Passes the identity matrix for the `transform` argument of primary overload.
   static void visualize(std::string format, std::string file_name, next::Sequence<const Block&>, double time = 0.);
   //! \brief Visualizes the nodes of a single `Block`.
   void visualize(std::string format, std::string file_name, double time = 0.) const;
+  void visualize(std::string format, std::string file_name, Mat<dyn, dyn> transform, double time = 0.) const;
 
   static constexpr Int max_recursion_depth = 100;
 
@@ -93,6 +100,7 @@ class Vertex : public Block {
   Sequence<Element_shape&> elements() {return _elems.theirs().dereference();}
   inline bool glued() const {return _glued_to;}
   inline Element_shape* element_glued_to() {return _glued_to.get();}
+  inline std::vector<double> glued_coords() const {return _glued_coords;}
   //! \brief Computes the position of the vertex without any face/edge warping.
   Mat<3> unwarped_point(bool orig = false) const;
 
@@ -118,6 +126,7 @@ class Vertex : public Block {
    * Thus subsequent calls to `point({})` will once again return `pos`.
    */
   void glue(Element_shape& to, std::vector<double> coords);
+  void unglue();
 
   //! \brief set the `point({})` of `this` to `p`, if possible
   void set_pos(Mat<3> p);
@@ -131,26 +140,40 @@ class Vertex : public Block {
   void remove_size_constraints();
   Mat<3> nominal_position() const;
   bool mobile() const;
+  struct Smooth_options {
+    double ortho_tol = 3e-2;
+    double edge_tol = 1e-3;
+    Stopwatch_tree* stopwatch = nullptr;
+  };
+  struct Optimization_state {
+    double objective = 0;
+    bool feasible = true;
+    double worst_ortho = 1;
+    double worst_edge = huge;
+    void assert_feasible();
+  };
+  static Optimization_state unwarped_quality(Element_shape& elem, Smooth_options);
   void init_improve();
-  void compute_gradient(std::function<Mat<3>(Mat<3>)> get_target);
-  void compute_improve(std::function<Mat<3>(Mat<3>)> get_target);
+  void compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options);
+  void compute_improve(std::function<Mat<3>(Mat<3>)> get_target, std::function<Mat<3>(Mat<3>)> de_intersect,
+                       Smooth_options);
   void force_continue_improve();
-  bool check_improve(bool updated_neighbors);
-  void init_snap(std::function<Mat<3>(Mat<3>)> get_target);
+  bool check_improve(bool updated_neighbors, Smooth_options);
+  inline bool improve_failed() {return _improve_failed;}
+  void init_snap(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options);
+  void limit_snap();
   inline int last_improve_iters() const {return _last_improve_iters;}
   void compute_snap();
   struct Snap_result {
     bool done;
     bool failed;
+    bool progress;
     double distance;
   };
-  Snap_result check_snap(bool updated_neighbors);
+  Snap_result check_snap(bool updated_neighbors, Smooth_options);
   inline bool last_snap_failed() const {return _last_snap_failed;}
   inline bool last_step_rejected() const {return _last_step_rejected;}
   inline Mat<3> last_grad() const {return _last_grad;}
-  bool snap_to(Mat<3> target);
-  bool snap_to(std::function<Mat<3>(Mat<3>)> target);
-  static double objective(Element_shape& elem);
   int n_elements() const; //!< \brief The number of elements sharing this vertex
   inline bool is_surface() const {return _edges.theirs().size();}
   /*! \brief The list of vertices that share an edge with `this`.
@@ -196,6 +219,7 @@ class Vertex : public Block {
   Int snapped_point;
   Int snapped_edge;
   Int snapped_endpoint;
+  bool snapping_problem;
   Mat<3> dijkstra_point; //!< \brief nominal location of this vertex used in Dijkstra's algorithm
   double dijkstra_dist; //!< \brief the "distance" from the start node to this node in Dijkstra's algorithm
   int dijkstra_updates; //!< \brief number of times `dijkstra_dist` has been updated in Dijkstra's algorithm
@@ -209,23 +233,15 @@ class Vertex : public Block {
   double wall_distance;
 
   private:
-  struct _Optimization_state {
-    bool feasible = true;
-    double objective = 0;
-    std::vector<Element_shape*> skip;
-    double worst_ortho = 1;
-    double worst_edge = 1;
-    double worst_ratio = 1;
-    bool has_glued_neighbor = false;
-  };
-  _Optimization_state _compute_state(bool include_neighbors = true, bool ignore = false, bool ignore_neighb = false,
-                                     double extra_tol = 0.);
+  Optimization_state _compute_state(Smooth_options, bool include_neighbors = true, bool ignore = false,
+                                     bool ignore_neighb = false, double extra_tol = 0.);
   // will treat the vertex `ignore` as being at its `_orig_pos`;
   Mat<3> _unwarped_point(Vertex* ignore, bool ignore_given, bool ignore_others, int max_depth) const;
-  void _compute_state_recursive(_Optimization_state& state, bool include_neighbors, Vertex* ignore = nullptr,
-                                bool ignore_orig = false, bool ignore_neighb = false, double extra_tol = 0.);
-  static void _compute_element_state(_Optimization_state&, Element_shape*, Vertex* ignore,
-                                     bool ignore_orig, bool ignore_neighb, double extra_tol);
+  void _compute_state_recursive(Smooth_options, Optimization_state& state, bool include_neighbors,
+                                Vertex* ignore = nullptr, bool ignore_orig = false, bool ignore_neighb = false,
+                                double extra_tol = 0.);
+  static void _compute_element_state(Smooth_options, Optimization_state&, Element_shape*, Vertex* ignore,
+                                     bool ignore_neighb, bool compute);
   Mat<3> _point(const std::vector<int>&, Int recursion_depth = 0) const override;
   Mat<3> _get_pos() const; // fetches `_pos` with atomic reads
   Mat<3> _pos;
@@ -458,7 +474,7 @@ class Element_shape : public Block {
   inline int boundary_face() const {return _i_bf;}
   bool glued_to_face(int i_face) const;
   inline Sequence<Vertex&> glued_verts() {return _glued_verts.theirs().dereference();}
-  bool acceptable_quality(bool only_determinant = false) const;
+  Vertex::Optimization_state quality(Vertex::Smooth_options) const;
 
   bool deformed;
   bool for_matching;
@@ -466,6 +482,7 @@ class Element_shape : public Block {
   bool is_new;
   int record;
   double uncertainty;
+  bool snapping_problem;
   Lock lock;
   Int index;
 
@@ -485,6 +502,8 @@ class Element_shape : public Block {
   Reciprocal_list<Element_shape, Vertex> _glued_verts;
   Mortal_ptr<Element_shape> _glued_to;
   std::array<std::vector<double>, 2> _glued_corners;
+  Vertex::Optimization_state _cached_state;
+  friend Vertex;
 };
 
 /*! \brief Stores all the `Block`s for an entire mesh.

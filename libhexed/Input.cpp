@@ -358,7 +358,7 @@ void Input::update() {
 
 void Input::write_performance() {
   if (_solver) {
-    double cpu_time = _solver->stopwatch_tree().total_cpu_time() + _solver->mesh().stopwatch_tree().total_cpu_time();
+    double cpu_time = _solver->stopwatch_tree().cpu_time() + _solver->mesh().stopwatch_tree().cpu_time();
     if (world_rank() == 0) {
       std::string wd = inter.variables->get<std::string>("working_dir");
       std::ofstream report_file(str_cat(wd, "/performance_report.txt"));

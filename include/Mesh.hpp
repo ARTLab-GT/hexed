@@ -39,6 +39,7 @@ class Mesh {
    */
   virtual void add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, double root_size,
                         Mat<> origin = Mat<>::Zero(3)) = 0;
+  virtual void set_geometry(std::shared_ptr<Surface_geom> geometry) = 0;
   /*! \brief Defines the surface geometry to be meshed as a boundary.
    * \details
    * The geometric surface represented by `geometry` is now a boundary of the domain
@@ -52,7 +53,7 @@ class Mesh {
    * So, `Mesh::update` should be calling a few times before `Mesh::set_surfaces`.
    * Any surfaces defined by previous invokations of `set_surface` are forgotten.
    */
-  virtual void set_surface(std::shared_ptr<Surface_geom> geometry, std::shared_ptr<Flow_bc> surface_bc,
+  virtual void set_surface(std::shared_ptr<Flow_bc> surface_bc,
                            Eigen::VectorXd flood_fill_start = Eigen::VectorXd::Zero(3)) = 0;
   virtual void set_uncert() = 0;
   /*! \brief Updates tree mesh based on user-supplied (un)refinement criteria.
@@ -105,9 +106,6 @@ class Mesh {
   virtual void write(std::string file_name) = 0;
   //! \brief write the mesh in the OpenFOAM PolyMesh format
   virtual void export_polymesh(std::string dir_name) = 0;
-  //! \brief visualize the mesh
-  //! \details For debugging. For actual simulations, use `Solver::visualize_field`.
-  virtual void visualize(std::string format, std::string file_name, double time = 0) = 0;
   //!\}
 
   //! \name MPI

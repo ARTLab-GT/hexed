@@ -12,6 +12,7 @@ class Tree_curve_geom : public Surface_geom {
   Nearest_point<dyn> nearest_point(Mat<> point, double max_distance = huge, double distance_guess = huge) override;
   //! \warning Only 2D! Ignores the any entries past the second and assumes the \f$ x_2 \f$ coordinate is zero.
   std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_prec = true) override;
+  bool intersects_cube(Mat<3> center, double size) override;
   next::Sequence<Mat<3>> points() override;
 
   private:

@@ -63,6 +63,8 @@ class Surface_geom {
    * \deprecated Newer methods should be based purely on nearest point projections.
    */
   virtual std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_precision = true) = 0;
+  //! \brief Returns true if the geometry intersects axis-aligned cube with center `center` and edge length `size`.
+  virtual bool intersects_cube(Mat<3> center, double size) = 0;
   /*! \brief Returns a list of any geometry edges that require mesh edges to be snapped to them.
    * \details Only used in 3D.
    * Default implementation returns an empty sequence, but derived classes may override.
@@ -81,6 +83,7 @@ class Compound_geom : public Surface_geom {
   Compound_geom(std::vector<std::shared_ptr<Surface_geom>>);
   Nearest_point<dyn> nearest_point(Mat<> point, double max_distance = huge, double distance_guess = huge) override;
   std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_precision = true) override;
+  bool intersects_cube(Mat<3> center, double size) override;
   next::Sequence<const Geom_edge&> edges() override;
   next::Sequence<Mat<3>> points() override;
   private:
@@ -98,6 +101,8 @@ class Hypersphere : public Surface_geom {
   Hypersphere(Mat<> center, double radius);
   Nearest_point<dyn> nearest_point(Mat<> point, double max_distance = huge, double distance_guess = huge) override;
   std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_precision = true) override;
+  //! \attention This implementation can have false positives.
+  bool intersects_cube(Mat<3> center, double size) override;
   private:
   Mat<> _center;
   double _radius;

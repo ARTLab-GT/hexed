@@ -913,6 +913,75 @@ std::vector<double> Trimmed_surface::intersections(Mat<3, 2> endpoints, bool hig
   return sects;
 }
 
+bool Trimmed_surface::_recursive_intersects_cube(Mat<3> center, double size, Int i_start, Int j_start,
+                                                 Int level) const {
+  const Int n_panel = _n_div_max/math::pow(2, level);
+  const Int store_stride = _n_div_max/_n_div_min;
+  Array<double> verts({2, 2, 3});
+  Mat<3> avg = Mat<3>::Zero();
+  for (int i_vert = 0; i_vert < 2; ++i_vert) {
+    for (int j_vert = 0; j_vert < 2; ++j_vert) {
+      Int inds [2] {i_start + i_vert*n_panel, j_start + j_vert*n_panel};
+      Mat<3> vert = n_panel/store_stride ? _nodes(inds[0]/store_stride)(inds[1]/store_stride).vector()
+                                         : _surf->point({inds[0]*_sz_max, inds[1]*_sz_max});
+      // if any of the vertices are inside the cube, there is definitely an intersection
+      bool intersects = true;
+      for (int i_dim = 0; i_dim < 3; ++i_dim) {
+        intersects = intersects && std::abs(vert(i_dim) - center(i_dim)) <= size/2;
+      }
+      if (intersects && is_inside({inds[0]*_sz_max, inds[1]*_sz_max})) return true;
+      // otherwise record the vertex for further calculations
+      verts(i_vert)(j_vert).vector() = vert;
+      avg += vert;
+    }
+  }
+  avg /= 4;
+  double radius = 0;
+  for (int i_vert = 0; i_vert < 2; ++i_vert) {
+    for (int j_vert = 0; j_vert < 2; ++j_vert) {
+      radius = std::max(radius, (verts(i_vert)(j_vert).vector() - avg).squaredNorm());
+    }
+  }
+  radius = std::sqrt(radius);
+  radius += _excession(std::min(_levels, level))[0]*(radius + _excession_epsilon[0]);
+  // if the entire panel is definitively not inside the trimming region, then return false
+  if (!is_inside({(i_start + n_panel/2)*_sz_max, (j_start + n_panel/2)*_sz_max})) {
+    // if the center is outside and all the trimming curves are more than `radius` away,
+    // then the entire panel is outside.
+    bool within_radius = false;
+    for (auto& curve : _curves) {
+      auto n = curve.curve.nearest_point(avg, radius);
+      if (n.index >= 0) {
+        within_radius = true;
+        break;
+      }
+    }
+    if (!within_radius) return false;
+  }
+  // if the panel bounding box and the cube don't intersect, there is definitely no intersection
+  for (int i_dim = 0; i_dim < 3; ++i_dim) {
+    // Note that avg +- radius + excession is a bounding box for this panel and all child panels
+    // whereas the bounding box of this this panels vertices may not be.
+    if (std::abs(avg(i_dim) - center(i_dim)) > radius + size/2) return false;
+  }
+  // If we're down to one panel and the bounding boxes are intersecting, declare that there is an intersection.
+  // This might be a false positive for gaps on the order of the panel size, but that's fine.
+  if (n_panel == 1) return true;
+  // otherwise search child panels recursively
+  for (int i = 0; i < 2; ++i) {
+    for (int j = 0; j < 2; ++j) {
+      if (_recursive_intersects_cube(center, size, i_start + i*n_panel/2, j_start + j*n_panel/2, level + 1)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+bool Trimmed_surface::intersects_cube(Mat<3> center, double size) const {
+  return _recursive_intersects_cube(center, size, 0, 0, 0);
+}
+
 Mat<3> Trimmed_surface::normal(Mat<2> params) const {
   Mat<3, 2> diffs = Mat<3, 2>::Zero();
   for (int i_dim = 0; i_dim < 2; ++i_dim) {
@@ -1266,6 +1335,11 @@ std::vector<double> Geom_2d::intersections(Mat<> point0, Mat<> point1, bool high
   return sects;
 }
 
+bool Geom_2d::intersects_cube(Mat<3> center, double size) {
+  for (Tree_curve& curve : _tree_curves) if (curve.intersects_cube(center, size)) return true;
+  return false;
+}
+
 double component_bound = default_max_dist/2;
 
 double limit(double dist) {
@@ -1484,6 +1558,11 @@ std::vector<double> Geom_3d::intersections(Mat<> start, Mat<> end, bool high_pre
     sects.insert(sects.end(), surf_sects.begin(), surf_sects.end());
   }
   return sects;
+}
+
+bool Geom_3d::intersects_cube(Mat<3> center, double size) {
+  for (auto& surf : _surfaces) if (surf.intersects_cube(center, size)) return true;
+  return false;
 }
 
 next::Sequence<const Geom_edge&> Geom_3d::edges() {

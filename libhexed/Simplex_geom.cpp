@@ -3,6 +3,10 @@
 
 namespace hexed {
 
+bool Simplex_geom_nd::intersects_cube(Mat<3> center, double size) {
+  HEXED_THROW("Still need to implement this.", assert::Not_implemented_error) throw;
+}
+
 template<>
 void Simplex_geom<2>::merge(Nearest_point<2>& nearest, Mat<2, 2> sim, Mat<2> point) {
   nearest.merge(math::proj_to_segment({sim(all, 0), sim(all, 1)}, point));

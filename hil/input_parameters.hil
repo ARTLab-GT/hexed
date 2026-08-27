@@ -209,24 +209,14 @@ unadjusted_size_tolerance = {(general_tolerance^(1./(row_size - 1)))}
 max_n_elements = huge
 
 {"
-\deprecated Use \ref geom_tol instead.
-"}
-geom_rtol = 1e-7
-
-{"
-\deprecated Use \ref geom_tol instead.
-"}
-geom_atol = 0.
-
-{"
 Tolerance used for geometry refinement.
 During the geometry refinement phase,
-elements will be refined if the magnitude of the highest-order spectral modes of the surface face position functions,
-relative to the element size, exceeds this value.
+elements will be refined if the estimated error in the fit of the element face to the geometry surface,
+normalized by the reference length, exceeds this value.
 In other words, reducing this value will require the geometry to be resolved more precisely.
 \see geom_refine_if
 "}
-geom_tol = 1e-5
+geom_tol = 40*degree
 
 {"
 Tolerance on the spectral convergence of the element polynomials for AMR criteria.
@@ -553,7 +543,7 @@ The default value will uniformly refine all elements to refinement level \ref in
 Refinement sweeps will be repeated iteratively until there is a refinement sweep that produces no change,
 or \ref max_init_refine_iters iterations have been executed, whichever comes first.
 "}
-init_refine_if = {(ref_level < init_ref_level)}
+init_refine_if = {(ref_level < init_ref_level | (has_surface & nominal_size > ($max_surf_elem_size)))}
 {"
 Mesh unrefinement criterion.
 Behaves the same as \ref init_refine_if except that if this expression evaluates to \ref true
@@ -573,13 +563,17 @@ Specifically, some points on the faces of surface elements are sampled,
 and `uncertainty` is set to their average distance from the true geometry surface
 (in the \f$ L_2 \f$ Gaussian quadrature norm).
 The default value of `geom_refine_if` will refine elements if their uncertainty is greater than the quantity
-\ref geom_rtol * \ref reference_length + \ref geom_atol ,
+\ref geom_tol \ref reference_length * \ref general_tolerance.
 unless their refinement level exceeds \ref max_ref_level or their nominal edge length is less than \ref min_elem_size.
 "}
-geom_refine_if = {((uncertainty > geom_tol*general_tolerance | snapping_problem | (has_wall & nominal_size > ($max_surf_elem_size))) & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_elem_size))}
+geom_refine_if = {((uncertainty > geom_tol*general_tolerance | snapping_problem) & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_elem_size))}
 {"Coarsening criterion for geometry-based refinement."}
 geom_unrefine_if = {false}
 
+{"Referenced in \ref final_refine_if."}
+wall_spacing_criterion = {(i_dim == wall_dimension & (farthest_vert > max_wall_spacing | (viscosity_model != {} & farthest_vert*reynolds_per_length > max_wall_reynolds & 3*$({mean_shape} + i_dim)*reynolds_per_length > max_wall_reynolds)))}
+{"Referenced in \ref final_refine_if."}
+sharp_spacing_criterion = {(($({sharp} + i_dim) & $({mean_shape} + i_dim) > max_sharp_spacing) | (viscosity_model != {} & $({sharp} + i_dim) & $({mean_shape} + i_dim)*reynolds_per_length > max_sharp_reynolds))}
 {"
 Mesh refinement criterion for final refinement,
 after the geometry-based refinement (\ref geom_refine_if ) has already been performed.
@@ -598,7 +592,7 @@ you can achieve this by comparing `i_dim` to `wall_dimension`.
 The default value of `final_refine_if` will refine the wall elements
 such that the wall spacing will satisfy the \ref max_wall_spacing and \ref max_wall_reynolds everywhere.
 "}
-final_refine_if = {(has_wall & ((i_dim == wall_dimension & (farthest_vert > max_wall_spacing | (viscosity_model != {} & farthest_vert*reynolds_per_length > max_wall_reynolds & 3*$({mean_shape} + i_dim)*reynolds_per_length > max_wall_reynolds))) | (($({sharp} + i_dim) & $({mean_shape} + i_dim) > max_sharp_spacing) | (viscosity_model != {} & $({sharp} + i_dim) & $({mean_shape} + i_dim)*reynolds_per_length > max_sharp_reynolds))))}
+final_refine_if = {(has_wall & (($wall_spacing_criterion) | ($sharp_spacing_criterion)))}
 {"
 Unrefinement criterion for final refinement.
 Like \ref final_refine_if, this is also anisotropic.
@@ -747,7 +741,7 @@ This is actually 6 variables describing each face of the bounding box, similar t
 "}
 
 {"Expression defining the variables to include in the field visualization."}
-vis_field_vars = state_vars + wall_dist_expr + art_visc_expr + transport_expr
+vis_field_vars = state_vars + wall_dist_expr + art_visc_expr + transport_expr + {has_wall = has_wall; uncertainty = uncertainty;}
 {"Expression defining the variables to include in the field edge visualization."}
 vis_field_edges_vars = bounding_box_expr
 {"Expression defining the variables to include in the contour visualization."}
@@ -823,7 +817,7 @@ This causes nearly the entire mesh to consist of deformed elements, which is sub
 If you set \ref reference_length to an extreme value, you may have to modify this expression.
 \see \ref geom_refine_if
 "}
-max_surf_elem_size = {(0.2*reference_length*($size_tolerance))}
+max_surf_elem_size = {(0.4*reference_length*($size_tolerance))}
 
 {"
 When performing numerical operations on the surface geometry,

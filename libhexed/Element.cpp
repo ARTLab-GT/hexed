@@ -25,6 +25,7 @@ Element::Element(Storage_params params_arg, Tree& t, bool is_def)
 , flux_uncert{0.}
 , has_shock{false}
 , is_target{false}
+, has_surface{false}
 {
   tree.pair(t.elem);
   for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
@@ -247,6 +248,11 @@ bool Element::is_sharp(int i_dim) {
   if (!has_wall()) return false;
   if (i_dim == wall_dimension()) return false;
   HEXED_ASSERT(_fake_shape.use_count(), "no fake shape")
+  if (_fake_shape->snapping_problem) {
+    for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
+      if (_shape->glued_to_face(i_face)) return true;
+    }
+  }
   int j_dim = i_dim - (i_dim > wall_dimension());
   auto f = _fake_shape->boundary_face_3d();
   if (f) {
@@ -256,7 +262,7 @@ bool Element::is_sharp(int i_dim) {
   }
   for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
     auto& v = _fake_shape->vertex(i_vert);
-    bool sharp_corner = v.snapped_endpoint >= 0 || v.snapped_point >= 0;
+    bool sharp_corner = v.snapped_point >= 0;
     for (int k_dim = 0; k_dim < params.n_dim; ++k_dim) {
       int row_coord = math::row_coordinate(params.n_dim, 2, k_dim, i_vert);
       sharp_corner = sharp_corner && _shape->glued_to_face(2*k_dim + row_coord);
@@ -381,6 +387,10 @@ void Element::remember_pos() {
       coords[i_dim] = math::row_coordinate(params.n_dim, 2, i_dim, i_vert);
     }
     _shape->vertex(i_vert).set_pos(_shape->interpolate(coords));
+    if (_fake_shape.use_count()) {
+      Lock::Set set(_fake_shape->lock);
+      _fake_shape->vertex(i_vert).set_pos(_fake_shape->interpolate(coords));
+    }
   }
 }
 

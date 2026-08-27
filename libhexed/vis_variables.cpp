@@ -14,21 +14,19 @@ void element(Namespace& space, Element& elem) {
   space.assign("wall_dimension", elem.wall_dimension());
   space.assign("has_wall", int(elem.has_wall()));
   space.assign("uncertainty", elem.uncertainty);
-  space.assign("snapping_problem", int(elem.snapping_problem));
+  space.assign("snapping_problem", int(elem.active_shape().snapping_problem));
   space.assign("is_deformed", int(elem.deformed()));
   space.assign("rms_residual", elem.residual);
   space.assign("tree_status", elem.tree->get_status());
+  space.assign("has_surface", int(elem.has_surface));
   space.assign("is_target_element", int(elem.is_target));
   auto params = elem.storage_params();
   Mat<3> center;
   center.setZero();
-  int sharp = 0;
   for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
     center += elem.shape().vertex(i_vert).point({});
     next::Vertex& v = elem.active_shape().vertex(i_vert);
-    sharp = sharp || v.snapped_edge >= 0 || v.snapped_point >= 0;
   }
-  space.assign("sharp", sharp);
   center /= params.n_vertices();
   Gauss_legendre basis(params.row_size);
   Array<double> mean_shape = elem.mean_shape(basis);

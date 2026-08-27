@@ -12,6 +12,7 @@ namespace hexed {
 /*! \brief A mesh that supports access to the actual elements with the numerical data they contain.
  * \details This level of access is required by the numerical scheme but should be hidden from the library user,
  * who should not be concerned with numerical details.
+ * \todo This class has gotten way too large and should be broken up.
  */
 class Accessible_mesh : public Mesh {
   Storage_params params;
@@ -31,6 +32,7 @@ class Accessible_mesh : public Mesh {
   std::array<std::map<int/*rank*/, Remote_face_data>, 2/*connected, associated*/> _kernel_remote_face_data;
   std::vector<double> _remote_face_buffer;
   std::shared_ptr<Surface_geom> surf_geom;
+  bool _has_surface;
   std::array<std::vector<Mortal_ptr<Neighbor_connection>>, 3> _extrude_cons;
   Tree::Container _container;
   Tree* _tree; // could be null! don't forget to check
@@ -42,6 +44,10 @@ class Accessible_mesh : public Mesh {
   Stopwatch_tree _stopwatch;
   Turbulence_model _turb;
   bool _is_distributed;
+  next::Vertex::Smooth_options _smooth_opts;
+  double _edge_offset;
+  int _n_offsets = 0;
+  int _n_optimization = 0;
 
   // masked sequences
   template <typename view_t, typename storage_t>
@@ -75,6 +81,7 @@ class Accessible_mesh : public Mesh {
   bool needs_refine(Tree*);
   void purge();
   void delete_bad_extrusions();
+  bool smooth_refinement();
   void deform();
   bool _connect_faces(std::vector<Mortal_ptr<Face>>&, Connection_direction dir, std::string context);
   void _connect(std::array<std::vector<Element*>, 2> elems, Connection_direction dir, std::string context);
@@ -83,14 +90,17 @@ class Accessible_mesh : public Mesh {
                 std::array<bool, 2> = {false, false}, std::string context = "");
   void _connect_boundary(Element&, int i_dim, int face_sign, int bc_serial_n);
 
-  void _offset_vertices(double, bool strategy);
-  Mat<3> _get_snapping_target(next::Vertex&, Mat<3>);
+  void _reset_for_vis();
+  void _offset_vertices(double, bool method);
+  Mat<3> _get_snapping_target(next::Vertex&, Mat<3>, int snap_level);
   Mat<3> _de_intersect(next::Vertex&, Mat<3>);
   bool _dijkstra(std::array<next::Vertex*, 2> start_end,
                  std::function<double(next::Vertex&, next::Vertex&, next::Edge&)> cost,
                  std::function<void(next::Vertex&)> snap);
   void _fit_surface();
-  void _optimize();
+  std::function<Mat<3>(Mat<3>)> _make_snap_function(next::Vertex*, int snap_level);
+  void _relax(std::vector<next::Vertex*>&, next::Vertex::Smooth_options, int snap_level);
+  void _optimize(int snap_level);
 
   public:
   //! \brief how far must the center of an element be from the geometry relative to the nominal size
@@ -125,7 +135,8 @@ class Accessible_mesh : public Mesh {
 
   void add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, double root_size,
                 Mat<> origin = Mat<>::Zero(3)) override;
-  void set_surface(std::shared_ptr<Surface_geom> geometry, std::shared_ptr<Flow_bc> surface_bc,
+  void set_geometry(std::shared_ptr<Surface_geom> geometry) override;
+  void set_surface(std::shared_ptr<Flow_bc> surface_bc,
                    Eigen::VectorXd flood_fill_start = Eigen::VectorXd::Zero(3)) override;
   void set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>> bcs) override;
   void set_uncert() override;
@@ -193,7 +204,7 @@ class Accessible_mesh : public Mesh {
   void write(std::string file_name) override;
   void export_polymesh(std::string dir_name) override;
   void visualize_deformed(std::string format, std::string file_name, double time = 0);
-  void visualize(std::string format, std::string file_name, double time = 0) override;
+  void visualize(std::string format, std::string file_name, double time = 0, bool use_record = false);
   inline const Stopwatch_tree& stopwatch_tree() const override {return _stopwatch;}
   void balance_load(int n_target_procs = 0) override;
 };
