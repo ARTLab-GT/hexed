@@ -61,8 +61,6 @@ void Accessible_mesh::_reset_for_vis() {
 }
 
 void Accessible_mesh::_offset_vertices(double offset, bool method) {
-  _reset_for_vis();
-  visualize("default", str_cat("before_offset", _n_offsets), _n_offsets);
   printers::info("    Offsetting vertices...");
   const int nd = params.n_dim;
   auto verts = _blocks.verts();
@@ -176,7 +174,6 @@ void Accessible_mesh::_offset_vertices(double offset, bool method) {
     }
   }
   printers::info(" done\n");
-  visualize("default", str_cat("after_offset", _n_offsets), _n_offsets);
   ++_n_offsets;
 }
 
@@ -184,6 +181,7 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
   HEXED_ASSERT(Int(vert.record.size()) == 2*params.n_dim + 1, "Vertex record has not been set correctly.");
   auto seq = Eigen::seqN(0, params.n_dim);
   double ns = vert.nominal_size();
+  double buffer_dist = 2*_smooth_opts.edge_tol*vert.nominal_size();
   if (vert.record[2*params.n_dim]) {
     if (vert.snapped_point >= 0) {
       return surf_geom->points()[vert.snapped_point];
@@ -192,7 +190,7 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
       if (vert.snapped_endpoint == -1) {
         if (snap_level >= 1) {
           double nearest_arc = geom_edge.arg_nearest_point(pos);
-          double buffer = std::min(.01, 0.1*vert.nominal_size()/(geom_edge.arc_length(1.)));
+          double buffer = std::min(.01, buffer_dist/(geom_edge.arc_length(1.)));
           nearest_arc = std::max(buffer, std::min(1 - buffer, nearest_arc));
           pos = geom_edge.point(nearest_arc);
         }
@@ -222,6 +220,30 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
           pos = nearest_on_edge.point();
         } else {
           pos(seq) = surf_geom->nearest_point(pos(seq), huge, ns/2).point();
+          bool found = false;
+          Mat<3> tangent_avg = Mat<3>::Zero();
+          double distance = 0;
+          for (next::Vertex* neighbor : vert.neighbors()) {
+            if (neighbor->snapped_edge >= 0) {
+              for (auto& edge : neighbor->edges()) {
+                if (edge.snapped_edge >= 0) {
+                  auto& geom_edge = surf_geom->edges()[edge.snapped_edge];
+                  double nearest_arc = geom_edge.arg_nearest_point(pos);
+                  Mat<3> edge_point = geom_edge.point(nearest_arc);
+                  double dist = (edge_point - pos).norm();
+                  if (dist < buffer_dist) {
+                    found = true;
+                    tangent_avg += geom_edge.tangent_average(nearest_arc);;
+                    distance = std::max(distance, buffer_dist - dist);
+                  }
+                }
+              }
+            }
+          }
+          if (found) {
+            Mat<3> displaced = pos + distance*tangent_avg.normalized();
+            pos(seq) = surf_geom->nearest_point(_de_intersect(vert, displaced)(seq), huge, ns/2).point();
+          }
         }
       }
     }
@@ -1054,21 +1076,27 @@ void Accessible_mesh::_fit_surface() {
   auto plain_snap = [this](next::Boundary_block& block) {
     block.reset();
     Array<double> interior {block.interior().reshaped({whatever, 3})};
-    const Basis& b = block.basis();
     block.snapping_problem = false;
-    int i_face = block.element()->boundary_face();
     Array<double> line_points({2, interior.shape()[0], 3});
-    int block_nd = block.n_dim();
     int n_point = interior.shape()[0];
-    for (int i_point = 0; i_point < n_point; ++i_point) {
-      std::vector<int> coords(block_nd);
-      for (int i_dim = 0; i_dim < block_nd; ++i_dim) {
-        coords[i_dim] = math::row_coordinate(block_nd, b.row_size - 2, i_dim, i_point) + 1;
+    line_points(1) = interior;
+    auto block_verts = block.vertices();
+    Mat<3> average_normal = Mat<3>::Zero();
+    for (next::Vertex* vert : block_verts) {
+      Mat<3> p1 = vert->point({});
+      Mat<3> p0 = Mat<3>::Zero();
+      bool found = false;
+      for (auto& n : vert->neighbors()) if (n) {
+        if (!n->is_surface()) {
+          p0 = n->point({});
+          found = true;
+        }
       }
-      std::vector<int> elem_coords = block.element_coords(coords);
-      line_points(1)(i_point).vector() = block.element()->point(elem_coords);
-      elem_coords[i_face/2] = b.row_size - 1 - elem_coords[i_face/2];
-      line_points(0)(i_point).vector() = block.element()->point(elem_coords);
+      HEXED_ASSERT(found, "no non-surface neighbor found")
+      average_normal += (p0 - p1)/block_verts.size();
+    }
+    for (int i_point = 0; i_point < n_point; ++i_point) {
+      line_points(0)(i_point).vector() = line_points(1)(i_point).vector() + average_normal;
     }
     Array<double> interp_coefs({n_point});
     interp_coefs = 0;
@@ -1130,12 +1158,12 @@ void Accessible_mesh::_fit_surface() {
         HEXED_ASSERT(edge->snapped_edge < edges.size(), "clearly erroneous `snapped_edge` value")
         auto& geom_edge = edges[edge->snapped_edge];
         Array<double> interior = edge->interior();
-        Array<double> orig_interior = interior.copy();
+        double param0 = geom_edge.arg_nearest_point(edge->vertex(0).point({}));
+        double param_diff = geom_edge.arg_nearest_point(edge->vertex(1).point({})) - param0;
         int n_node = interior.shape()[0];
         for (int i_node = 0; i_node < n_node; ++i_node) {
           auto node = interior(i_node);
-          auto nearest = geom_edge.arg_nearest_point(node.vector());
-          node.vector() = geom_edge.point(nearest);
+          interior(i_node).vector() = geom_edge.point(param0 + param_diff*_basis.node(i_node + 1));
         }
       } else {
         plain_snap(*edge);
@@ -1306,9 +1334,6 @@ void Accessible_mesh::_optimize(int snap_level) {
   double starting_objective = objective;
   for (Int i_relax = 0, last_change_iter = 0, last_failed_iter = 0; i_relax < 1000; ++i_relax) {
     double last_dist = total_dist;
-    if (i_relax%10 == 0) {
-      visualize("default", str_cat("optimization", _n_optimization, "iter", i_relax), (double)i_relax);
-    }
     _relax(mobile_verts, _smooth_opts, snap_level);
     double total_improve_iters = 0;
     int max_improve_iters = 0;
@@ -2216,15 +2241,15 @@ bool Accessible_mesh::needs_refine(Tree* t) {
     int rl = t->refinement_level();
     int status = t->get_status();
     // if there is a face neighbor with ref level more than 1 greater, need to refine
-    auto too_fine = [rl, status](Tree::Info i){
-      return i->ref_level().extreme(0) > rl + (status == 0 || i->status() != 0);
-    };
-    if (std::any_of(neighbors.begin(), neighbors.end(), too_fine)) return true;
+    auto too_fine = [rl](Tree::Info i){return i->ref_level().extreme(0) > rl + 1;};
+    auto surface_too_fine = [rl](Tree::Info i){return i->status() == 0 && i->ref_level().extreme(0) > rl;};
     auto ex = [](Tree::Info tree){return exists(tree.address());};
+    if (std::any_of(neighbors.begin(), neighbors.end(), too_fine)) return true;
     if (exists(t)) {
       exposed[i_face] = !std::all_of(neighbors.begin(), neighbors.end(), ex);
       // if a face is partially covered by fine elements, refine
       if (exposed[i_face] && std::any_of(neighbors.begin(), neighbors.end(), ex)) return true;
+      if (status != 0 && std::any_of(neighbors.begin(), neighbors.end(), surface_too_fine)) return true;
       // also check the diagonal neighbors since they could be extrusion neighbors
       for (int j_face = 0; j_face < 2*(i_face/2); ++j_face) {
         auto d = compute_direction(params.n_dim, i_face);
@@ -2233,9 +2258,11 @@ bool Accessible_mesh::needs_refine(Tree* t) {
         // again, if ref level difference > 1, refine
         if (std::any_of(diag_neighbors.begin(), diag_neighbors.end(), too_fine)) return true;
         // if the edge is partially covered with fine elements, refine
-        if (!exposed[i_face] && !exposed[j_face] &&
-            !std::all_of(diag_neighbors.begin(), diag_neighbors.end(), ex) &&
-             std::any_of(diag_neighbors.begin(), diag_neighbors.end(), ex)) return true;
+        if (!exposed[i_face] && !exposed[j_face]) {
+          if (!std::all_of(diag_neighbors.begin(), diag_neighbors.end(), ex) &&
+              std::any_of(diag_neighbors.begin(), diag_neighbors.end(), ex)) return true;
+          if (status != 0 && std::any_of(diag_neighbors.begin(), diag_neighbors.end(), surface_too_fine)) return true;
+        }
       }
     }
   }
@@ -2269,7 +2296,6 @@ void Accessible_mesh::delete_bad_extrusions() {
   }
   int i_sweep = 0;
   do {
-    visualize("default", str_cat("delete_sweep", i_sweep), i_sweep, true);
     changed = false;
     for (bool c = true; c;) {
       c = smooth_refinement();
@@ -2361,7 +2387,6 @@ void Accessible_mesh::delete_bad_extrusions() {
     }
     ++i_sweep;
   } while (changed);
-  visualize("default", str_cat("delete_sweep", i_sweep), i_sweep, true);
   auto verts = _blocks.verts();
   for (auto& vert : verts) vert.record.clear();
   printers::log("end delete_bad_extrusions\n");
@@ -2844,51 +2869,23 @@ void Accessible_mesh::set_uncert() {
   // determine uncertainty in surface fit
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) elems[i_elem].active_shape().uncertainty = 0;
-  if (_has_surface) {
-    next::Sequence<next::Boundary_block&> sides = params.n_dim == 3
-                                                  ? _blocks.faces_3d().cast<next::Boundary_block&>()
-                                                  : _blocks.edges_2d().cast<next::Boundary_block&>();
-    #pragma omp parallel for
-    for (next::Boundary_block& block : sides) {
-      Gauss_legendre sample_basis(params.row_size);
-      Mat<dyn, dyn> interp = block.basis().interpolate(sample_basis.nodes());
-      Array<double> interp_points = block.points();
-      Array<double> sample_points({params.n_dim, params.n_face_qpoint()});
-      for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-        sample_points(i_dim).vector() = math::hypercube_matvec(interp, interp_points(i_dim).vector());
-      }
-      double uncert_sq = 0;
-      #if 0
-      Mat<> weights = math::pow_outer(sample_basis.node_weights(), params.n_dim - 1);
-      for (int i_qpoint = 0; i_qpoint < params.n_face_qpoint(); ++i_qpoint) {
-        Mat<3> point = Mat<3>::Zero();
-        for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) point(i_dim) = sample_points(i_dim)[i_qpoint];
-        Mat<3> nearest = resize(surf_geom->nearest_point(point).point(), 3);
-        uncert_sq += weights(i_qpoint)*(point - nearest).squaredNorm();
-      }
-      block.element()->uncertainty = std::sqrt(uncert_sq);
-      #else
-      Mat<> orth = sample_basis.orthogonal(params.row_size - 1).cwiseProduct(sample_basis.node_weights());
-      Mat<> weights = sample_basis.node_weights();
-      for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-        for (int j_dim = 0; j_dim < params.n_dim - 1; ++j_dim) {
-          Mat<> prod = math::dimension_matvec(orth.transpose(), sample_points(i_dim).vector(), j_dim);
-          if (params.n_dim == 3) {
-            uncert_sq += prod.dot(prod.cwiseProduct(weights));
-          } else if (params.n_dim == 2) {
-            uncert_sq += prod(0)*prod(0);
-          }
-        }
-      }
-      block.element()->uncertainty = std::sqrt(uncert_sq)/block.element()->nominal_size();
-      #endif
-    }
-  }
+  Mat<dyn, dyn> boundary = Gauss_legendre(params.row_size).boundary();
   #pragma omp parallel for
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    auto& elem = elems[i_elem];
-    auto& shape = elem.active_shape();
-    elem.uncertainty = shape.uncertainty;
+  for (Boundary_connection& con : _bound_cons) if (con.boundary_condition() == 2*params.n_dim) {
+    Array<double> nrml = con.normal().copy();
+    int nv = params.n_vertices()/2;
+    Array<double> vert_nrml({params.n_dim, nv});
+    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+      vert_nrml(i_dim).vector() = math::hypercube_matvec(boundary, nrml(i_dim).vector());
+    }
+    double max_diff = 0;
+    for (int i_vert = 0; i_vert < nv; ++i_vert) {
+      for (int j_vert = 0; j_vert < i_vert; ++j_vert) {
+        Mat<> diff = vert_nrml.column(i_vert).vector().normalized() - vert_nrml.column(j_vert).vector().normalized();
+        max_diff = std::max(max_diff, diff.norm());
+      }
+    }
+    con.inside().element()->uncertainty = 2*std::asin(max_diff/2);
   }
 }
 
@@ -2911,9 +2908,8 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
     Stopwatch_tree::Starter sw_refine(_stopwatch["update"]["refinement"]);
     // decide which elements to (un)refine
     bool action_needed = false;
-    Int i_refine = 0;
     // parallelize this part since `predicate` could be expensive
-    //#pragma omp parallel for reduction(||:action_needed)
+    #pragma omp parallel for reduction(||:action_needed)
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
       elem.record = 0;
@@ -2924,9 +2920,8 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
           Mat<3> p = .9*elem.active_shape().vertex(i_vert).point({}) + .1*center;
           Tree* t = _tree->find_leaf(p);
           if (t) {
+            #pragma omp atomic write
             t->needs_refine = true;
-            t->info().visualize("default", str_cat("refine_tree", i_refine));
-            ++i_refine;
           }
         }
       }
@@ -3005,140 +3000,6 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
       }
     }
     purge();
-    #if 0
-    int n_orig [2];
-    // count how many elements there are before adding, so we know where the new ones start
-    for (bool is_deformed : {0, 1}) n_orig[is_deformed] = _dereferenced_elems[is_deformed].size();
-    // refine elements
-    for (bool is_deformed : {0, 1}) refine_by_record(is_deformed, 0, n_orig[is_deformed]);
-    bool changed;
-    // unrefinement
-    do {
-      changed = false;
-      for (bool is_deformed : {0, 1}) {
-        auto& elem_view = _dereferenced_elems[is_deformed];
-        for (int i_elem = 0; i_elem < n_orig[is_deformed]; ++i_elem) {
-          auto& elem = elem_view[i_elem];
-          if (elem.record == -1 && !elem.is_extruded()) {
-            bool unref = false;
-            bool is_def = false; // whether the putative unrefined element will be deformed
-            Tree* parent;
-            if (!elem.tree->is_root()) { // can't unrefine the root
-              unref = true;
-              parent = elem.tree->parent();
-              // only unrefine if all the existing siblings agree and have the same ref level
-              for (Tree* child : parent->children()) {
-                if (!child->info().is_leaf() && has_existent_children(child)) unref = false;
-                else if (child->elem) if (child->elem->record != 2) {
-                  unref = unref && child->elem->record == -1;
-                  is_def = is_def || child->elem->deformed();
-                }
-              }
-              // don't unrefine if it would violate ref level smoothness
-              if (unref) unref = unref && !needs_refine(parent);
-              else elem.record = 0; // if we didn't unrefine because of one of the siblings, set the record to 0 to avoid redundant checks in future sweeps
-            }
-            // perform unrefinement
-            if (unref) {
-              changed = true;
-              for (Tree* child : parent->children()) {
-                if (child->elem) {
-                  child->elem->record = 2;
-                }
-              }
-              parent->unrefine();
-              _add_element(*parent, is_def).record = 0;
-            }
-          }
-        }
-      }
-    } while (changed);
-    // set the record straight for any elements denied refinement
-    #pragma omp parallel for
-    for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-      if (elems[i_elem].record == -1) elems[i_elem].record = 0;
-    }
-    // un-flood-fill any new surface elements
-    for (bool is_deformed : {0, 1}) {
-      auto& elem_view = _dereferenced_elems[is_deformed];
-      #pragma omp parallel for
-      for (int i_elem = n_orig[is_deformed]; i_elem < elem_view.size(); ++i_elem) {
-        auto& elem = elem_view[i_elem];
-        if (!elem.is_extruded() && elem.record != 2) if (is_surface(elem.tree.get())) elem.record = 2;
-      }
-    }
-    // incremental flood fill
-    int i_sweep = 0;
-    do {
-      changed = smooth_refinement();
-      #pragma omp parallel for
-      for (auto& vert : _blocks.verts()) {
-        vert.set_pos(vert.nominal_position());
-      }
-      visualize("default", str_cat("flood_fill_sweep", i_sweep), i_sweep, true);
-      // synchronize refinement level of surface elements with their non-surface neighbors
-      for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-        auto& elem = elems[i_elem];
-        if (exists(elem.tree.get())) {
-          elem.tree->set_status(1);
-          for (int i_face = 0; i_face < 2*nd; ++i_face) {
-            auto neighbor_info = elem.tree->info().find_neighbor(compute_direction(nd, i_face));
-            if (neighbor_info) {
-              Tree* neighbor = &neighbor_info.address().local();
-              if (!exists(neighbor)) {
-                if (neighbor->refinement_level() < elem.refinement_level() - 1) {
-                  changed = true;
-                  refine_set_status(neighbor);
-                } else if (neighbor->refinement_level() < elem.refinement_level()) {
-                  int min_rl = std::numeric_limits<int>::max();
-                  for (int i_direction = 1; i_direction < math::pow(3, params.n_dim); ++i_direction) {
-                    Array<int> direction({params.n_dim});
-                    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-                      int dir = i_direction/math::pow(3, i_dim)%3;
-                      direction[i_dim] = (dir == 2) ? -1 : dir;
-                    }
-                    for (auto n : neighbor_info.find_neighbors(direction)) {
-                      if (exists(n.address())) min_rl = std::min(min_rl, n->ref_level().extreme(0));
-                    }
-                  }
-                  bool opposite = false;
-                  for (auto n : neighbor_info.find_neighbors(i_face)) {
-                    opposite = opposite || exists(n.address());
-                  }
-                  if (opposite || neighbor->refinement_level() < min_rl) {
-                    changed = true;
-                    refine_set_status(neighbor);
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-      // add new elements
-      for (bool is_deformed : {0, 1}) {
-        auto& elem_view = _dereferenced_elems[is_deformed];
-        int sz = elem_view.size();
-        for (int i_elem = 0; i_elem < sz; ++i_elem) {
-          auto& elem = elem_view[i_elem];
-          if (exists(elem.tree.get())) {
-            for (int i_face = 0; i_face < 2*nd; ++i_face) {
-              for (Tree::Info neighbor : elem.tree->info().find_neighbors(compute_direction(nd, i_face))) {
-                Tree& t = neighbor.address().local();
-                if (!exists(&t)) if (!is_surface(&t)) {
-                  changed = true;
-                  _add_element(t, is_deformed).record = 0;
-                  t.set_status(1);
-                }
-              }
-            }
-          }
-        }
-      }
-      purge();
-      ++i_sweep;
-    } while (changed);
-    #endif
     #pragma omp parallel for
     for (auto& vert : _blocks.verts()) {
       vert.set_pos(vert.nominal_position());
@@ -3153,7 +3014,6 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
     ++_stopwatch["update"]["refinement"].work_units_completed;
   }
   purge();
-  visualize("default", "before_extrude", true);
   extrude(true);
   if (_has_surface) {
     connect_rest(2*params.n_dim);

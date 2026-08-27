@@ -1,16 +1,17 @@
 n_dim = 3
-reference_length = 1.
-reference_area = 1.
-domain_center1 = 50.
-domain_size = 100.
+reference_length = 0.64607
+reference_area = 1.1963^2/3.8
+domain_center1 = 100.
+domain_size = 200.
 extremal_bc10 = {nonpenetration}
 geom0 = {onera_m6.igs}
 
 altitude = 0.
-freestream_mach = 0.7
-attack = 1*degree
+freestream_mach = 0.7003
+freestream_temperature = 300/(1 + 0.2*freestream_mach^2)
+attack = 1.08*degree
+reynolds = 1.174e7
 
-monitor_vars = {lift_coef = lift_coef;}
-vis_n_sample = 6
-
+monitor_vars = {lift_coef = lift_coef; drag_coef = drag_coef;}
+working_dir = {hexed_out_M0.7}
 $simulate

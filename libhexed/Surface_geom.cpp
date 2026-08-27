@@ -124,7 +124,7 @@ std::vector<double> Hypersphere::intersections(Mat<> point0, Mat<> point1, bool)
 }
 
 bool Hypersphere::intersects_cube(Mat<3> center, double size) {
-  return std::abs((center - _center).norm() - _radius) < std::sqrt(3.)*size;
+  return std::abs((resize(center, 3) - _center).norm() - _radius) < std::sqrt(3.)*size/2;
 }
 
 }
