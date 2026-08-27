@@ -2230,15 +2230,15 @@ bool Accessible_mesh::needs_refine(Tree* t) {
     int rl = t->refinement_level();
     int status = t->get_status();
     // if there is a face neighbor with ref level more than 1 greater, need to refine
-    auto too_fine = [rl, status](Tree::Info i){
-      return i->ref_level().extreme(0) > rl + (status == 0 || i->status() != 0);
-    };
-    if (std::any_of(neighbors.begin(), neighbors.end(), too_fine)) return true;
+    auto too_fine = [rl](Tree::Info i){return i->ref_level().extreme(0) > rl + 1;};
+    auto surface_too_fine = [rl](Tree::Info i){return i->status() == 0 && i->ref_level().extreme(0) > rl;};
     auto ex = [](Tree::Info tree){return exists(tree.address());};
+    if (std::any_of(neighbors.begin(), neighbors.end(), too_fine)) return true;
     if (exists(t)) {
       exposed[i_face] = !std::all_of(neighbors.begin(), neighbors.end(), ex);
       // if a face is partially covered by fine elements, refine
       if (exposed[i_face] && std::any_of(neighbors.begin(), neighbors.end(), ex)) return true;
+      if (status != 0 && std::any_of(neighbors.begin(), neighbors.end(), surface_too_fine)) return true;
       // also check the diagonal neighbors since they could be extrusion neighbors
       for (int j_face = 0; j_face < 2*(i_face/2); ++j_face) {
         auto d = compute_direction(params.n_dim, i_face);
@@ -2247,9 +2247,11 @@ bool Accessible_mesh::needs_refine(Tree* t) {
         // again, if ref level difference > 1, refine
         if (std::any_of(diag_neighbors.begin(), diag_neighbors.end(), too_fine)) return true;
         // if the edge is partially covered with fine elements, refine
-        if (!exposed[i_face] && !exposed[j_face] &&
-            !std::all_of(diag_neighbors.begin(), diag_neighbors.end(), ex) &&
-             std::any_of(diag_neighbors.begin(), diag_neighbors.end(), ex)) return true;
+        if (!exposed[i_face] && !exposed[j_face]) {
+          if (!std::all_of(diag_neighbors.begin(), diag_neighbors.end(), ex) &&
+              std::any_of(diag_neighbors.begin(), diag_neighbors.end(), ex)) return true;
+          if (status != 0 && std::any_of(diag_neighbors.begin(), diag_neighbors.end(), surface_too_fine)) return true;
+        }
       }
     }
   }
@@ -2928,9 +2930,8 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
     Stopwatch_tree::Starter sw_refine(_stopwatch["update"]["refinement"]);
     // decide which elements to (un)refine
     bool action_needed = false;
-    Int i_refine = 0;
     // parallelize this part since `predicate` could be expensive
-    //#pragma omp parallel for reduction(||:action_needed)
+    #pragma omp parallel for reduction(||:action_needed)
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
       elem.record = 0;
@@ -2941,8 +2942,8 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
           Mat<3> p = .9*elem.active_shape().vertex(i_vert).point({}) + .1*center;
           Tree* t = _tree->find_leaf(p);
           if (t) {
+            #pragma omp atomic write
             t->needs_refine = true;
-            ++i_refine;
           }
         }
       }
