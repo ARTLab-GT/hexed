@@ -6,7 +6,7 @@ viscosity_model = air_viscosity
 conductivity_model = air_conductivity
 turbulence_model = {k-omega}
 
-freestream_temperature = zero_celsius
+freestream_temperature = 20 + zero_celsius
 freestream_mach = .2
 attack = 8*degree
 reynolds = 5e6

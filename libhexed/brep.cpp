@@ -1336,7 +1336,8 @@ std::vector<double> Geom_2d::intersections(Mat<> point0, Mat<> point1, bool high
 }
 
 bool Geom_2d::intersects_cube(Mat<3> center, double size) {
-  HEXED_THROW("Need to implement this for `Tree_curve`", assert::Not_implemented_error) throw;
+  for (Tree_curve& curve : _tree_curves) if (curve.intersects_cube(center, size)) return true;
+  return false;
 }
 
 double component_bound = default_max_dist/2;
