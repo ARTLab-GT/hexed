@@ -181,7 +181,7 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
   HEXED_ASSERT(Int(vert.record.size()) == 2*params.n_dim + 1, "Vertex record has not been set correctly.");
   auto seq = Eigen::seqN(0, params.n_dim);
   double ns = vert.nominal_size();
-  double buffer_dist = 0.1*vert.nominal_size();
+  double buffer_dist = 2*_smooth_opts.edge_tol*vert.nominal_size();
   if (vert.record[2*params.n_dim]) {
     if (vert.snapped_point >= 0) {
       return surf_geom->points()[vert.snapped_point];
@@ -220,18 +220,29 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
           pos = nearest_on_edge.point();
         } else {
           pos(seq) = surf_geom->nearest_point(pos(seq), huge, ns/2).point();
-          const Geom_edge* edge = nullptr;
+          bool found = false;
+          Mat<3> tangent_avg = Mat<3>::Zero();
+          double distance = 0;
           for (next::Vertex* neighbor : vert.neighbors()) {
-            if (neighbor->snapped_edge >= 0) edge = &surf_geom->edges()[neighbor->snapped_edge];
-          }
-          if (edge) {
-            double nearest_arc = edge->arg_nearest_point(pos);
-            Mat<3> edge_point = edge->point(nearest_arc);
-            double dist = (edge_point - pos).norm();
-            if (dist < buffer_dist) {
-              Mat<3> tangent = edge->tangent_average(nearest_arc);
-              pos = _de_intersect(vert, pos + (buffer_dist - dist)*tangent);
+            if (neighbor->snapped_edge >= 0) {
+              for (auto& edge : neighbor->edges()) {
+                if (edge.snapped_edge >= 0) {
+                  auto& geom_edge = surf_geom->edges()[edge.snapped_edge];
+                  double nearest_arc = geom_edge.arg_nearest_point(pos);
+                  Mat<3> edge_point = geom_edge.point(nearest_arc);
+                  double dist = (edge_point - pos).norm();
+                  if (dist < buffer_dist) {
+                    found = true;
+                    tangent_avg += geom_edge.tangent_average(nearest_arc);;
+                    distance = std::max(distance, buffer_dist - dist);
+                  }
+                }
+              }
             }
+          }
+          if (found) {
+            Mat<3> displaced = pos + distance*tangent_avg.normalized();
+            pos(seq) = surf_geom->nearest_point(_de_intersect(vert, displaced)(seq), huge, ns/2).point();
           }
         }
       }
@@ -2858,38 +2869,6 @@ void Accessible_mesh::set_uncert() {
   // determine uncertainty in surface fit
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) elems[i_elem].active_shape().uncertainty = 0;
-  #if 0
-  if (_has_surface) {
-    next::Sequence<next::Boundary_block&> sides = params.n_dim == 3
-                                                  ? _blocks.faces_3d().cast<next::Boundary_block&>()
-                                                  : _blocks.edges_2d().cast<next::Boundary_block&>();
-    #pragma omp parallel for
-    for (next::Boundary_block& block : sides) {
-      Gauss_legendre sample_basis(params.row_size);
-      Mat<dyn, dyn> interp = block.basis().interpolate(sample_basis.nodes());
-      Array<double> interp_points = block.points();
-      Array<double> sample_points({params.n_dim, params.n_face_qpoint()});
-      for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-        sample_points(i_dim).vector() = math::hypercube_matvec(interp, interp_points(i_dim).vector());
-      }
-      double uncert_sq = 0;
-      int test_degree = std::min(params.row_size - 1, 2);
-      Mat<> orth = sample_basis.orthogonal(test_degree).cwiseProduct(sample_basis.node_weights());
-      Mat<> weights = sample_basis.node_weights();
-      for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-        for (int j_dim = 0; j_dim < params.n_dim - 1; ++j_dim) {
-          Mat<> prod = math::dimension_matvec(orth.transpose(), sample_points(i_dim).vector(), j_dim);
-          if (params.n_dim == 3) {
-            uncert_sq += prod.dot(prod.cwiseProduct(weights));
-          } else if (params.n_dim == 2) {
-            uncert_sq += prod(0)*prod(0);
-          }
-        }
-      }
-      block.element()->uncertainty = std::sqrt(uncert_sq);
-    }
-  }
-  #else
   Mat<dyn, dyn> boundary = Gauss_legendre(params.row_size).boundary();
   #pragma omp parallel for
   for (Boundary_connection& con : _bound_cons) if (con.boundary_condition() == 2*params.n_dim) {
@@ -2908,7 +2887,6 @@ void Accessible_mesh::set_uncert() {
     }
     con.inside().element()->uncertainty = 2*std::asin(max_diff/2);
   }
-  #endif
 }
 
 bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
