@@ -214,6 +214,14 @@ double Element::wall_distance() const {
   return dist;
 }
 
+double Element::nearest_vert() const {
+  double dist = 0;
+  for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
+    dist = std::min(dist, shape().vertex(i_vert).wall_distance);
+  }
+  return dist;
+}
+
 int Element::wall_dimension() {
   if (!is_extruded()) return -1;
   int i_bf = _get_i_bf();

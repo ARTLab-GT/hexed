@@ -81,6 +81,7 @@ class Element : public Kernel_element, public Mortal {
   Array<int> refinement_floor();
   Array<Int> nominal_position();
   double wall_distance() const; //!< \brief The distance from the farthest vertex to the wall.
+  double nearest_vert() const; //!< \brief The distance from the farthest vertex to the wall.
   int wall_dimension();
   int boundary_face();
   bool has_wall();
