@@ -331,7 +331,7 @@ adapt_iter = {
         $$({case} + ($adapt_if))
         case0 = {}
         case1 = {adapt_shock}
-        $$({case} + (capture_shocks & iteration > print_freq & iteration%shock_adapt_freq < print_freq & iteration > shock_adapt_start))
+        $$({case} + (capture_shocks & iteration > print_freq & iteration%shock_adapt_freq < print_freq & iteration >= shock_adapt_start))
     }
     $$({case} + !!amr)
 }
