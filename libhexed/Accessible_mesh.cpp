@@ -221,20 +221,24 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
           pos = nearest_on_edge.point();
         } else {
           pos(seq) = surf_geom->nearest_point(pos(seq), huge, ns/2).point();
-          const Geom_edge* edge = nullptr;
-          for (next::Vertex* neighbor : vert.neighbors()) {
-            if (neighbor->snapped_edge >= 0) edge = &surf_geom->edges()[neighbor->snapped_edge];
-          }
-          if (edge) {
-            double nearest_arc = edge->arg_nearest_point(pos);
-            Mat<3> edge_point = edge->point(nearest_arc);
-            double dist = (edge_point - pos).norm();
-            nearest_arc = std::max(.01, std::min(.99, nearest_arc));
-            if (dist < buffer_dist && edge->tangent_radius(nearest_arc) < tr_tol) {
-              Mat<3> tangent = edge->tangent_average(nearest_arc);
-              pos = _de_intersect(vert, pos + (buffer_dist - dist)*tangent);
+          Mat<3> tangent_sum = Mat<3>::Zero();
+          double max_dist = 0;
+          bool found = false;
+          for (next::Vertex* neighbor : vert.neighbors()) if (neighbor->snapped_edge >= 0) {
+            for (next::Edge& edge : neighbor->edges()) if (edge.snapped_edge >= 0) {
+              const Geom_edge& geom_edge = surf_geom->edges()[edge.snapped_edge];
+              double nearest_arc = geom_edge.arg_nearest_point(pos);
+              Mat<3> edge_point = geom_edge.point(nearest_arc);
+              double dist = (edge_point - pos).norm();
+              nearest_arc = std::max(.01, std::min(.99, nearest_arc));
+              if (dist < buffer_dist && geom_edge.tangent_radius(nearest_arc) < tr_tol) {
+                tangent_sum += (buffer_dist - dist)*geom_edge.tangent_average(nearest_arc);
+                max_dist = std::max(max_dist, buffer_dist - dist);
+                found = true;
+              }
             }
           }
+          if (found) pos = _de_intersect(vert, pos + max_dist*tangent_sum.normalized());
         }
       }
     }
