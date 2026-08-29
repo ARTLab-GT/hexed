@@ -137,6 +137,8 @@ void hexed::Case::_create_heisenbergs() {
       double therm_cond = _input.transport_model("conductivity").coefficient(std::sqrt(_vard("freestream_temperature")));
       _input.inter.variables->assign("freestream_thermal_conductivity", therm_cond);
       if (reynolds_specified) {
+        HEXED_ASSERT(_vard("freestream_dynamic_viscosity") > 0,
+                     "Specifying Reynolds number requires positive viscosity.", assert::User_error)
         _input.inter.variables->assign("freestream_density", _vard("reynolds")*_vard("freestream_dynamic_viscosity")
                                                        /(_vard("reference_length")*_vard("freestream_speed")));
         _input.inter.variables->assign("freestream_pressure", _vard("freestream_density")*constants::specific_gas_air
