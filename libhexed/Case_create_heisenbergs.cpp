@@ -365,6 +365,7 @@ void hexed::Case::_create_heisenbergs() {
   _create_heisenberg<std::string>("adapt", true, [this]() {
     int iter = _vari("iteration");
     bool allow_ref = _vari("allow_refinement");
+    allow_ref = false;
     if (iter < _vari("adapt_start_iter") || iter > _vari("adapt_stop_iter")
         || (_vari("last_refine_iter") == 0 && !allow_ref)) return "";
     if (world_rank() == 0) {
@@ -439,7 +440,7 @@ void hexed::Case::_create_heisenbergs() {
                      (Element& elem, int i_dim) {
       bool result = elem.has_shock;
       result = result && elem.mean_shape(basis)[i_dim]
-                         > shock_refinement_floor*(wall_shock_width + shock_width_growth*elem.nearest_vert());
+                         > shock_refinement_floor*(wall_shock_width + shock_width_growth*elem.wall_distance());
       return result;
     };
     auto result = _solver().mesh().plan_adaptation(refine_if, [](Element& elem, int){return !elem.has_shock;},
@@ -626,7 +627,7 @@ void hexed::Case::_create_heisenbergs() {
   _create_heisenberg<std::string>("write_status", false, [this]() {
     printers::info("Writing status...");
     std::ofstream status_file(_vars("working_dir") + _input.iteration_suffix() + ".status.hil");
-    std::vector<std::string> no_write {"working_dir", "input_data"};
+    std::vector<std::string> no_write {"working_dir", "input_data", "after_read"};
     for (std::string name : _input.inter.variables->names()) {
       if (name.substr(0, 6) != "hexed_" &&
           std::none_of(no_write.begin(), no_write.end(), [name](std::string nw){return name == nw;})) {
