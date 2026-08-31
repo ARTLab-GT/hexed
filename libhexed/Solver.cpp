@@ -1851,7 +1851,7 @@ class Vis_evaluator {
     Int n_block = n_masked*blocks_per_elem;
     auto visualizer = Visualizer::create(format, _n_dim, wireframe ? 1 : _n_dim_topo, name, _var_names,
                                          time, Visualizer::block, parallel, n_block, n_sample, 0, 0);
-    if (world_rank() == 0) printers::info("[", visualizer->file_description());
+    printers::log(visualizer->file_description(), "\n");
     #if !HEXED_USE_MPI
     #pragma omp parallel for
     #endif
@@ -1873,7 +1873,6 @@ class Vis_evaluator {
         visualizer->write_block(interior(0, _n_dim), interior(_n_dim, _n_dim + _n_var));
       }
     }
-    if (world_rank() == 0) printers::info("]");
     printers::log("end visualize ", name, "\n");
     // synchronize before destroying `visualizer`: with MPIO, H5Fclose is collective and will
     // deadlock if fast ranks (few elements) reach it while slow ranks are still in write_block

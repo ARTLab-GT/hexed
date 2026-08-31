@@ -100,6 +100,7 @@ class Interpreter {
    */
   Interpreter make_sub() const;
   void subspace();
+  void sub_exec(std::string commands) const;
 
   template <typename T>
   T sub_eval(std::string expression) const {

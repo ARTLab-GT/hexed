@@ -41,7 +41,7 @@ class Case {
       if (parallel) {
         if (world_rank() == 0) _send_orders(name);
       } else {
-        HEXED_ASSERT(world_rank() == 0, "Serial Heisenberg variable evaluated on a non-root process.")
+        HEXED_ASSERT(world_rank() == 0, "Serial Heisenberg variable `" + name + "` evaluated on a non-root process.")
       }
       return action();
     }));
