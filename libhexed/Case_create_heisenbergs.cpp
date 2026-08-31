@@ -269,7 +269,7 @@ void hexed::Case::_create_heisenbergs() {
           _solver().mesh().set_uncert();
           printers::info("done. Mesh has ", _solver().mesh().n_elements(), " elements.\n");
           _input.inter.variables->assign("flow_time", double(i_ref));
-          if (_vari("vis_initial_meshing")) {
+          if (changed && _vari("vis_initial_meshing")) {
             _input.visualize("_" + short_name + "_ref_sweep" + to_string(i_ref));
           }
           ++i_ref;
@@ -280,7 +280,7 @@ void hexed::Case::_create_heisenbergs() {
         int send_buf = changed;
         MPI_Allreduce(&send_buf, &changed, 1, MPI_INT, MPI_LAND, MPI_COMM_WORLD);
         #endif
-        write();
+        if (changed) write();
       }
       _input.inter.variables->assign(str_cat("hexed_", short_name, "_refinement_done"), 1);
       _input.inter.variables->assign("hexed_meshing_sweep", 0);
@@ -300,8 +300,8 @@ void hexed::Case::_create_heisenbergs() {
         _solver().mesh().set_uncert();
         _input.inter.variables->assign("flow_time", 0.);
         if (_vari("vis_initial_meshing")) _input.visualize("_init_geometry_fit");
+        printers::info("done. Mesh has ", _solver().mesh().n_elements(), " elements.\n  ");
       }
-      printers::info("done. Mesh has ", _solver().mesh().n_elements(), " elements.\n  ");
       _input.inter.variables->assign("hexed_surface_fit_done", 1);
       write();
     }
@@ -353,12 +353,17 @@ void hexed::Case::_create_heisenbergs() {
         ++i_ref;
         _input.inter.variables->assign("hexed_meshing_sweep", i_ref);
         write();
+        if (!result.changed) break;
       }
       _input.inter.variables->assign(str_cat("hexed_final_refinement_done"), 1);
       _input.inter.variables->assign("hexed_meshing_sweep", 0);
       if (world_rank() == 0) _input.inter.sub_exec("write_status");
     }
-    int n_elem = _solver().mesh().n_elements();
+    Int n_elem = _solver().mesh().n_elements();
+    #if HEXED_USE_MPI
+    Int send_buf = n_elem;
+    MPI_Allreduce(&send_buf, &n_elem, 1, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
+    #endif
     _input.inter.variables->assign<int>("n_elements", n_elem);
     if (world_rank() == 0) {
       printers::info.print(true, false, str_cat("Meshing complete with ", n_elem, " elements.\n"));
@@ -366,6 +371,7 @@ void hexed::Case::_create_heisenbergs() {
     _input.synch_variables();
     _solver().update_preti_iters();
     _solver().print_preti_iters();
+    printers::log("meshing done\n");
     return "";
   });
 

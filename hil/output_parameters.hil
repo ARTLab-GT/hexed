@@ -112,6 +112,10 @@ extremal_bc_is_smooth11 = 0
 extremal_bc_is_smooth20 = 0
 extremal_bc_is_smooth21 = 0
 last_fix_nonphysical_iter = 0
-init_meshing_done = false
-final_meshing_done = false
 initialization_done = false
+hexed_init_refinement_done = false
+hexed_surface_fit_done = false
+hexed_geom_refinement_done = false
+hexed_final_refinement_done = false
+hexed_meshing_sweep = 0
+

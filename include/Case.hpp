@@ -39,11 +39,15 @@ class Case {
   void _create_heisenberg(std::string name, bool parallel, std::function<T()> action) {
     _input.inter.variables->create(name, new Namespace::Heisenberg<T>([this, name, parallel, action]() {
       if (parallel) {
-        if (world_rank() == 0) _send_orders(name);
+        if (_can_send_orders && world_rank() == 0) _send_orders(name);
       } else {
         HEXED_ASSERT(world_rank() == 0, "Serial Heisenberg variable `" + name + "` evaluated on a non-root process.")
       }
-      return action();
+      bool old_cso = _can_send_orders;
+      _can_send_orders = false;
+      T result = action();
+      _can_send_orders = old_cso;
+      return result;
     }));
   }
   void _handle_exception(const assert::Exception&);
@@ -56,6 +60,7 @@ class Case {
   std::vector<std::string> _print_vars;
   std::vector<Convergence_monitor> _monitors;
   Convergence_monitor _log_residual_hist;
+  bool _can_send_orders;
 };
 
 }

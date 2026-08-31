@@ -661,7 +661,7 @@ void Solver::init_wall_dist() {
 
 void Solver::update_wall_dist(Int n_iter) {
   printers::log("start update_wall_dist\n");
-  if (world_rank() == 0) printers::info("  Updating wall distance estimate...\n");
+  if (world_rank() == 0) printers::info("\n  Updating wall distance estimate...\n");
   Stopwatch_tree::Starter starter(stopwatch["compute wall distance"]);
   auto state_bc = [&]() {
     auto bc_cons {_preti_masks[0]->bound_cons};
@@ -727,7 +727,7 @@ void Solver::update_wall_dist(Int n_iter) {
       HEXED_ASSERT(std::isfinite(norm_sq), "Wall distance equations exploded.", assert::Numerical_exception)
     }
   }
-  if (world_rank() == 0) printers::info(" done.\n");
+  if (world_rank() == 0) printers::info("  done.\n");
   printers::log("end update_wall_dist\n");
 }
 

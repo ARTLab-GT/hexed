@@ -61,12 +61,6 @@ start = {
     synch_variables
 }
 
-hexed_init_refinement_done = false
-hexed_surface_fit_done = false
-hexed_geom_refinement_done = false
-hexed_final_refinement_done = false
-hexed_meshing_sweep = 0
-
 {"
 Executes one iteration (called by \ref solve).
 Behavior is roughly the following:
@@ -164,7 +158,7 @@ initialize = {
     $$({case} + has_geometry)
     time_stage = 0
     init_monitors
-    $write_init
+    $write
     initialization_done = true
 }
 
@@ -176,8 +170,7 @@ If you want those steps to be done automatically as well, use \ref simulate inst
 solve = {
     synch_variables
     solution_start_time = steady_time
-    $vis_init
-    $print_init
+    println header
     shell({echo > } + working_dir + {runtime_cmd.hil})
     hexed_time_step_done = true
     hexed_done = false
