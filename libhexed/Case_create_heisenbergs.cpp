@@ -350,6 +350,9 @@ void hexed::Case::_create_heisenbergs() {
           std::string fname = str_cat("_final_ref_sweep", i_ref);
           _input.visualize(fname);
         }
+        ++i_ref;
+        _input.inter.variables->assign("hexed_meshing_sweep", i_ref);
+        write();
       }
       _input.inter.variables->assign(str_cat("hexed_final_refinement_done"), 1);
       _input.inter.variables->assign("hexed_meshing_sweep", 0);
