@@ -257,7 +257,7 @@ n_elements_tol = 0.
 {"Maximum allowable wall spacing in the initial mesh (before any solver iterations or AMR)"}
 max_wall_spacing = huge
 {"Same as \ref max_wall_spacing, but expressed in terms of the element Reynolds number instead of absolute size."}
-max_wall_reynolds = 1e3
+max_wall_reynolds = 1e2
 {"Maximum size of any element that contacts a sharp edge of the geometry in the initial mesh
 (before any solver iterations or AMR)"}
 max_sharp_spacing = huge
@@ -443,9 +443,9 @@ adapt_freq = 10^4
 Every `shock_adapt_freq` iterations AMR will be performed only on elements that contain shocks.
 This helps maintain stability without allowing runaway refinement.
 "}
-shock_adapt_freq = 5000
+shock_adapt_freq = 10000
 {"Iteration at which to start shock adaptation."}
-shock_adapt_start = 15000
+shock_adapt_start = 40000
 
 {"Frequency with which to update wall roughness for RANS simulations when \ref adaptive_roughness is \ref true."}
 update_roughness_freq = 10^4

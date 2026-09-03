@@ -1694,9 +1694,7 @@ bool Solver::is_physical() {
         elem_is_phys = elem_is_phys && data[nd*nfq + i_qpoint] > 0. && data[(nd + 1)*nfq + i_qpoint] > 0.;
       }
     }
-    if (!elem_is_phys) {
-      is_phys = false;
-    }
+    is_phys = is_phys && elem_is_phys;
   }
   #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(&&:is_phys)
