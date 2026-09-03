@@ -12,5 +12,6 @@ reynolds = 6.5e6
 
 capture_shocks = true
 monitor_vars = {lift_coef = lift_coef; drag_coef = drag_coef;}
+vis_field_vars = vis_field_vars + art_visc_internal_expr
 
 $simulate

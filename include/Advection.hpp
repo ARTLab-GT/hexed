@@ -35,7 +35,8 @@ class Advection {
 
   Advection(int n_var, double wall_shock_width, double shock_width_growth, double max_shock_width, int offset)
   : _n_var{n_var}
-  , _wall_shock_width{wall_shock_width}
+  //, _wall_shock_width{wall_shock_width}
+  , _wall_shock_width{0.}
   , _shock_width_growth{shock_width_growth}
   , _max_shock_width{max_shock_width}
   , _offset{offset}
