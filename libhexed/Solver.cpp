@@ -700,10 +700,20 @@ void Solver::update_wall_dist(Int n_iter) {
     .i_stage = 0,
   };
   auto& elems = acc_mesh->elements();
+  std::vector<Element*> sharp_elems;
+  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+    auto& elem = elems[i_elem];
+    bool is_sharp = false;
+    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) is_sharp = is_sharp || elem.is_sharp(i_dim);
+    if (is_sharp) sharp_elems.push_back(&elem);
+  }
   Int n_cheby = _namespace->get<int>("n_cheby_wall_dist");
   double cheby_safety = _namespace->get<double>("cheby_safety");
   int n_inner = _namespace->get<int>("n_wall_dist_inner_iters");
   double safety = _namespace->get<double>("wall_dist_max_safety");
+  Mat<dyn, dyn> interp_mat(params.row_size, 2);
+  interp_mat(all, 0) = Mat<>::Ones(basis.row_size) - basis.nodes();
+  interp_mat(all, 1) = basis.nodes();
   for (Int i_iter = 0; i_iter < n_iter; ++i_iter) {
     if (world_rank() == 0) printers::info("    Iteration ", i_iter, "\n");
     compute_gradient(_preti_masks[0]->kernel_mesh, opts, state_bc, flux_bc,
@@ -712,11 +722,19 @@ void Solver::update_wall_dist(Int n_iter) {
     for (int j_iter = 0; j_iter < n_inner; ++j_iter) {
       for (int i_cheby = 0; i_cheby < n_cheby; ++i_cheby) {
         opts.dt = math::chebyshev_step(n_cheby, i_cheby, cheby_safety);
-        compute_eikonal(_preti_masks[0]->kernel_mesh, opts, safety, safety, state_bc, flux_bc, .1, 3., .0);
-        stopwatch["compute wall distance"].work_units_completed += _kernel_mesh().elems.size();
+        compute_eikonal(_preti_masks[0]->kernel_mesh, opts, safety, safety, state_bc, flux_bc, .1, 3., 0.);
+        for (Element* elem : sharp_elems) {
+          Mat<> vert_dist(params.n_vertices());
+          for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
+            vert_dist(i_vert) = elem->shape().vertex(i_vert).wall_distance;
+          }
+          Array<double> qpoint_dist({params.n_qpoint()}, elem->laplacian_av_coef());
+          qpoint_dist.vector() = math::hypercube_matvec(interp_mat, vert_dist);
+        }
         Int i = i_iter*n_inner*n_cheby + j_iter*n_cheby + i_cheby;
         _namespace->assign<double>("flow_time", i);
-        //visualize_field("default", str_cat("state_iter", i), "wall_distance = wall_distance; grad0 = residual_momentum1; grad1 = residual_density;");
+        //visualize_field("default", str_cat("state_iter", i),
+        //                "wall_distance = wall_distance; grad0 = residual_momentum1; grad1 = residual_density;");
       }
     }
     #if !HEXED_USE_MPI

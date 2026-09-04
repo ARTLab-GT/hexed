@@ -603,7 +603,7 @@ final_unrefine_if = {(!has_wall & (ref_level > init_ref_level))}
 shock_refinement_floor = 1.5
 {"For the purpose of shock refinement, elements will be considered to have shocks if their artificial viscosity forcing
 exceeds `shock_refinement_threshold` times the local shock capturing width times the local flow speed."}
-shock_refinement_threshold = 1e-2
+shock_refinement_threshold = 3e-3
 
 {"
 Adaptive Mesh Refinement criterion.
