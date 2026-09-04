@@ -96,7 +96,7 @@ class Eikonal {
       double min_sz = huge;
       for (int i_dim = 0; i_dim < n_dim; ++i_dim) min_sz = std::min(min_sz, nominal_size(i_dim));
       double grad_diff = std::min(2., (state(Eigen::seqN(1, n_dim)) - gradient(0, all).transpose()).norm());
-      double diff_coef = (1. + _eq._smoothing)*std::abs(state(0)) + _eq._grad_smoothing*min_sz*grad_diff;
+      double diff_coef = (1. + _eq._smoothing)*std::abs(state(0)) + _eq._grad_smoothing*min_sz*grad_diff + _eq._base_diff;
       source(0) = 1. + diff_coef*state(n_dim + 1);
     }
     double decay;
