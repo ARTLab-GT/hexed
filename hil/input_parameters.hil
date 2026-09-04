@@ -109,7 +109,7 @@ wall_dist_iters_initial = 100
 {"Number of iterations of the wall distance equation to run each time the mesh is updated.
 Each "iteration" consists of updating the wall distance gradient and then running
 \ref n_wall_dist_inner_iters iterations of a \ref n_cheby_wall_dist -stage Chebyshev scheme."}
-wall_dist_iters_update = 100
+wall_dist_iters_update = 10
 {"Number of Chebyshev stages to use for the wall distance equation."}
 n_cheby_wall_dist = 8
 {"Number of iterations of the wall distance equation to run in between updates to the gradient.
@@ -266,7 +266,7 @@ max_sharp_reynolds = 1e4
 {"Minimum absolute shock capturing width at the wall."}
 wall_shock_width = 0.
 {"Minimum shock capturing width at the wall expressed as a Reynolds number."}
-min_wall_shock_width_reynolds = 1e3
+min_wall_shock_width_reynolds = 0.
 {"The shock capturing width will be equal to the wall shock width plus `shock_width_growth` times the wall distance."}
 shock_width_growth = 0.1
 {"For any refinement operation (including initial meshing and AMR),
@@ -601,7 +601,7 @@ final_unrefine_if = {(!has_wall & (ref_level > init_ref_level))}
 shock_refinement_floor = 1.5
 {"For the purpose of shock refinement, elements will be considered to have shocks if their artificial viscosity forcing
 exceeds `shock_refinement_threshold` times the local shock capturing width times the local flow speed."}
-shock_refinement_threshold = 1e-2
+shock_refinement_threshold = 3e-3
 
 {"
 Adaptive Mesh Refinement criterion.
