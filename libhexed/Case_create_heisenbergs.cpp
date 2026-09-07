@@ -365,7 +365,6 @@ void hexed::Case::_create_heisenbergs() {
   _create_heisenberg<std::string>("adapt", true, [this]() {
     int iter = _vari("iteration");
     bool allow_ref = _vari("allow_refinement");
-    allow_ref = false;
     if (iter < _vari("adapt_start_iter") || iter > _vari("adapt_stop_iter")
         || (_vari("last_refine_iter") == 0 && !allow_ref)) return "";
     if (world_rank() == 0) {
