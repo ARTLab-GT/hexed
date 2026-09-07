@@ -1387,8 +1387,7 @@ void Solver::compute_residual(bool unsteady_implicit) {
     if (_time_scheme == crank_nicolson) opts.implicit_opts.time_step *= .5;
     if (_time_scheme == dirk2) opts.implicit_opts.time_step *= dirk2_gamma;
   }
-  double safety = _namespace->get<double>("max_safety");
-  max_dt(safety, safety, stke_amb, std_amb, stopwatch["residual computation"]);
+  max_dt(1., 1., stke_amb, std_amb, stopwatch["residual computation"]);
   apply_state_bcs();
   if (use_ldg()) {
     compute_navier_stokes(_kernel_mesh(), opts, [this](){apply_flux_bcs();}, visc, therm_cond, stke_amb, std_amb);
