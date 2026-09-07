@@ -15,3 +15,4 @@ resolution.hil
 *.h5
 *.vtkhdf
 *.FCBak
+.kiro/settings
