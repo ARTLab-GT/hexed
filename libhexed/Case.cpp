@@ -213,9 +213,11 @@ void Case::_exec_orders() {
       orders = std::string(size, '\0');
       MPI_Bcast(orders.data(), size, MPI_CHAR, 0, MPI_COMM_WORLD);
       ++_input.stopwatch()["pass instructions"].work_units_completed;
+      printers::log("executing orders: {", orders, "}\n");
     }
     if (orders == "hexed_mpi_done") break;
     _input.inter.exec(orders);
+    printers::log("done executing orders.\n");
   }
   #endif
 }
@@ -223,6 +225,7 @@ void Case::_exec_orders() {
 Case::Case(std::string input_script)
 : _start_time{std::chrono::system_clock::to_time_t(std::chrono::system_clock::now())}
 , _log_residual_hist{.4}
+, _can_send_orders{true}
 {
   HEXED_ASSERT(world_rank() == 0, "This constructor is for the root process.")
   _input.inter.variables->assign("input_script", input_script);
@@ -246,6 +249,7 @@ Case::Case(std::string input_script)
 Case::Case()
 : _start_time{std::chrono::system_clock::to_time_t(std::chrono::system_clock::now())}
 , _log_residual_hist{.4}
+, _can_send_orders{false}
 {
   HEXED_ASSERT(world_rank() > 0, "This constructor is for non-root processes.")
   _create_heisenbergs();

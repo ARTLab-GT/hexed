@@ -20,19 +20,19 @@ void hexed::Case::_create_heisenbergs() {
     _log_file = std::make_unique<std::ofstream>(str_cat(_vars("working_dir"), "log_rank", world_rank(), ".txt"));
     printers::log.printers.push_back(std::make_shared<Stream_printer>(*_log_file));
     if (world_rank() == 0) {
-      char utc [100];
-      std::strftime(utc, 100, "%Y-%m-%d %H:%M:%S", std::gmtime(&_start_time));
-      printers::info("Commencing simulation with Hexed version ", config::version_major, ".",
-                     config::version_minor, ".", config::version_patch, " (commit ",
-                     config::commit, ") at ", utc, " UTC (", _start_time, " Unix Time).\n");
+      printers::info("Starting simulation with Hexed version ", config::version_major, ".",
+                     config::version_minor, ".", config::version_patch, ".\n");
     }
+    char utc [100];
+    std::strftime(utc, 100, "%Y-%m-%d %H:%M:%S", std::gmtime(&_start_time));
+    printers::log("Starting time: ", utc, " UTC (", _start_time, " Unix Time).\n");
+    printers::log("Commit hash: ", config::commit, "\n");
     return "";
   });
 
   _create_heisenberg<std::string>("compute_freestream", false, [this]() {
     int n_dim = _input.inter.variables->get<int, assert::User_error>("n_dim", "User must define `n_dim`.");
     HEXED_ASSERT((n_dim > 0) && (n_dim <= 3), "`n_dim` must be an integer in [1, 3]", assert::User_error);
-    HEXED_ASSERT(_input.inter.variables->exists_recursive("row_size"), "no row size ??");
     int row_size = _input.inter.variables->get<int, assert::User_error>(
       "row_size",
       "`row_size` is not defined as an integer (did you define it as a different type?)"
@@ -137,6 +137,8 @@ void hexed::Case::_create_heisenbergs() {
       double therm_cond = _input.transport_model("conductivity").coefficient(std::sqrt(_vard("freestream_temperature")));
       _input.inter.variables->assign("freestream_thermal_conductivity", therm_cond);
       if (reynolds_specified) {
+        HEXED_ASSERT(_vard("freestream_dynamic_viscosity") > 0,
+                     "Specifying Reynolds number requires positive viscosity.", assert::User_error)
         _input.inter.variables->assign("freestream_density", _vard("reynolds")*_vard("freestream_dynamic_viscosity")
                                                        /(_vard("reference_length")*_vard("freestream_speed")));
         _input.inter.variables->assign("freestream_pressure", _vard("freestream_density")*constants::specific_gas_air
@@ -211,11 +213,10 @@ void hexed::Case::_create_heisenbergs() {
     return "";
   });
 
-  /*"
-   * First phase of meshing.
-   * Creates the mesh, performs initial refinement, and incorporates the surface geometry,
-   * but does not perform the final refinement sweeps or initialize wall distance
-   * (which is performed by \ref mesh_final).
+  /*" Generates the mesh.
+   * Any meshing steps that have already been performed will be skipped.
+   * So, you can invoke this in a restart simulation where some or all of the meshing has already been performed,
+   * and it will simply pick up where it left off.
    * You can define 0 or more string variables named `geom0`, `geom1`, `geom2`, ...
    * containing paths to geometry definition files.
    * Paths can be absolute or relative to execution directory (not \ref working_dir).
@@ -240,122 +241,137 @@ void hexed::Case::_create_heisenbergs() {
    *   Units are read from the file and converted.
    *   Files must be in ASCII format (there is also a binary format, although this is less common).
    *   Both GNU/Linux and Windows line endings are accepted.
-   * \attention After `mesh_initial`, you must call \ref mesh_final to finish meshing before you can solve.
-   * \note `mesh_initial` is benefits significantly from multithreading, but not from MPI.
   "*/
-  _create_heisenberg<std::string>("mesh_initial", true, [this]() {
-    if (world_rank() == 0) {
-      printers::info("Meshing...\n");
-      auto refine_isotropic = [&](std::string short_name, std::string long_name, bool bbox, bool newline) {
-        std::vector<std::string> crit_names {"_refine_if", "_unrefine_if"};
-        std::vector<std::function<bool(Element&)>> crits;
-        for (std::string crit : crit_names) {
-          crits.emplace_back([this, crit, short_name](Element& elem) {
-            auto sub = _input.inter.make_sub();
-            vis_variables::element(*sub.variables, elem);
-            sub.exec("return = $" + short_name + crit);
-            return sub.variables->get<int>("return");
-          });
-        }
-        for (int i_ref = 0, changed = true; i_ref < _vari("max_" + short_name + "_refine_iters") && changed; ++i_ref) {
-          printers::info("  ", long_name, " refinement sweep ", i_ref, "...", newline ? "\n" : " ");
+  _create_heisenberg<std::string>("mesh", true, [this]() {
+    if (world_rank() == 0) printers::info("Meshing...\n");
+    auto write = [&]() {
+      if (world_rank() == 0) _input.inter.sub_exec("write_status");
+      _input.inter.sub_exec("write_state; write_mesh; write_performance");
+    };
+    auto refine_isotropic = [&](std::string short_name, std::string long_name, bool bbox, bool newline) {
+      if (_vari(str_cat("hexed_", short_name, "_refinement_done"))) return;
+      std::vector<std::string> crit_names {"_refine_if", "_unrefine_if"};
+      std::vector<std::function<bool(Element&)>> crits;
+      for (std::string crit : crit_names) {
+        crits.emplace_back([this, crit, short_name](Element& elem) {
+          auto sub = _input.inter.make_sub();
+          vis_variables::element(*sub.variables, elem);
+          sub.exec("return = $" + short_name + crit);
+          return sub.variables->get<int>("return");
+        });
+      }
+      for (int i_ref = _vari("hexed_meshing_sweep"), changed = 1;
+           i_ref < _vari("max_" + short_name + "_refine_iters") && changed;) {
+        if (world_rank() == 0) {
+          printers::info(long_name, " refinement sweep ", i_ref, "...", newline ? "\n" : " ");
           changed = _solver().mesh().update(crits[0], crits[1]);
           _solver().calc_jacobian();
           _solver().mesh().set_uncert();
-          printers::info(newline ? "  " : "", "done. Mesh has ", _solver().mesh().n_elements(), " elements.\n");
+          printers::info("done. Mesh has ", _solver().mesh().n_elements(), " elements.\n");
           _input.inter.variables->assign("flow_time", double(i_ref));
-          if (_vari("vis_initial_meshing")) {
-            printers::info("    ");
+          if (changed && _vari("vis_initial_meshing")) {
             _input.visualize("_" + short_name + "_ref_sweep" + to_string(i_ref));
           }
+          ++i_ref;
+          _input.inter.variables->assign("hexed_meshing_sweep", i_ref);
         }
-      };
-      auto geom = _make_geom();
-      _solver().mesh().set_geometry(geom);
-      refine_isotropic("init", "Initial", false, false);
-      if (geom.use_count()) {
-        printers::info("  Fitting geometry...\n");
-        _input.inter.variables->assign("has_geometry", 1);
-        _solver().mesh().set_surface(_input.make_bc(_vars("surface_bc")),
-                                     _get_vector("flood_fill_start", _vari("n_dim")));
+        _cheap_barrier();
+        #if HEXED_USE_MPI
+        int send_buf = changed;
+        MPI_Allreduce(&send_buf, &changed, 1, MPI_INT, MPI_LAND, MPI_COMM_WORLD);
+        #endif
+        if (changed) write();
+      }
+      _input.inter.variables->assign(str_cat("hexed_", short_name, "_refinement_done"), 1);
+      _input.inter.variables->assign("hexed_meshing_sweep", 0);
+      if (world_rank() == 0) _input.inter.sub_exec("write_status");
+    };
+    auto geom = _make_geom();
+    _solver().mesh().set_geometry(geom);
+    refine_isotropic("init", "Initial", false, false);
+    if (geom.use_count() && !_vari("hexed_surface_fit_done")) {
+      if (world_rank() == 0) printers::info("Fitting geometry...\n");
+      _input.inter.variables->assign("has_geometry", 1);
+      _solver().mesh().set_surface(_input.make_bc(_vars("surface_bc")),
+                                   _get_vector("flood_fill_start", _vari("n_dim")));
+      _cheap_barrier();
+      if (world_rank() == 0) {
         _solver().calc_jacobian();
         _solver().mesh().set_uncert();
-        printers::info("  done. Mesh has ", _solver().mesh().n_elements(), " elements.\n  ");
         _input.inter.variables->assign("flow_time", 0.);
         if (_vari("vis_initial_meshing")) _input.visualize("_init_geometry_fit");
+        printers::info("done. Mesh has ", _solver().mesh().n_elements(), " elements.\n  ");
       }
-      refine_isotropic("geom", "Geometry", true, true);
-      _input.inter.variables->assign("flow_time", 0.);
-    } else {
-      _solver().mesh().set_geometry(_make_geom());
-      _solver().mesh().set_surface(_input.make_bc(_vars("surface_bc")));
+      _input.inter.variables->assign("hexed_surface_fit_done", 1);
+      write();
     }
+    refine_isotropic("geom", "Geometry", true, true);
     _cheap_barrier();
     {
       Stopwatch_tree::Starter(_input.stopwatch()["initial load balance"]);
       _solver().mesh().balance_load();
     }
     _solver().calc_jacobian();
+    _input.inter.variables->assign("flow_time", 0.);
+    write();
+    _input.synch_variables();
+    std::vector<std::function<bool(Element&, int)>> crits = {
+      [](Element&, int){return false;},
+      [](Element&, int){return false;},
+    };
+    if (_vari("n_dim") == 3) {
+      if (world_rank() == 0) printers::info("Smoothing refinement sweep... ");
+      auto result = _solver().mesh().plan_adaptation(crits[0], crits[1], true, false);
+      if (result.changed) {
+        _solver().mesh().execute_adaptation();
+        _solver().calc_jacobian();
+      }
+      if (world_rank() == 0) printers::info("done.\n");
+    }
+    if (!_vari("hexed_final_refinement_done")) {
+      if (_vari("capture_shocks")) {
+        _solver().init_wall_dist();
+        _solver().update_wall_dist(_vari("wall_dist_iters_initial"));
+      }
+      world_barrier();
+      for (int i_ref = _vari("hexed_meshing_sweep"), changed = 1;
+           i_ref < _vari("max_final_refine_iters") && changed;) {
+        if (world_rank() == 0) printers::info("Final refinement sweep ", i_ref, "... ");
+        crits = {_ref_crit("final_refine_if"), _ref_crit("final_unrefine_if")};
+        auto result = _solver().mesh().plan_adaptation(crits[0], crits[1], true, false);
+        if (result.changed) {
+          _solver().mesh().execute_adaptation();
+          _solver().calc_jacobian();
+        }
+        if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
+        if (world_rank() == 0) printers::info("done. Mesh has ", result.n_elements, " elements.\n");
+        _input.inter.variables->assign("flow_time", double(i_ref));
+        if (_vari("vis_initial_meshing")) {
+          std::string fname = str_cat("_final_ref_sweep", i_ref);
+          _input.visualize(fname);
+        }
+        ++i_ref;
+        _input.inter.variables->assign("hexed_meshing_sweep", i_ref);
+        write();
+        if (!result.changed) break;
+      }
+      _input.inter.variables->assign(str_cat("hexed_final_refinement_done"), 1);
+      _input.inter.variables->assign("hexed_meshing_sweep", 0);
+      if (world_rank() == 0) _input.inter.sub_exec("write_status");
+    }
     Int n_elem = _solver().mesh().n_elements();
     #if HEXED_USE_MPI
-    {
-      Int sendbuf = n_elem;
-      MPI_Reduce(&sendbuf, &n_elem, 1, mpi_Int, MPI_SUM, 0, MPI_COMM_WORLD);
-    }
+    Int send_buf = n_elem;
+    MPI_Allreduce(&send_buf, &n_elem, 1, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
     #endif
-    _input.inter.variables->assign<int>("initial_meshing_done", true);
-    return "";
-  });
-
-  /*"
-   * Performs final refinement sweeps and computes wall distance if necessary.
-   * This must be performed after \ref mesh_initial and before \ref update.
-   * This benefits significantly from MPI but not from multithreading.
-  "*/
-  _create_heisenberg<std::string>("mesh_final", true, [this]() {
-    world_barrier();
-    HEXED_ASSERT(_vari("initial_meshing_done"), "Must complete `mesh_init` before `mesh_final`.")
-    if (_vari("capture_shocks")) {
-      _solver().init_wall_dist();
-      _solver().update_wall_dist(_vari("wall_dist_iters_initial"));
-    }
-    world_barrier();
-    Int n_elem = 0;
-    for (int i_ref = 0 - (_vari("n_dim") == 3); i_ref < _vari("max_final_refine_iters"); ++i_ref) {
-      // In 3D there will be one smoothing refinement sweep with no refinement criteria
-      // before the final refinement sweeps
-      // because the initial mesh may trigger the smoothing criteria
-      std::vector<std::function<bool(Element&, int)>> crits;
-      if (i_ref == -1) {
-        if (world_rank() == 0) printers::info("  Smoothing refinement sweep... ");
-        crits = {[](Element&, int){return false;}, [](Element&, int){return false;}};
-      } else {
-        if (world_rank() == 0) printers::info("  Final refinement sweep ", i_ref, "... ");
-        crits = {_ref_crit("final_refine_if"), _ref_crit("final_unrefine_if")};
-      }
-      auto result = _solver().mesh().plan_adaptation(crits[0], crits[1], true, false);
-      if (result.changed) _solver().mesh().execute_adaptation();
-      _solver().calc_jacobian();
-      if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
-      if (world_rank() == 0) printers::info("done. Mesh has ", result.n_elements, " elements.\n");
-      _input.inter.variables->assign("flow_time", double(i_ref));
-      if (_vari("vis_initial_meshing")) {
-        if (world_rank() == 0) printers::info("    ");
-        std::string fname = i_ref == -1 ? "_smoothing_ref_sweep" : str_cat("_final_ref_sweep", i_ref);
-        _input.visualize(fname);
-      }
-      n_elem = result.n_elements;
-      if (i_ref >= 0 && result.changed == false) break;
-    }
     _input.inter.variables->assign<int>("n_elements", n_elem);
     if (world_rank() == 0) {
-      printers::info.print(true, false,
-                           str_cat("Meshing complete with ", _vari("n_elements"), " elements.\n"));
+      printers::info.print(true, false, str_cat("Meshing complete with ", n_elem, " elements.\n"));
     }
     _input.synch_variables();
     _solver().update_preti_iters();
     _solver().print_preti_iters();
-    _input.inter.variables->assign<int>("final_meshing_done", true);
+    printers::log("meshing done\n");
     return "";
   });
 
@@ -455,24 +471,6 @@ void hexed::Case::_create_heisenbergs() {
     return "";
   });
 
-  _create_heisenberg<std::string>("adapt_read", true, [this]() {
-    if (world_rank() == 0) printers::info("Adapting mesh to latest refinement smoothing criteria...");
-    auto criterion = [](Element&, int){return false;};
-    auto result = _solver().mesh().plan_adaptation(criterion, criterion, false, true);
-    if (result.changed) {
-      _solver().mesh().execute_adaptation();
-      _solver().calc_jacobian();
-      _solver().compute_residual(false);
-      _solver().update_preti_iters();
-      _solver().print_preti_iters();
-      _input.inter.variables->assign<int>("n_elements", result.n_elements);
-    }
-    if (world_rank() == 0) {
-      printers::info("done. ", result.n_elements, " elements (", result.n_refine - result.n_coarsen, " added)\n");
-    }
-    return "";
-  });
-
   /*" Initializes the state to \ref init_cond "*/
   _create_heisenberg<std::string>("init_state", true, [this]() {
     printers::log("start init_state\n");
@@ -507,7 +505,7 @@ void hexed::Case::_create_heisenbergs() {
 
   /*"
    * Reads the mesh from a Hexed mesh file (which you can create using \ref write_mesh).
-   * This can be used in place of \ref mesh_initial and \ref mesh_final,
+   * This can be used in place of \ref mesh,
    * but you will still have to call \ref init_state or \ref read_state to initialize the flow state.
    * The file name of the mesh file given by \ref input_data with `.mesh.h5` appended.
   "*/
@@ -572,14 +570,14 @@ void hexed::Case::_create_heisenbergs() {
 
   /*"
    * Redistributes the element load equally across the first \ref n_target_procs MPI ranks.
-   * Note that \ref mesh_initial, \ref mesh_final,  and \ref adapt automatically rebalance the load accross all ranks,
+   * Note that \ref mesh and \ref adapt automatically rebalance the load accross all ranks,
    * so usually you do not need to call this yourself.
    * The use case that motivated `balance_load` is to downsize to a smaller number of ranks before calling \ref write
    * so that you can then restart the simulation with fewer compute nodes.
    * Note that the value of `n_target_procs` will persist accross multiple calls to `balance_load` or restarts,
    * but it will only affect the behavior in explicit evaluations of `balance_load`,
    * not the automatic rebalancing that happens after adaptation sweeps.
-   * Must not be called before \ref mesh_initial or \ref read_mesh.
+   * Must not be called before \ref mesh or \ref read_mesh.
    * Note that if your goal is to run iterations with some ranks idle,
    * you will have to explicitly call `balance_load` after every adaptation sweep.
   "*/

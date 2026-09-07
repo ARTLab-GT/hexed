@@ -181,7 +181,8 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
   HEXED_ASSERT(Int(vert.record.size()) == 2*params.n_dim + 1, "Vertex record has not been set correctly.");
   auto seq = Eigen::seqN(0, params.n_dim);
   double ns = vert.nominal_size();
-  double buffer_dist = 2*_smooth_opts.edge_tol*vert.nominal_size();
+  double buffer_dist = 0.1*vert.nominal_size();
+  double tr_tol = std::sin(20*constants::degree);
   if (vert.record[2*params.n_dim]) {
     if (vert.snapped_point >= 0) {
       return surf_geom->points()[vert.snapped_point];
@@ -220,30 +221,24 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
           pos = nearest_on_edge.point();
         } else {
           pos(seq) = surf_geom->nearest_point(pos(seq), huge, ns/2).point();
+          Mat<3> tangent_sum = Mat<3>::Zero();
+          double max_dist = 0;
           bool found = false;
-          Mat<3> tangent_avg = Mat<3>::Zero();
-          double distance = 0;
-          for (next::Vertex* neighbor : vert.neighbors()) {
-            if (neighbor->snapped_edge >= 0) {
-              for (auto& edge : neighbor->edges()) {
-                if (edge.snapped_edge >= 0) {
-                  auto& geom_edge = surf_geom->edges()[edge.snapped_edge];
-                  double nearest_arc = geom_edge.arg_nearest_point(pos);
-                  Mat<3> edge_point = geom_edge.point(nearest_arc);
-                  double dist = (edge_point - pos).norm();
-                  if (dist < buffer_dist) {
-                    found = true;
-                    tangent_avg += geom_edge.tangent_average(nearest_arc);;
-                    distance = std::max(distance, buffer_dist - dist);
-                  }
-                }
+          for (next::Vertex* neighbor : vert.neighbors()) if (neighbor->snapped_edge >= 0) {
+            for (next::Edge& edge : neighbor->edges()) if (edge.snapped_edge >= 0) {
+              const Geom_edge& geom_edge = surf_geom->edges()[edge.snapped_edge];
+              double nearest_arc = geom_edge.arg_nearest_point(pos);
+              Mat<3> edge_point = geom_edge.point(nearest_arc);
+              double dist = (edge_point - pos).norm();
+              nearest_arc = std::max(.01, std::min(.99, nearest_arc));
+              if (dist < buffer_dist && geom_edge.tangent_radius(nearest_arc) < tr_tol) {
+                tangent_sum += (buffer_dist - dist)*geom_edge.tangent_average(nearest_arc);
+                max_dist = std::max(max_dist, buffer_dist - dist);
+                found = true;
               }
             }
           }
-          if (found) {
-            Mat<3> displaced = pos + distance*tangent_avg.normalized();
-            pos(seq) = surf_geom->nearest_point(_de_intersect(vert, displaced)(seq), huge, ns/2).point();
-          }
+          if (found) pos = _de_intersect(vert, pos + max_dist*tangent_sum.normalized());
         }
       }
     }
@@ -2241,15 +2236,15 @@ bool Accessible_mesh::needs_refine(Tree* t) {
     int rl = t->refinement_level();
     int status = t->get_status();
     // if there is a face neighbor with ref level more than 1 greater, need to refine
-    auto too_fine = [rl](Tree::Info i){return i->ref_level().extreme(0) > rl + 1;};
-    auto surface_too_fine = [rl](Tree::Info i){return i->status() == 0 && i->ref_level().extreme(0) > rl;};
-    auto ex = [](Tree::Info tree){return exists(tree.address());};
+    auto too_fine = [rl, status](Tree::Info i){
+      return i->ref_level().extreme(0) > rl + (status == 0 || i->status() != 0);
+    };
     if (std::any_of(neighbors.begin(), neighbors.end(), too_fine)) return true;
+    auto ex = [](Tree::Info tree){return exists(tree.address());};
     if (exists(t)) {
       exposed[i_face] = !std::all_of(neighbors.begin(), neighbors.end(), ex);
       // if a face is partially covered by fine elements, refine
       if (exposed[i_face] && std::any_of(neighbors.begin(), neighbors.end(), ex)) return true;
-      if (status != 0 && std::any_of(neighbors.begin(), neighbors.end(), surface_too_fine)) return true;
       // also check the diagonal neighbors since they could be extrusion neighbors
       for (int j_face = 0; j_face < 2*(i_face/2); ++j_face) {
         auto d = compute_direction(params.n_dim, i_face);
@@ -2258,11 +2253,9 @@ bool Accessible_mesh::needs_refine(Tree* t) {
         // again, if ref level difference > 1, refine
         if (std::any_of(diag_neighbors.begin(), diag_neighbors.end(), too_fine)) return true;
         // if the edge is partially covered with fine elements, refine
-        if (!exposed[i_face] && !exposed[j_face]) {
-          if (!std::all_of(diag_neighbors.begin(), diag_neighbors.end(), ex) &&
-              std::any_of(diag_neighbors.begin(), diag_neighbors.end(), ex)) return true;
-          if (status != 0 && std::any_of(diag_neighbors.begin(), diag_neighbors.end(), surface_too_fine)) return true;
-        }
+        if (!exposed[i_face] && !exposed[j_face] &&
+            !std::all_of(diag_neighbors.begin(), diag_neighbors.end(), ex) &&
+             std::any_of(diag_neighbors.begin(), diag_neighbors.end(), ex)) return true;
       }
     }
   }
@@ -2869,6 +2862,38 @@ void Accessible_mesh::set_uncert() {
   // determine uncertainty in surface fit
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) elems[i_elem].active_shape().uncertainty = 0;
+  #if 0
+  if (_has_surface) {
+    next::Sequence<next::Boundary_block&> sides = params.n_dim == 3
+                                                  ? _blocks.faces_3d().cast<next::Boundary_block&>()
+                                                  : _blocks.edges_2d().cast<next::Boundary_block&>();
+    #pragma omp parallel for
+    for (next::Boundary_block& block : sides) {
+      Gauss_legendre sample_basis(params.row_size);
+      Mat<dyn, dyn> interp = block.basis().interpolate(sample_basis.nodes());
+      Array<double> interp_points = block.points();
+      Array<double> sample_points({params.n_dim, params.n_face_qpoint()});
+      for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+        sample_points(i_dim).vector() = math::hypercube_matvec(interp, interp_points(i_dim).vector());
+      }
+      double uncert_sq = 0;
+      int test_degree = std::min(params.row_size - 1, 2);
+      Mat<> orth = sample_basis.orthogonal(test_degree).cwiseProduct(sample_basis.node_weights());
+      Mat<> weights = sample_basis.node_weights();
+      for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+        for (int j_dim = 0; j_dim < params.n_dim - 1; ++j_dim) {
+          Mat<> prod = math::dimension_matvec(orth.transpose(), sample_points(i_dim).vector(), j_dim);
+          if (params.n_dim == 3) {
+            uncert_sq += prod.dot(prod.cwiseProduct(weights));
+          } else if (params.n_dim == 2) {
+            uncert_sq += prod(0)*prod(0);
+          }
+        }
+      }
+      block.element()->uncertainty = std::sqrt(uncert_sq);
+    }
+  }
+  #else
   Mat<dyn, dyn> boundary = Gauss_legendre(params.row_size).boundary();
   #pragma omp parallel for
   for (Boundary_connection& con : _bound_cons) if (con.boundary_condition() == 2*params.n_dim) {
@@ -2887,6 +2912,7 @@ void Accessible_mesh::set_uncert() {
     }
     con.inside().element()->uncertainty = 2*std::asin(max_diff/2);
   }
+  #endif
 }
 
 bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
@@ -2908,8 +2934,9 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
     Stopwatch_tree::Starter sw_refine(_stopwatch["update"]["refinement"]);
     // decide which elements to (un)refine
     bool action_needed = false;
+    Int i_refine = 0;
     // parallelize this part since `predicate` could be expensive
-    #pragma omp parallel for reduction(||:action_needed)
+    //#pragma omp parallel for reduction(||:action_needed)
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
       elem.record = 0;
@@ -2920,8 +2947,8 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
           Mat<3> p = .9*elem.active_shape().vertex(i_vert).point({}) + .1*center;
           Tree* t = _tree->find_leaf(p);
           if (t) {
-            #pragma omp atomic write
             t->needs_refine = true;
+            ++i_refine;
           }
         }
       }
