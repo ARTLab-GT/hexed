@@ -12,7 +12,6 @@ extremal_bc20 = {nonpenetration}
 extremal_bc10 = {nonpenetration}
 extremal_bc01 = {pressure_outflow}
 geom0 = {quarter.iges}
-max_sharp_reynolds = huge
 
 freestream_temperature = 136.1*rankine
 viscosity_model = air_viscosity
@@ -24,13 +23,10 @@ thermal_bc = {temperature = wall_temperature}
 
 capture_shocks = true
 monitor_vars = {heating_rate = heating_rate;}
-{
 contour0 = {pos0 + 1e-8}
 contour1 = {pos1 - pos2}
-contour2 = {wall_distance - 1e-4}
-}
 
-working_dir = {hexed_out_setup0}
+working_dir = {hexed_out_setup1}
 vis_field_vars = vis_field_vars + {uncertainy = uncertainty; snapping_problem = snapping_problem;}
 
-$setup_restart
+$setup

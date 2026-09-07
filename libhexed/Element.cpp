@@ -253,6 +253,10 @@ bool Element::is_sharp(int i_dim) {
       if (_shape->glued_to_face(i_face)) return true;
     }
   }
+  for (int sign = 0; sign < 2; ++sign) {
+    auto& f = face(2*i_dim + sign);
+    if (f.neighbor_connection()) if (f.neighbor_connection()->opposite_face(f).boundary_connection()) return false;
+  }
   int j_dim = i_dim - (i_dim > wall_dimension());
   auto f = _fake_shape->boundary_face_3d();
   if (f) {
@@ -262,7 +266,7 @@ bool Element::is_sharp(int i_dim) {
   }
   for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
     auto& v = _fake_shape->vertex(i_vert);
-    bool sharp_corner = v.snapped_point >= 0;
+    bool sharp_corner = v.snapped_point >= 0 || v.snapped_endpoint >= 0;
     for (int k_dim = 0; k_dim < params.n_dim; ++k_dim) {
       int row_coord = math::row_coordinate(params.n_dim, 2, k_dim, i_vert);
       sharp_corner = sharp_corner && _shape->glued_to_face(2*k_dim + row_coord);
