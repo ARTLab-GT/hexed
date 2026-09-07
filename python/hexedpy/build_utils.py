@@ -438,7 +438,10 @@ class HDF5(C_project):
     def build(self):
         directory = self.builder.fetch_archive(f"https://github.com/HDFGroup/hdf5/archive/refs/tags/hdf5_{self.version}.tar.gz",
                                                outputs=f"hdf5-hdf5_{self.version}")[0]
-        self.builder.cmake(directory, ["-DHDF5_ENABLE_PARALLEL=ON -DHDF_ENABLE_PARALLEL=ON -DH5_HAVE_PARALLEL=ON"])
+        args = []
+        if self.builder.options["compiler"] == "mpicc":
+            args = ["-DHDF5_ENABLE_PARALLEL=ON -DHDF_ENABLE_PARALLEL=ON -DH5_HAVE_PARALLEL=ON"]
+        self.builder.cmake(directory, args)
 
 class Libxml2_base(C_project):
     version = "2.12.7"
