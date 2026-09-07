@@ -312,7 +312,6 @@ std::vector<std::shared_ptr<Flow_bc>> Input::make_extremal_bcs() {
 }
 
 void Input::update() {
-  HEXED_ASSERT(inter.variables->get<int>("final_meshing_done"), "Meshing has not been completed.")
   bool avw = inter.variables->get<int>("capture_shocks");
   bool avc = inter.variables->get<double>("art_visc_constant") > 0;
   bool be = !inter.variables->get<int>("steady") && inter.variables->get<int>("implicit");
@@ -358,8 +357,11 @@ void Input::update() {
 
 void Input::write_performance() {
   if (_solver) {
+    printers::log("write performance: evalute cpu time\n");
     double cpu_time = _solver->stopwatch_tree().cpu_time() + _solver->mesh().stopwatch_tree().cpu_time();
+    printers::log("done\n");
     if (world_rank() == 0) {
+      printers::log("write data\n");
       std::string wd = inter.variables->get<std::string>("working_dir");
       std::ofstream report_file(str_cat(wd, "/performance_report.txt"));
       report_file << str_cat("Total time: [", inter.variables->get<double>("wall_time"), "|", cpu_time, "]\n");
@@ -371,10 +373,12 @@ void Input::write_performance() {
       report_file << "Mesh: " << _solver->mesh().stopwatch_tree().report();
       report_file << "Misc: " << _stopwatch.report();
     } else {
+      printers::log("evaluate other stuff\n");
       _solver->stopwatch_tree().report();
       _solver->mesh().stopwatch_tree().report();
       _stopwatch.report();
     }
+    printers::log("done with write_performance.");
   }
 }
 

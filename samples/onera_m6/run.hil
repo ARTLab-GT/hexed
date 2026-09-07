@@ -6,6 +6,8 @@ domain_size = 200.
 extremal_bc10 = {nonpenetration}
 geom0 = {onera_m6.igs}
 
+viscosity_model = air_viscosity
+conductivity_model = air_conductivity
 altitude = 0.
 freestream_mach = 0.7003
 freestream_temperature = 300/(1 + 0.2*freestream_mach^2)

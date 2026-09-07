@@ -442,7 +442,7 @@ void Interpreter::exec(std::string comms) {
 
 Interpreter Interpreter::make_sub() const {
   Interpreter inter(std::vector<std::string>{});
-  #pragma omp critical
+  #pragma omp critical(hexed_interpreter)
   {
     inter.variables->supers.push_back(variables);
     inter.subspace();
@@ -454,6 +454,11 @@ void Interpreter::subspace() {
   auto sub = std::make_shared<Namespace>();
   sub->supers.push_back(variables);
   variables = sub;
+}
+
+void Interpreter::sub_exec(std::string commands) const {
+  auto sub = make_sub();
+  sub.exec(commands);
 }
 
 }
