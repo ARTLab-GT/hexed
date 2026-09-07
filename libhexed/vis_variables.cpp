@@ -92,7 +92,7 @@ void position(Namespace& space, Element& elem, const Basis& basis) {
   } else {
     space.assign("jacobian_det", 1);
   }
-  space.assign("wall_distance", Array<double>({nq}, elem.laplacian_av_coef()));
+  space.assign("wall_distance", Array<double>({nq}, elem.qpoint_wall_dist()));
 }
 
 void state(Namespace& space, Element& elem) {

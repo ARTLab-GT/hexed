@@ -19,7 +19,7 @@ void compute_eikonal(Kernel_mesh& mesh, Kernel_options opts, double msc, double 
     double* tss = mesh.elems[i_elem].time_step_scale();
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) tss[i_qpoint] = 1.;
   }
-  const int read_offset = Storage_params::laplacian_av_offset(mesh.n_var);
+  const int read_offset = Storage_params::qpoint_wall_dist_offset(mesh.n_var);
   const int write_offset = Storage_params::residual_cache_offset(mesh.n_var, mesh.row_size) + 1 + mesh.n_dim;
   (*kernel_factory<Spatial<Laplace, false>::Write_face>(mesh.n_dim, mesh.row_size, mesh.basis, mesh.n_var,
                                                         read_offset, write_offset))(mesh.elems STOPWATCH("write face"));

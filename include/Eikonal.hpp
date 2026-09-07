@@ -32,7 +32,7 @@ class Eikonal {
 
   Mat<n_extrap> fetch_extrap(int stride, const double* data) const {
     Mat<n_extrap> extrap;
-    extrap(0) = data[Storage_params::laplacian_av_offset(_n_var)*stride];
+    extrap(0) = data[Storage_params::qpoint_wall_dist_offset(_n_var)*stride];
     for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
       extrap(1 + i_dim) = data[(Storage_params::residual_cache_offset(_n_var, row_size) + 1 + i_dim)*stride];
     }
@@ -40,7 +40,7 @@ class Eikonal {
   }
 
   void write_update(Mat<n_update> update, int stride, double* data, bool critical, double dt) const {
-    data[Storage_params::laplacian_av_offset(_n_var)*stride] += update(0);
+    data[Storage_params::qpoint_wall_dist_offset(_n_var)*stride] += update(0);
   }
 
   static Mat<n_extrap> grad_vars(Mat<n_extrap> extrap_vars) {
@@ -58,7 +58,7 @@ class Eikonal {
 
     Mat<n_state> state;
     void fetch_state(int stride, const double* data) {
-      state(0) = data[Storage_params::laplacian_av_offset(_eq._n_var)*stride];
+      state(0) = data[Storage_params::qpoint_wall_dist_offset(_eq._n_var)*stride];
       for (int i_var = 1; i_var < n_state; ++i_var) {
         state(i_var) = data[(Storage_params::residual_cache_offset(_eq._n_var, row_size) + i_var)*stride];
       }

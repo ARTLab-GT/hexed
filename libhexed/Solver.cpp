@@ -656,7 +656,7 @@ void Solver::init_wall_dist() {
   #pragma omp parallel for
   #endif
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    Array<double>({params.n_qpoint()}, elems[i_elem].laplacian_av_coef()) = 0.;
+    Array<double>({params.n_qpoint()}, elems[i_elem].qpoint_wall_dist()) = 0.;
     Array<double>({params.n_var, params.n_qpoint()}, elems[i_elem].residual_cache()) = 0.;
   }
   printers::log("end init_wall_dist\n");
@@ -720,7 +720,7 @@ void Solver::update_wall_dist(Int n_iter) {
   for (Int i_iter = 0; i_iter < n_iter; ++i_iter) {
     if (world_rank() == 0) printers::info("    Iteration ", i_iter, "\n");
     compute_gradient(_preti_masks[0]->kernel_mesh, opts, state_bc, flux_bc,
-                     Storage_params::laplacian_av_offset(params.n_var),
+                     Storage_params::qpoint_wall_dist_offset(params.n_var),
                      Storage_params::residual_cache_offset(params.n_var, params.row_size) + 1);
     for (int j_iter = 0; j_iter < n_inner; ++j_iter) {
       for (int i_cheby = 0; i_cheby < n_cheby; ++i_cheby) {
@@ -731,7 +731,7 @@ void Solver::update_wall_dist(Int n_iter) {
           for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
             vert_dist(i_vert) = elem->shape().vertex(i_vert).wall_distance;
           }
-          Array<double> qpoint_dist({params.n_qpoint()}, elem->laplacian_av_coef());
+          Array<double> qpoint_dist({params.n_qpoint()}, elem->qpoint_wall_dist());
           qpoint_dist.vector() = math::hypercube_matvec(interp_mat, vert_dist);
         }
         Int i = i_iter*n_inner*n_cheby + j_iter*n_cheby + i_cheby;
@@ -744,7 +744,7 @@ void Solver::update_wall_dist(Int n_iter) {
     #pragma omp parallel for
     #endif
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-      double norm_sq = Array<double>({params.n_qpoint()}, elems[i_elem].laplacian_av_coef()).norm_squared();
+      double norm_sq = Array<double>({params.n_qpoint()}, elems[i_elem].qpoint_wall_dist()).norm_squared();
       HEXED_ASSERT(std::isfinite(norm_sq), "Wall distance equations exploded.", assert::Numerical_exception)
     }
   }
@@ -929,7 +929,7 @@ bool Solver::update_art_visc_smoothness() {
     double* forcing = elements[i_elem].residual_cache();
     double* adv = elements[i_elem].advection_state();
     double* state = elements[i_elem].state();
-    double* wall_dist = elements[i_elem].laplacian_av_coef();
+    double* wall_dist = elements[i_elem].qpoint_wall_dist();
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) forcing[i_qpoint] = 0;
     for (int i_offset : {0, 1}) {
       for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
@@ -970,7 +970,7 @@ bool Solver::update_art_visc_smoothness() {
     double* state = elements[i_elem].state();
     double* av = elements[i_elem].bulk_av_coef();
     double* forcing = elements[i_elem].art_visc_forcing();
-    double* wall_dist = elements[i_elem].laplacian_av_coef();
+    double* wall_dist = elements[i_elem].qpoint_wall_dist();
     double volume = math::pow(elements[i_elem].nominal_size(), nd);
     double avg_av = 0;
     double compare = 0;

@@ -61,7 +61,7 @@ class Advection {
     double dt_pseudo = data[Storage_params::tss_offset(_n_var)*stride];
     double denom = 0;
     if (is_critical) {
-      double wall_dist = data[Storage_params::laplacian_av_offset(_n_var)*stride];
+      double wall_dist = data[Storage_params::qpoint_wall_dist_offset(_n_var)*stride];
       double l = _shock_width_growth*wall_dist;
       double max_width = _shock_width_growth_far*(_shock_width_far_dist + wall_dist);
       l = l*max_width/(l + max_width);
@@ -96,7 +96,7 @@ class Advection {
       for (int i_adv = 0; i_adv < _n_adv; ++i_adv) {
         state(n_dim + i_adv) = data[(Storage_params::advection_offset(_eq._n_var) + _eq._offset*_n_adv + i_adv)*stride];
       }
-      double wall_dist = data[Storage_params::laplacian_av_offset(_eq._n_var)*stride];
+      double wall_dist = data[Storage_params::qpoint_wall_dist_offset(_eq._n_var)*stride];
       double l = _eq._shock_width_growth*wall_dist;
       double max_width = _eq._shock_width_growth_far*(_eq._shock_width_far_dist + wall_dist);
       state(n_dim + _n_adv) = l*max_width/(l + max_width);

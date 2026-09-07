@@ -33,7 +33,7 @@ class Storage_params {
 
   static constexpr int tss_offset(int n_var) {return n_var + 0;}
   static constexpr int bulk_av_offset(int n_var) {return n_var + 1;}
-  static constexpr int laplacian_av_offset(int n_var) {return n_var + 2;}
+  static constexpr int qpoint_wall_dist_offset(int n_var) {return n_var + 2;}
   static constexpr int forcing_offset(int n_var) {return n_var + 3;}
   static constexpr int advection_offset(int n_var) {return n_var + 3 + n_forcing;}
 

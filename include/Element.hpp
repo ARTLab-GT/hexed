@@ -94,7 +94,7 @@ class Element : public Kernel_element, public Mortal {
   //! pointer to scaling factor for local time step.
   double* time_step_scale() override; //!< layout: [i_qpoint]
   double* bulk_av_coef(); //!< layout: [i_qpoint]
-  double* laplacian_av_coef(); //!< layout: [i_qpoint]
+  double* qpoint_wall_dist(); //!< layout: [i_qpoint]
   double* art_visc_forcing(); //!< layout: [i_forcing][i_qpoint]
   void set_mask(int);
   //! \brief returns whether the element is included in the masked mesh.

@@ -47,7 +47,7 @@ class Smooth_art_visc {
   void write_update(Mat<n_update> update, int stride, double* data, bool critical, double dt) const {
     double& d = data[Storage_params::forcing_offset(_n_var)*stride];
     d += update(0);
-    double wall_dist = data[Storage_params::laplacian_av_offset(_n_var)*stride];
+    double wall_dist = data[Storage_params::qpoint_wall_dist_offset(_n_var)*stride];
     double l = _shock_width_growth*wall_dist;
     double max_width = _shock_width_growth_far*(_shock_width_far_dist + wall_dist);
     l = l*max_width/(l + max_width);
@@ -70,7 +70,7 @@ class Smooth_art_visc {
     void fetch_state(int stride, const double* data) {
       state(0) = data[Storage_params::forcing_offset(_eq._n_var)*stride];
       state(1) = data[Storage_params::residual_cache_offset(_eq._n_var, row_size)*stride];
-      double wall_dist = data[Storage_params::laplacian_av_offset(_eq._n_var)*stride];
+      double wall_dist = data[Storage_params::qpoint_wall_dist_offset(_eq._n_var)*stride];
       double l = _eq._shock_width_growth*wall_dist;
       double max_width = _eq._shock_width_growth_far*(_eq._shock_width_far_dist + wall_dist);
       state(2) = l*max_width/(l + max_width);

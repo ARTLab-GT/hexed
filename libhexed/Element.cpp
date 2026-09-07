@@ -246,6 +246,7 @@ int Element::boundary_face() {
 bool Element::has_wall() {return boundary_face() >= 0;}
 
 bool Element::is_sharp(int i_dim) {
+  if (i_dim >= params.n_dim) return false;
   if (!has_wall()) return false;
   if (i_dim == wall_dimension()) return false;
   HEXED_ASSERT(_fake_shape.use_count(), "no fake shape")
@@ -305,12 +306,12 @@ double* Element::bulk_av_coef() {
   return time_step_scale() + params.n_qpoint();
 }
 
-double* Element::laplacian_av_coef() {
+double* Element::qpoint_wall_dist() {
   return bulk_av_coef() + params.n_qpoint();
 }
 
 double* Element::art_visc_forcing() {
-  return laplacian_av_coef() + params.n_qpoint();
+  return qpoint_wall_dist() + params.n_qpoint();
 }
 
 double* Element::advection_state() {
