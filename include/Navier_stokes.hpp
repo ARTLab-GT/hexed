@@ -65,7 +65,7 @@ class Navier_stokes {
       return extrap;
     }
 
-    void write_update(Mat<n_update> update, int stride, double* data, bool critical) const {
+    void write_update(Mat<n_update> update, int stride, double* data, bool critical, double dt) const {
       for (int i_var = 0; i_var < n_update; ++i_var) data[i_var*stride] += update(i_var);
     }
 

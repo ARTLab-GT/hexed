@@ -431,16 +431,14 @@ void hexed::Case::_create_heisenbergs() {
   _create_heisenberg<std::string>("adapt_shock", true, [this]() {
     if (world_rank() == 0) printers::info("Performing quick-response adaptation (artificial viscosity-based)...");
     double shock_refinement_floor = _vard("shock_refinement_floor");
-    double wall_shock_width = _vard("wall_shock_width");
-    double shock_width_growth = _vard("shock_width_growth");
     double spectral_tol = _vard("spectral_tol")*_vard("hexed_tol_factor")*_vard("general_tolerance");
     const Basis& basis = _solver().get_basis();
     _solver().compute_spectral_uncertainty();
-    auto refine_if = [shock_refinement_floor, wall_shock_width, shock_width_growth, spectral_tol, &basis, this]
+    auto refine_if = [shock_refinement_floor, spectral_tol, &basis, this]
                      (Element& elem, int i_dim) {
       bool result = elem.has_shock;
-      result = result && elem.mean_shape(basis)[i_dim]
-                         > shock_refinement_floor*(wall_shock_width + shock_width_growth*elem.wall_distance());
+      double shock_width = _solver().shock_width(elem.wall_distance());
+      result = result && elem.mean_shape(basis)[i_dim] > shock_refinement_floor*shock_width;
       return result;
     };
     auto result = _solver().mesh().plan_adaptation(refine_if, [](Element& elem, int){return !elem.has_shock;},

@@ -41,6 +41,9 @@ class Solver {
   std::vector<std::unique_ptr<Accessible_mesh::Masked_mesh>> _preti_masks;
   int _preti_level;
   Time_scheme _time_scheme;
+  double _shock_width_growth;
+  double _shock_width_growth_far;
+  double _shock_width_far_dist;
 
   Kernel_mesh& _kernel_mesh();
   void _put_cache(); // copies the flow state to the residual cache
@@ -188,6 +191,7 @@ class Solver {
   //! \returns `true` iff the computed artificial viscosity is finite everywhere.
   bool update_art_visc_smoothness();
   void update_adjoint();
+  double shock_width(double wall_distance) const;
   //!\}
 
   //! \name output

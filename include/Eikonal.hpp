@@ -39,7 +39,7 @@ class Eikonal {
     return extrap;
   }
 
-  void write_update(Mat<n_update> update, int stride, double* data, bool critical) const {
+  void write_update(Mat<n_update> update, int stride, double* data, bool critical, double dt) const {
     data[Storage_params::laplacian_av_offset(_n_var)*stride] += update(0);
   }
 
