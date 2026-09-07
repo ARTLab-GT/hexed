@@ -10,10 +10,11 @@ Element::Element(Storage_params params_arg, Tree& t, bool is_def)
 , n_dim(params.n_dim)
 , n_dof(params.n_dof())
 , n_vert(params.n_vertices())
-, _interior_size{params.n_dof_numeric() + (config::debug_variables + is_def*(n_dim*n_dim + 1))*params.n_qpoint() + n_dim}
+, _interior_size{params.n_dof_numeric() + (config::debug_variables + is_def*(n_dim*n_dim + 1))*params.n_qpoint()
+                 + n_dim}
 , _face_size{(is_def*params.n_dim +
              std::max(2*params.n_var, params.n_dim + params.n_advection(params.row_size)))*params.n_face_qpoint()
-            + params.n_var}
+             + params.n_var}
 , _adjoint_size{params.n_var}
 , data{Eigen::VectorXd::Zero(_interior_size + 2*n_dim*_face_size + _adjoint_size)}
 , _vertex_data({3, params.n_vertices()})
