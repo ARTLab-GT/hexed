@@ -193,10 +193,10 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
           double nearest_arc = geom_edge.arg_nearest_point(pos);
           double buffer = std::min(.01, buffer_dist/(geom_edge.arc_length(1.)));
           nearest_arc = std::max(buffer, std::min(1 - buffer, nearest_arc));
-          pos = geom_edge.point(nearest_arc);
+          pos = _de_intersect(vert, geom_edge.point(nearest_arc));
         }
       } else {
-        pos = geom_edge.point(vert.snapped_endpoint);
+        pos = _de_intersect(vert, geom_edge.point(vert.snapped_endpoint));
       }
     } else {
       if (snap_level >= 2) {
@@ -256,25 +256,22 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
 
 Mat<3> Accessible_mesh::_de_intersect(next::Vertex& vert, Mat<3> pos) {
   if (std::all_of(vert.record.begin(), vert.record.end(), [](int i){return i == 0;})) return pos;
-  Mat<3> p0 = pos;
   bool found = false;
   for (auto& n : vert.neighbors()) if (n) {
     if (!n->is_surface()) {
-      p0 = n->unwarped_point(true);
+      Mat<3> p0 = n->unwarped_point(true);
       found = true;
+      auto sects = surf_geom->intersections(resize(p0, params.n_dim), resize(pos, params.n_dim), false);
+      double best_sect = 1.;
+      for (double sect : sects) {
+        if (sect > 0 && sect < best_sect) {
+          best_sect = sect;
+        }
+      }
+      pos = best_sect*pos + (1 - best_sect)*p0;
     }
   }
   HEXED_ASSERT(found, "no non-surface neighbor found")
-  auto sects = surf_geom->intersections(resize(p0, params.n_dim), resize(pos, params.n_dim), false);
-  double best_sect = 1.;
-  found = false;
-  for (double sect : sects) {
-    if (sect > 0 && sect < best_sect) {
-      best_sect = sect;
-      found = true;
-    }
-  }
-  if (found) pos = best_sect*pos + (1 - best_sect)*p0;
   return pos;
 }
 
@@ -390,7 +387,7 @@ void Accessible_mesh::_fit_surface() {
         double ns = vert.nominal_size();
         double d = (vert.dijkstra_point - point).squaredNorm();
         if (vert.snapped_edge >= 0) d *= 1e6;
-        d += 1e6*(_de_intersect(vert, point) - point).squaredNorm();
+        d += 1e8*(_de_intersect(vert, point) - point).squaredNorm();
         for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
           for (int sign : {0, 1}) {
             double extreme = _tree->origin()(i_dim) + sign*_tree->nominal_size();
@@ -428,7 +425,7 @@ void Accessible_mesh::_fit_surface() {
         Mat<3> edge_point = geom_edge.point(nearest);
         vert.dijkstra_curve_dist_sq = (vert.dijkstra_point - edge_point).squaredNorm();
         if (vert.snapped_edge >= 0) vert.dijkstra_curve_dist_sq *= 1e6;
-        vert.dijkstra_curve_dist_sq += 1e6*(_de_intersect(vert, edge_point) - edge_point).squaredNorm();
+        vert.dijkstra_curve_dist_sq += 1e8*(_de_intersect(vert, edge_point) - edge_point).squaredNorm();
         vert.dijkstra_arc_len = geom_edge.arc_length(nearest);
       }
       auto cost = [](next::Vertex& vert, next::Vertex& curr_vert, next::Edge& edge) {
