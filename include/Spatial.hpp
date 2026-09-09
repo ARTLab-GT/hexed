@@ -696,7 +696,7 @@ class Spatial {
             if (_compute_residual) ref_state[i_var*n_qpoint + i_qpoint] = u;
             else update(i_var) = u;
           }
-          _eq.write_update(update, n_qpoint, state + i_qpoint, !Pde::has_diffusion && !_stage);
+          _eq.write_update(update, n_qpoint, state + i_qpoint, !Pde::has_diffusion && !_stage, _update);
         }
 
         // write updated state to face storage.
@@ -786,7 +786,7 @@ class Spatial {
                 res_cache[(Pde::n_update + i_var)*n_qpoint + i_qpoint] += time_rate[i_var][i_qpoint];
               }
             }
-            _eq.write_update(update, n_qpoint, state + i_qpoint, true);
+            _eq.write_update(update, n_qpoint, state + i_qpoint, true, _update);
           }
         }
         // *now* we can extrapolate state to faces

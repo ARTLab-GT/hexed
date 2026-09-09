@@ -23,7 +23,7 @@ class Gradient {
 
   Gradient(int n_var, int read_offset, int write_offset) : _read_offset{read_offset}, _write_offset{write_offset} {}
   Mat<n_extrap> fetch_extrap(int stride, const double* data) const {return Mat<1>{data[_read_offset*stride]};}
-  void write_update(Mat<n_update> update, int stride, double* data, bool critical) const {
+  void write_update(Mat<n_update> update, int stride, double* data, bool critical, double dt) const {
     for (int i_var = 0; i_var < n_update; ++i_var) {
       double& d = data[(_write_offset + i_var)*stride];
       d = critical*d + update(i_var);

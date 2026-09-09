@@ -23,7 +23,7 @@ class Laplace {
 
   Laplace(int n_var, int read_offset, int write_offset) : _read_offset{read_offset}, _write_offset{write_offset} {}
   Mat<n_extrap> fetch_extrap(int stride, const double* data) const {return Mat<1>{data[_read_offset*stride]};}
-  void write_update(Mat<n_update> update, int stride, double* data, bool critical) const {
+  void write_update(Mat<n_update> update, int stride, double* data, bool critical, double dt) const {
     data[_write_offset*stride] = critical*data[_write_offset*stride] + update(0);
   }
 

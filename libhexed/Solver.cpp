@@ -361,6 +361,9 @@ Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
 , _namespace{space}
 , _preti_level{0}
 , _time_scheme{time_scheme}
+, _shock_width_growth{0}
+, _shock_width_growth_far{0}
+, _shock_width_far_dist{0}
 {
   add_equation(stopwatch, "flow equations", use_ldg());
   stopwatch.emplace("artificial viscosity equations", "(element*(nominal iteration))");
@@ -653,7 +656,7 @@ void Solver::init_wall_dist() {
   #pragma omp parallel for
   #endif
   for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    Array<double>({params.n_qpoint()}, elems[i_elem].laplacian_av_coef()) = 0.;
+    Array<double>({params.n_qpoint()}, elems[i_elem].qpoint_wall_dist()) = 0.;
     Array<double>({params.n_var, params.n_qpoint()}, elems[i_elem].residual_cache()) = 0.;
   }
   printers::log("end init_wall_dist\n");
@@ -700,30 +703,46 @@ void Solver::update_wall_dist(Int n_iter) {
     .i_stage = 0,
   };
   auto& elems = acc_mesh->elements();
+  std::vector<Element*> sharp_elems;
+  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+    auto& elem = elems[i_elem];
+    bool is_sharp = false;
+    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) is_sharp = is_sharp || elem.is_sharp(i_dim);
+    if (is_sharp) sharp_elems.push_back(&elem);
+  }
   Int n_cheby = _namespace->get<int>("n_cheby_wall_dist");
   double cheby_safety = _namespace->get<double>("cheby_safety");
   int n_inner = _namespace->get<int>("n_wall_dist_inner_iters");
   double safety = _namespace->get<double>("wall_dist_max_safety");
+  Mat<dyn, dyn> interp_mat(params.row_size, 2);
+  interp_mat(all, 0) = Mat<>::Ones(basis.row_size) - basis.nodes();
+  interp_mat(all, 1) = basis.nodes();
   for (Int i_iter = 0; i_iter < n_iter; ++i_iter) {
     if (world_rank() == 0) printers::info("    Iteration ", i_iter, "\n");
     compute_gradient(_preti_masks[0]->kernel_mesh, opts, state_bc, flux_bc,
-                     Storage_params::laplacian_av_offset(params.n_var),
+                     Storage_params::qpoint_wall_dist_offset(params.n_var),
                      Storage_params::residual_cache_offset(params.n_var, params.row_size) + 1);
     for (int j_iter = 0; j_iter < n_inner; ++j_iter) {
       for (int i_cheby = 0; i_cheby < n_cheby; ++i_cheby) {
         opts.dt = math::chebyshev_step(n_cheby, i_cheby, cheby_safety);
-        compute_eikonal(_preti_masks[0]->kernel_mesh, opts, safety, safety, state_bc, flux_bc, .1, 3., .0);
-        stopwatch["compute wall distance"].work_units_completed += _kernel_mesh().elems.size();
+        compute_eikonal(_preti_masks[0]->kernel_mesh, opts, safety, safety, state_bc, flux_bc, .1, 3., 0.);
+        for (Element* elem : sharp_elems) {
+          Mat<> vert_dist(params.n_vertices());
+          for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
+            vert_dist(i_vert) = elem->shape().vertex(i_vert).wall_distance;
+          }
+          Array<double> qpoint_dist({params.n_qpoint()}, elem->qpoint_wall_dist());
+          qpoint_dist.vector() = math::hypercube_matvec(interp_mat, vert_dist);
+        }
         Int i = i_iter*n_inner*n_cheby + j_iter*n_cheby + i_cheby;
         _namespace->assign<double>("flow_time", i);
-        //visualize_field("default", str_cat("state_iter", i), "wall_distance = wall_distance; grad0 = residual_momentum1; grad1 = residual_density;");
       }
     }
     #if !HEXED_USE_MPI
     #pragma omp parallel for
     #endif
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-      double norm_sq = Array<double>({params.n_qpoint()}, elems[i_elem].laplacian_av_coef()).norm_squared();
+      double norm_sq = Array<double>({params.n_qpoint()}, elems[i_elem].qpoint_wall_dist()).norm_squared();
       HEXED_ASSERT(std::isfinite(norm_sq), "Wall distance equations exploded.", assert::Numerical_exception)
     }
   }
@@ -821,9 +840,6 @@ void Solver::diffuse_art_visc(double diff_time) {
     .dt = 0.,
     .i_stage = 0,
   };
-  double wall_shock_width = _namespace->get<double>("wall_shock_width");
-  double shock_width_growth = _namespace->get<double>("shock_width_growth");
-  double max_shock_width = _namespace->get<double>("max_shock_width_rel")*_namespace->get<double>("reference_length");
   max_dt_smooth_av(_kernel_mesh(), opts, diff_safety, diff_safety, true);
   // initialize residual to zero (will compute RMS over all real time steps)
   compute_write_face_smooth_av(_kernel_mesh());
@@ -835,8 +851,8 @@ void Solver::diffuse_art_visc(double diff_time) {
       double s = math::chebyshev_step(n_cheby, i_cheby, cheby_safety);
       apply_avc_diff_bcs();
       opts.dt = s;
-      compute_smooth_av(km, opts, [this](){apply_avc_diff_flux_bcs();}, diff_time, s, wall_shock_width,
-                        shock_width_growth, max_shock_width);
+      compute_smooth_av(km, opts, [this](){apply_avc_diff_flux_bcs();}, diff_time, s,
+                        _shock_width_far_dist, _shock_width_growth, _shock_width_growth_far);
     }
   }
 }
@@ -863,9 +879,9 @@ bool Solver::update_art_visc_smoothness() {
   // begin estimation of high-order derivative in the style of the Cauchy-Kovalevskaya theorem
   // using a linear advection equation.
 
-  double wall_shock_width = _namespace->get<double>("wall_shock_width");
-  double shock_width_growth = _namespace->get<double>("shock_width_growth");
-  double max_shock_width = _namespace->get<double>("max_shock_width_rel")*_namespace->get<double>("reference_length");
+  _shock_width_growth = _namespace->get<double>("shock_width_growth");
+  _shock_width_growth_far = _namespace->get<double>("shock_width_growth_far");
+  _shock_width_far_dist = _namespace->get<double>("shock_width_far_dist")*_namespace->get<double>("reference_length");
   max_dt_advection(_kernel_mesh(), opts, adv_safety, 1., true);
   for (int i_offset : {0, 1}) {
     HEXED_ASSERT(_preti_masks.size(), "meshing mask list is empty");
@@ -891,7 +907,7 @@ bool Solver::update_art_visc_smoothness() {
         sw_adv["boundary conditions"].work_units_completed += acc_mesh->elements().size();
         #endif
         opts.i_stage = i;
-        compute_advection(km, opts, wall_shock_width, shock_width_growth, max_shock_width, i_offset);
+        compute_advection(km, opts, _shock_width_far_dist, _shock_width_growth, _shock_width_growth_far, i_offset);
       }
       #if HEXED_OBSESSIVE_TIMING
       sw_adv["cartesian"].work_units_completed += acc_mesh->categorized_elements(0).size();
@@ -911,7 +927,7 @@ bool Solver::update_art_visc_smoothness() {
     double* forcing = elements[i_elem].residual_cache();
     double* adv = elements[i_elem].advection_state();
     double* state = elements[i_elem].state();
-    double* wall_dist = elements[i_elem].laplacian_av_coef();
+    double* wall_dist = elements[i_elem].qpoint_wall_dist();
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) forcing[i_qpoint] = 0;
     for (int i_offset : {0, 1}) {
       for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
@@ -923,8 +939,7 @@ bool Solver::update_art_visc_smoothness() {
       }
     }
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
-      double l = wall_shock_width + wall_dist[i_qpoint]*shock_width_growth;
-      l = l*max_shock_width/(l + max_shock_width);
+      double l = shock_width(wall_dist[i_qpoint]);
       double speed_sq = 2*state[(nd + 1)*nq + i_qpoint]/state[nd*nq + i_qpoint];
       forcing[i_qpoint] = l*std::sqrt(forcing[i_qpoint]*std::abs(speed_sq))*state[nd*nq + i_qpoint];
     }
@@ -953,15 +968,14 @@ bool Solver::update_art_visc_smoothness() {
     double* state = elements[i_elem].state();
     double* av = elements[i_elem].bulk_av_coef();
     double* forcing = elements[i_elem].art_visc_forcing();
-    double* wall_dist = elements[i_elem].laplacian_av_coef();
+    double* wall_dist = elements[i_elem].qpoint_wall_dist();
     double volume = math::pow(elements[i_elem].nominal_size(), nd);
     double avg_av = 0;
     double compare = 0;
     double max_mach_sq = 0;
     double min_int_ener = huge;
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
-      double l = wall_shock_width + wall_dist[i_qpoint]*shock_width_growth;
-      l = l*max_shock_width/(l + max_shock_width);
+      double l = shock_width(wall_dist[i_qpoint]);
       double f = mult*forcing[i_qpoint];
       double new_av = std::abs(l*us_max*f/(l*us_max + f));
       resid += math::pow(av[i_qpoint] - new_av, 2)*qpoint_weights(i_qpoint)*volume;
@@ -1075,6 +1089,12 @@ void Solver::update_adjoint() {
       adj += max_safety*(face_avg - adj);
     }
   }
+}
+
+double Solver::shock_width(double wall_distance) const {
+  double l = wall_distance*_shock_width_growth;
+  double max_width = _shock_width_growth_far*(_shock_width_far_dist + wall_distance);
+  return l*max_width/(l + max_width);
 }
 
 void Solver::_init_stage_storage(int stage) {
@@ -1365,8 +1385,7 @@ void Solver::compute_residual(bool unsteady_implicit) {
     if (_time_scheme == crank_nicolson) opts.implicit_opts.time_step *= .5;
     if (_time_scheme == dirk2) opts.implicit_opts.time_step *= dirk2_gamma;
   }
-  double safety = _namespace->get<double>("max_safety");
-  max_dt(safety, safety, stke_amb, std_amb, stopwatch["residual computation"]);
+  max_dt(1., 1., stke_amb, std_amb, stopwatch["residual computation"]);
   apply_state_bcs();
   if (use_ldg()) {
     compute_navier_stokes(_kernel_mesh(), opts, [this](){apply_flux_bcs();}, visc, therm_cond, stke_amb, std_amb);
@@ -1694,9 +1713,7 @@ bool Solver::is_physical() {
         elem_is_phys = elem_is_phys && data[nd*nfq + i_qpoint] > 0. && data[(nd + 1)*nfq + i_qpoint] > 0.;
       }
     }
-    if (!elem_is_phys) {
-      is_phys = false;
-    }
+    is_phys = is_phys && elem_is_phys;
   }
   #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(&&:is_phys)
@@ -1771,7 +1788,6 @@ void Solver::smear(int n_iter) {
   int offset0 = Storage_params::residual_cache_offset(params.n_var, params.row_size)*params.n_qpoint();
   auto& elems = acc_mesh->elements();
   double max_safety = _namespace->get<double>("fix_nonphysical_max_safety");
-  double max_cfl = -2/basis.min_eig_diffusion()*max_safety/params.n_dim;
   #if !HEXED_USE_MPI
   #pragma omp parallel for
   #endif
@@ -1780,6 +1796,7 @@ void Solver::smear(int n_iter) {
     double* data = elems[i_elem].state();
     std::memcpy(data + offset0, data + offset1, params.n_dof()*sizeof(double));
     #if !HEXED_SMEAR_USE_JACOBIAN
+    double max_cfl = -2/basis.min_eig_diffusion()*max_safety/params.n_dim;
     double* tss = elems[i_elem].time_step_scale();
     for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) tss[i_qpoint] = max_cfl;
     #endif
@@ -1795,10 +1812,7 @@ void Solver::smear(int n_iter) {
   #endif
   for (int i_iter = 0; i_iter < n_iter; ++i_iter) {
     apply_state_smear_bcs();
-    double wall_shock_width = _namespace->get<double>("wall_shock_width");
-    double shock_width_growth = _namespace->get<double>("shock_width_growth");
-    compute_fix_nonphysical(_kernel_mesh(), opts, [this](){apply_flux_smear_bcs();}, wall_shock_width,
-                            shock_width_growth);
+    compute_fix_nonphysical(_kernel_mesh(), opts, [this](){apply_flux_smear_bcs();}, 0., 0.);
   }
   compute_write_face(_kernel_mesh());
   stopwatch["fix nonphysical"].work_units_completed += n_iter*acc_mesh->elements().size();
@@ -2141,8 +2155,10 @@ void Solver::visualize_contour(std::string format, std::string name, std::string
     }
   }
   #if HEXED_USE_MPI
-  Int send_buf = n_global_pieces;
-  MPI_Allreduce(&send_buf, &n_global_pieces, 1, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
+  if (acc_mesh->is_distributed()) {
+    Int send_buf = n_global_pieces;
+    MPI_Allreduce(&send_buf, &n_global_pieces, 1, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
+  }
   #endif
   if (n_global_pieces) {
     auto visualizer = Visualizer::create(format, params.n_dim, params.n_dim - 1, name, var_names,

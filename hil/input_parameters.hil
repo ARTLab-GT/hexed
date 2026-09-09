@@ -257,7 +257,7 @@ n_elements_tol = 0.
 {"Maximum allowable wall spacing in the initial mesh (before any solver iterations or AMR)"}
 max_wall_spacing = huge
 {"Same as \ref max_wall_spacing, but expressed in terms of the element Reynolds number instead of absolute size."}
-max_wall_reynolds = 1e3
+max_wall_reynolds = 1e2
 {"Maximum size of any element that contacts a sharp edge of the geometry in the initial mesh
 (before any solver iterations or AMR)"}
 max_sharp_spacing = huge
@@ -266,13 +266,14 @@ max_sharp_reynolds = 1e4
 {"Minimum absolute shock capturing width at the wall."}
 wall_shock_width = 0.
 {"Minimum shock capturing width at the wall expressed as a Reynolds number."}
-min_wall_shock_width_reynolds = 1e3
+min_wall_shock_width_reynolds = 0.
 {"The shock capturing width will be equal to the wall shock width plus `shock_width_growth` times the wall distance."}
-shock_width_growth = 0.1
+shock_width_growth = 0.3
+shock_width_growth_far = .1
+shock_width_far_dist = 0.5
 {"For any refinement operation (including initial meshing and AMR),
 elements will not be refined if doing so would result in a cell Reynolds number below this value."}
 min_cell_reynolds = 0.1
-max_shock_width_rel = 0.1
 
 {"
 If \ref true, artificial viscosity determined in an elementwise fashion
@@ -443,7 +444,9 @@ adapt_freq = 10^4
 Every `shock_adapt_freq` iterations AMR will be performed only on elements that contain shocks.
 This helps maintain stability without allowing runaway refinement.
 "}
-shock_adapt_freq = 5000
+shock_adapt_freq = 10000
+{"Iteration at which to start shock adaptation."}
+shock_adapt_start = 30000
 
 {"Frequency with which to update wall roughness for RANS simulations when \ref adaptive_roughness is \ref true."}
 update_roughness_freq = 10^4
@@ -601,7 +604,7 @@ final_unrefine_if = {(!has_wall & (ref_level > init_ref_level))}
 shock_refinement_floor = 1.5
 {"For the purpose of shock refinement, elements will be considered to have shocks if their artificial viscosity forcing
 exceeds `shock_refinement_threshold` times the local shock capturing width times the local flow speed."}
-shock_refinement_threshold = 1e-2
+shock_refinement_threshold = 3e-3
 
 {"
 Adaptive Mesh Refinement criterion.
@@ -1007,3 +1010,11 @@ Must not be negative or greater than the current number of MPI ranks.
 \warning See \ref balance_load for potential pitfalls.
 "}
 n_target_procs = 0
+
+{"
+This is a macro that will be executed during \ref restart (and \ref read_restart)
+after reading files but before continuing the simulation (or finishing meshing).
+You can use this to modify input parameters.
+For example, `after_read = {max_safety = 0.1; print_freq = 100}`.
+"}
+after_read = {}

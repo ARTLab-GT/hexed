@@ -16,9 +16,9 @@ class Advection {
   const int _n_var;
   static constexpr int _n_adv = row_size;
   Mat<_n_adv> _nodes;
-  double _wall_shock_width;
-  double _shock_width_growth;
-  double _max_shock_width;
+  const double _shock_width_growth;
+  const double _shock_width_growth_far;
+  const double _shock_width_far_dist;
   int _offset;
 
   public:
@@ -35,9 +35,9 @@ class Advection {
 
   Advection(int n_var, double wall_shock_width, double shock_width_growth, double max_shock_width, int offset)
   : _n_var{n_var}
-  , _wall_shock_width{wall_shock_width}
   , _shock_width_growth{shock_width_growth}
-  , _max_shock_width{max_shock_width}
+  , _shock_width_growth_far{max_shock_width}
+  , _shock_width_far_dist{wall_shock_width}
   , _offset{offset}
   , _nodes{2*Gauss_legendre(_n_adv).nodes() + Mat<_n_adv>::Constant(math::sign(offset)*.707/_n_adv - 1.)}
   {}
@@ -57,14 +57,21 @@ class Advection {
     return extrap;
   }
 
-  void write_update(Mat<n_update> update, int stride, double* data, bool is_critical) const {
-    double l = _wall_shock_width + _shock_width_growth*data[Storage_params::laplacian_av_offset(_n_var)*stride];
-    l = l*_max_shock_width/(l + _max_shock_width);
-    double pseudo = 1 + data[Storage_params::tss_offset(_n_var)*stride]*2/l;
+  void write_update(Mat<n_update> update, int stride, double* data, bool is_critical, double dt) const {
+    double dt_pseudo = data[Storage_params::tss_offset(_n_var)*stride];
+    double denom = 0;
+    if (is_critical) {
+      double wall_dist = data[Storage_params::qpoint_wall_dist_offset(_n_var)*stride];
+      double l = _shock_width_growth*wall_dist;
+      double max_width = _shock_width_growth_far*(_shock_width_far_dist + wall_dist);
+      l = l*max_width/(l + max_width);
+      double dt_real_reciprocal = 2/l;
+      denom = 1 + dt_pseudo*dt_real_reciprocal;
+    }
     for (int i_adv = 0; i_adv < _n_adv; ++i_adv) {
       double& d = data[(Storage_params::advection_offset(_n_var) + _offset*_n_adv + i_adv)*stride];
-      if (is_critical) d = (d + update(i_adv))/pseudo;
-      else d += update(i_adv)/pseudo;
+      d += update(i_adv);
+      if (is_critical) d /= denom;
     }
   }
 
@@ -89,9 +96,10 @@ class Advection {
       for (int i_adv = 0; i_adv < _n_adv; ++i_adv) {
         state(n_dim + i_adv) = data[(Storage_params::advection_offset(_eq._n_var) + _eq._offset*_n_adv + i_adv)*stride];
       }
-      double wall_dist = data[Storage_params::laplacian_av_offset(_eq._n_var)*stride];
-      state(n_dim + _n_adv) = _eq._wall_shock_width + _eq._shock_width_growth*wall_dist;
-      state(n_dim + _n_adv) = state(n_dim + _n_adv)*_eq._max_shock_width/(state(n_dim + _n_adv) + _eq._max_shock_width);
+      double wall_dist = data[Storage_params::qpoint_wall_dist_offset(_eq._n_var)*stride];
+      double l = _eq._shock_width_growth*wall_dist;
+      double max_width = _eq._shock_width_growth_far*(_eq._shock_width_far_dist + wall_dist);
+      state(n_dim + _n_adv) = l*max_width/(l + max_width);
     }
     Mat<n_update> update_state;
     void fetch_extrap_state(int stride, const double* data) {
@@ -116,10 +124,9 @@ class Advection {
 
     Mat<n_update> source;
     void compute_source() {
-      double l = state(n_dim + _n_adv);
+      double s = 2/state(n_dim + _n_adv);
       for (int i_adv = 0; i_adv < _n_adv; ++i_adv) {
-        double s = state(n_dim + i_adv) - 1.;
-        source(i_adv) = 2/l*(1. - math::pow(s*l/regular_scale, 5));
+        source(i_adv) = s;
       }
     }
 
@@ -130,12 +137,7 @@ class Advection {
 
     double decay;
     void compute_decay() {
-      double l = state(n_dim + _n_adv);
       decay = 0;
-      for (int i_adv = 0; i_adv < _n_adv; ++i_adv) {
-        double s = state(n_dim + i_adv) - 1.;
-        decay = std::max(decay, 30*2/l*5*l/regular_scale*math::pow(s*l/regular_scale, 4));
-      }
     }
   };
 };

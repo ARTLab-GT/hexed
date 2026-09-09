@@ -39,6 +39,5 @@ constexpr int debug_variables = 1;
 #define HEXED_ENABLE_BACKTRACE {[int(options["enable_backtrace"])]}
 #define HEXED_SMEAR_USE_JACOBIAN 1
 
-
 }
 #endif

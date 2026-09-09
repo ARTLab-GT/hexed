@@ -42,7 +42,6 @@ start = {
     hexed_next_flow_time = 0.
     last_refine_iter = 0
     allow_refinement = false
-    worst_residual = 1.
     next_refine_residual = first_refine_residual
     pseudotime_iteration = 0
     n_diffusion_limited = 0
@@ -181,8 +180,8 @@ solve = {
     case0 = {println{simulation complete}}
     case1 = {print_type = {error}; println{simulation failed}}
     print_emph = true; $$({case} + hexed_failed)
-    $write_final
-    $vis_final
+    $write
+    visualize
     println({solution wall clock time = } + solution_time + {s = } + format_time(solution_time))
     println({total wall clock time = } + wall_time + {s = } + format_time(wall_time))
 }
@@ -225,6 +224,7 @@ read_restart = {
     case1 = {read_state}
     $$({case} + !!initialization_done)
     n_target_procs = 0
+    $after_read
     mesh; {finish the meshing if necessary}
     case0 = {}
     case1 = initialize
@@ -306,7 +306,7 @@ adapt_iter = {
         $$({case} + ($adapt_if))
         case0 = {}
         case1 = {adapt_shock}
-        $$({case} + (capture_shocks & iteration > print_freq & iteration%shock_adapt_freq < print_freq))
+        $$({case} + (capture_shocks & iteration > print_freq & iteration%shock_adapt_freq < print_freq & iteration >= shock_adapt_start))
     }
     $$({case} + !!amr)
 }

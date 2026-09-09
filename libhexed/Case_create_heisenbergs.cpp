@@ -380,14 +380,15 @@ void hexed::Case::_create_heisenbergs() {
   "*/
   _create_heisenberg<std::string>("adapt", true, [this]() {
     int iter = _vari("iteration");
-    if (iter < _vari("adapt_start_iter") || iter > _vari("adapt_stop_iter")
-        || iter < _vari("last_fix_nonphysical_iter") + _vari("adapt_freq")) return "";
     bool allow_ref = _vari("allow_refinement");
+    if (iter < _vari("adapt_start_iter") || iter > _vari("adapt_stop_iter")
+        || (_vari("last_refine_iter") == 0 && !allow_ref)) return "";
     if (world_rank() == 0) {
       printers::info("Performing uncertainty-based mesh adaptation (");
       if (allow_ref) {
         printers::info.print(true, false, "refinement allowed");
-        _input.inter.variables->assign("next_refine_residual", _vard("normalized_residual")*_vard("adapt_residual_factor"));
+        _input.inter.variables->assign("next_refine_residual",
+                                       _vard("normalized_residual")*_vard("adapt_residual_factor"));
         _input.inter.variables->assign("last_refine_iter", iter);
       } else {
         printers::info("only coarsening allowed");
@@ -445,16 +446,14 @@ void hexed::Case::_create_heisenbergs() {
   _create_heisenberg<std::string>("adapt_shock", true, [this]() {
     if (world_rank() == 0) printers::info("Performing quick-response adaptation (artificial viscosity-based)...");
     double shock_refinement_floor = _vard("shock_refinement_floor");
-    double wall_shock_width = _vard("wall_shock_width");
-    double shock_width_growth = _vard("shock_width_growth");
     double spectral_tol = _vard("spectral_tol")*_vard("hexed_tol_factor")*_vard("general_tolerance");
     const Basis& basis = _solver().get_basis();
     _solver().compute_spectral_uncertainty();
-    auto refine_if = [shock_refinement_floor, wall_shock_width, shock_width_growth, spectral_tol, &basis, this]
+    auto refine_if = [shock_refinement_floor, spectral_tol, &basis, this]
                      (Element& elem, int i_dim) {
       bool result = elem.has_shock;
-      result = result && elem.mean_shape(basis)[i_dim]
-                         > shock_refinement_floor*(wall_shock_width + shock_width_growth*elem.wall_distance());
+      double shock_width = _solver().shock_width(elem.wall_distance());
+      result = result && elem.mean_shape(basis)[i_dim] > shock_refinement_floor*shock_width;
       return result;
     };
     auto result = _solver().mesh().plan_adaptation(refine_if, [](Element& elem, int){return !elem.has_shock;},
@@ -623,7 +622,7 @@ void hexed::Case::_create_heisenbergs() {
   _create_heisenberg<std::string>("write_status", false, [this]() {
     printers::info("Writing status...");
     std::ofstream status_file(_vars("working_dir") + _input.iteration_suffix() + ".status.hil");
-    std::vector<std::string> no_write {"working_dir", "input_data"};
+    std::vector<std::string> no_write {"working_dir", "input_data", "after_read"};
     for (std::string name : _input.inter.variables->names()) {
       if (name.substr(0, 6) != "hexed_" &&
           std::none_of(no_write.begin(), no_write.end(), [name](std::string nw){return name == nw;})) {

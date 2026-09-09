@@ -10,10 +10,11 @@ Element::Element(Storage_params params_arg, Tree& t, bool is_def)
 , n_dim(params.n_dim)
 , n_dof(params.n_dof())
 , n_vert(params.n_vertices())
-, _interior_size{params.n_dof_numeric() + (config::debug_variables + is_def*(n_dim*n_dim + 1))*params.n_qpoint() + n_dim}
+, _interior_size{params.n_dof_numeric() + (config::debug_variables + is_def*(n_dim*n_dim + 1))*params.n_qpoint()
+                 + n_dim}
 , _face_size{(is_def*params.n_dim +
              std::max(2*params.n_var, params.n_dim + params.n_advection(params.row_size)))*params.n_face_qpoint()
-            + params.n_var}
+             + params.n_var}
 , _adjoint_size{params.n_var}
 , data{Eigen::VectorXd::Zero(_interior_size + 2*n_dim*_face_size + _adjoint_size)}
 , _vertex_data({3, params.n_vertices()})
@@ -237,6 +238,7 @@ int Element::boundary_face() {
 bool Element::has_wall() {return boundary_face() >= 0;}
 
 bool Element::is_sharp(int i_dim) {
+  if (i_dim >= params.n_dim) return false;
   if (!has_wall()) return false;
   if (i_dim == wall_dimension()) return false;
   HEXED_ASSERT(_fake_shape.use_count(), "no fake shape")
@@ -244,6 +246,10 @@ bool Element::is_sharp(int i_dim) {
     for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
       if (_shape->glued_to_face(i_face)) return true;
     }
+  }
+  for (int sign = 0; sign < 2; ++sign) {
+    auto& f = face(2*i_dim + sign);
+    if (f.neighbor_connection()) if (f.neighbor_connection()->opposite_face(f).boundary_connection()) return false;
   }
   int j_dim = i_dim - (i_dim > wall_dimension());
   auto f = _fake_shape->boundary_face_3d();
@@ -254,7 +260,7 @@ bool Element::is_sharp(int i_dim) {
   }
   for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
     auto& v = _fake_shape->vertex(i_vert);
-    bool sharp_corner = v.snapped_point >= 0;
+    bool sharp_corner = v.snapped_point >= 0 || v.snapped_endpoint >= 0;
     for (int k_dim = 0; k_dim < params.n_dim; ++k_dim) {
       int row_coord = math::row_coordinate(params.n_dim, 2, k_dim, i_vert);
       sharp_corner = sharp_corner && _shape->glued_to_face(2*k_dim + row_coord);
@@ -292,12 +298,12 @@ double* Element::bulk_av_coef() {
   return time_step_scale() + params.n_qpoint();
 }
 
-double* Element::laplacian_av_coef() {
+double* Element::qpoint_wall_dist() {
   return bulk_av_coef() + params.n_qpoint();
 }
 
 double* Element::art_visc_forcing() {
-  return laplacian_av_coef() + params.n_qpoint();
+  return qpoint_wall_dist() + params.n_qpoint();
 }
 
 double* Element::advection_state() {

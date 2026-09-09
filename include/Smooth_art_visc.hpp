@@ -15,9 +15,10 @@ class Smooth_art_visc {
   const int _n_var;
   const double _diff_time;
   const double _cheby;
-  const double _wall_shock_width;
   const double _shock_width_growth;
-  const double _max_shock_width;
+  const double _shock_width_growth_far;
+  const double _shock_width_far_dist;
+
   public:
   static constexpr bool use_jacobian = true;
   static constexpr bool has_diffusion = true;
@@ -34,20 +35,22 @@ class Smooth_art_visc {
   : _n_var{n_var}
   , _diff_time{diff_time}
   , _cheby{chebyshev_step}
-  , _wall_shock_width{wall_shock_width}
   , _shock_width_growth{shock_width_growth}
-  , _max_shock_width{max_shock_width}
+  , _shock_width_growth_far{max_shock_width}
+  , _shock_width_far_dist{wall_shock_width}
   {}
 
   Mat<n_extrap> fetch_extrap(int stride, const double* data) const {
     return Mat<1>{data[Storage_params::forcing_offset(_n_var)*stride]};
   }
 
-  void write_update(Mat<n_update> update, int stride, double* data, bool critical) const {
+  void write_update(Mat<n_update> update, int stride, double* data, bool critical, double dt) const {
     double& d = data[Storage_params::forcing_offset(_n_var)*stride];
     d += update(0);
-    double l = _wall_shock_width + _shock_width_growth*data[Storage_params::laplacian_av_offset(_n_var)*stride];
-    l = l*_max_shock_width/(l + _max_shock_width);
+    double wall_dist = data[Storage_params::qpoint_wall_dist_offset(_n_var)*stride];
+    double l = _shock_width_growth*wall_dist;
+    double max_width = _shock_width_growth_far*(_shock_width_far_dist + wall_dist);
+    l = l*max_width/(l + max_width);
     if (critical) d /= 1 + data[Storage_params::tss_offset(_n_var)*stride]*_cheby/(_diff_time*l*l);
   }
 
@@ -67,9 +70,10 @@ class Smooth_art_visc {
     void fetch_state(int stride, const double* data) {
       state(0) = data[Storage_params::forcing_offset(_eq._n_var)*stride];
       state(1) = data[Storage_params::residual_cache_offset(_eq._n_var, row_size)*stride];
-      double wall_dist = data[Storage_params::laplacian_av_offset(_eq._n_var)*stride];
-      state(2) = _eq._wall_shock_width + _eq._shock_width_growth*wall_dist;
-      state(2) = state(2)*_eq._max_shock_width/(state(2) + _eq._max_shock_width);
+      double wall_dist = data[Storage_params::qpoint_wall_dist_offset(_eq._n_var)*stride];
+      double l = _eq._shock_width_growth*wall_dist;
+      double max_width = _eq._shock_width_growth_far*(_eq._shock_width_far_dist + wall_dist);
+      state(2) = l*max_width/(l + max_width);
     }
 
     Mat<n_dim, n_dim_flux> normal = Mat<n_dim, n_dim_flux>::Identity();
