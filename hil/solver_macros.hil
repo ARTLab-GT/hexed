@@ -180,8 +180,8 @@ solve = {
     case0 = {println{simulation complete}}
     case1 = {print_type = {error}; println{simulation failed}}
     print_emph = true; $$({case} + hexed_failed)
-    $write_final
-    $vis_final
+    $write
+    visualize
     println({solution wall clock time = } + solution_time + {s = } + format_time(solution_time))
     println({total wall clock time = } + wall_time + {s = } + format_time(wall_time))
 }
