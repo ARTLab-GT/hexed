@@ -736,8 +736,6 @@ void Solver::update_wall_dist(Int n_iter) {
         }
         Int i = i_iter*n_inner*n_cheby + j_iter*n_cheby + i_cheby;
         _namespace->assign<double>("flow_time", i);
-        //visualize_field("default", str_cat("state_iter", i),
-        //                "wall_distance = wall_distance; grad0 = residual_momentum1; grad1 = residual_density;");
       }
     }
     #if !HEXED_USE_MPI
