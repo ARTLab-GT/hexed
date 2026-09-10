@@ -517,10 +517,7 @@ void Accessible_mesh::_fit_surface() {
     for (int i_point = 0; i_point < points.size(); ++i_point) {
       Mat<3> point {points[i_point][0], points[i_point][1], 0.};
       next::Vertex* vert = find_nearest_vert(point);
-      if (vert) {
-        printers::info("snapping to point ", i_point, "\n");
-        vert->snapped_point = i_point;
-      }
+      if (vert) vert->snapped_point = i_point;
     }
   }
 
