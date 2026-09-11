@@ -624,8 +624,7 @@ void hexed::Case::_create_heisenbergs() {
     std::ofstream status_file(_vars("working_dir") + _input.iteration_suffix() + ".status.hil");
     std::vector<std::string> no_write {"working_dir", "input_data", "after_read"};
     for (std::string name : _input.inter.variables->names()) {
-      if (name.substr(0, 6) != "hexed_" &&
-          std::none_of(no_write.begin(), no_write.end(), [name](std::string nw){return name == nw;})) {
+      if (std::none_of(no_write.begin(), no_write.end(), [name](std::string nw){return name == nw;})) {
         status_file << _assignment(name) + "\n";
       }
     }
