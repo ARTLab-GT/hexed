@@ -431,11 +431,8 @@ Array<int> Tree::Info::needs_refine(bool only_elems) {
         for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
           bool cross_mismatch = i_dim != con_dim && min_diff < 0 && desired_rl_diff[i_dim] > 0
                                 && _reader.desired_refinement(i_dim) <= 0;
-	  #if 0
           bool aspect_mismatch = drl[con_dim] - drl[i_dim] > 2 && desired_rl_diff[i_dim] > 0
                                  && !_reader.desired_refinement(i_dim);
-          #endif
-	  bool aspect_mismatch = false;
           needs[i_dim] = needs[i_dim] || desired_rl_diff[i_dim] > 1 || cross_mismatch || aspect_mismatch;
         }
       }
@@ -1828,11 +1825,14 @@ Tree* Tree::Container::find_index(Int index) {
 void Tree::Container::visualize(std::string format, std::string name) {
   Int n_trees = 0;
   traverse([&n_trees](Tree& t){++n_trees;});
-  auto vis = Visualizer::create(format, _n_dim, _n_dim, name, {}, 0., Visualizer::block, false, n_trees,
+  auto vis = Visualizer::create(format, _n_dim, _n_dim, name, {"status"}, 0., Visualizer::block, false, n_trees,
                                 2, 0, 0);
-  std::vector<Int> shape(_n_dim, 2);
-  shape.insert(shape.begin(), _n_dim);
-  auto task = [&vis, shape](Tree& t) {
+  auto task = [this, &vis](Tree& t) {
+    std::vector<Int> shape(_n_dim, 2);
+    shape.insert(shape.begin(), 1);
+    Array<double> status(shape);
+    status = t.get_status();
+    shape[0] = _n_dim;
     Array<double> pos(shape);
     for (int i_point = 0; i_point < t._n_vert(); ++i_point) {
       for (int i_dim = 0; i_dim < t.n_dim; ++i_dim) {
@@ -1840,7 +1840,7 @@ void Tree::Container::visualize(std::string format, std::string name) {
         pos(i_dim)[i_point] = t.nominal_position()[i_dim] + rc*t.nominal_shape()[i_dim];
       }
     }
-    vis->write_block(pos, Array<double>({}));
+    vis->write_block(pos, status);
   };
   traverse(task);
 }
