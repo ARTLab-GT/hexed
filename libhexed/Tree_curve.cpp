@@ -137,14 +137,27 @@ bool Tree_curve::_recursive_intersects_cube(Mat<3> center, double size, const Se
       if (_recursive_intersects_cube(center, size, seg.segments[i_segment])) return true;
     }
   } else {
-    for (int i_node = 0; i_node < seg.nodes.shape()[0] - 1; ++i_node) {
+    for (Int i_node = 0; i_node < seg.nodes.shape()[0]; ++i_node) {
       bool inside = true;
-      Array<double> avg = .5*(seg.nodes(i_node) + seg.nodes(i_node + 1));
-      Array<double> diff = seg.nodes(i_node) - seg.nodes(i_node + 1);
       for (int i_dim = 0; i_dim < 3; ++i_dim) {
-        inside = inside && std::abs(avg[i_dim] - center(i_dim)) <= size/2 + std::abs(diff[i_dim]);
+        inside = inside && std::abs(seg.nodes(i_node)[i_dim] - center(i_dim)) <= size/2;
       }
       if (inside) return true;
+      if (i_node == seg.nodes.shape()[0] - 1) continue;
+      for (int i_dim = 0; i_dim < 3; ++i_dim) {
+        for (int sign : {-1, 1}) {
+          double diff = seg.nodes(i_node + 1)[i_dim] - seg.nodes(i_node)[i_dim];
+          if (std::abs(diff) < 1e-6*size) continue;
+          double interp = (center(i_dim) + sign*size/2 - seg.nodes(i_node)[i_dim])/diff;
+          if (interp < 0 || interp > 1) continue;
+          inside = true;
+          for (int j_dim = 0; j_dim < 3; ++j_dim) if (j_dim != i_dim) {
+            double seg_value = (1. - interp)*seg.nodes(i_node)[j_dim] + interp*seg.nodes(i_node + 1)[j_dim];
+            inside = inside && std::abs(seg_value - center(j_dim)) < size/2;
+          }
+          if (inside) return true;
+        }
+      }
     }
   }
   return false;
