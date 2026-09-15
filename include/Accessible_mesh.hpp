@@ -13,6 +13,8 @@ namespace hexed {
  * \details This level of access is required by the numerical scheme but should be hidden from the library user,
  * who should not be concerned with numerical details.
  * \todo This class has gotten way too large and should be broken up.
+ * Also it shares far too much information with Solver.
+ * Overall, the top level class structure needs to be redesigned.
  */
 class Accessible_mesh : public Mesh {
   Storage_params params;
