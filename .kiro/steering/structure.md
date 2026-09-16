@@ -93,6 +93,6 @@ namespace hexed {
 
 ## HIL File Conventions
 
-HIL (Hexed Input Language) files configure and drive simulations:
+HIL (Hexed Interface Language) files configure and drive simulations:
 - Consult `doc/hil.dox` for the syntax.
 - Most simulation parameters with defaults live in `hil/input_parameters.hil`, whereas some are defined by `Case` or `Input`. Consult these before adding new parameters.
