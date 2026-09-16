@@ -2220,11 +2220,12 @@ bool Accessible_mesh::needs_refine(Tree* t) {
   for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
     auto info = t->info();
     auto neighbors = info.find_neighbors(i_face);
+    if (neighbors.empty()) continue;
     int rl = t->refinement_level();
     int status = t->get_status();
     // if there is a face neighbor with ref level more than 1 greater, need to refine
-    auto too_fine = [rl, status](Tree::Info i){
-      return i->ref_level().extreme(0) > rl + (status == 0 || i->status() != 0);
+    auto too_fine = [rl](Tree::Info i) {
+      return i->ref_level().extreme(0) > rl + 1;
     };
     if (std::any_of(neighbors.begin(), neighbors.end(), too_fine)) return true;
     auto ex = [](Tree::Info tree){return exists(tree.address());};
@@ -2232,6 +2233,7 @@ bool Accessible_mesh::needs_refine(Tree* t) {
       exposed[i_face] = !std::all_of(neighbors.begin(), neighbors.end(), ex);
       // if a face is partially covered by fine elements, refine
       if (exposed[i_face] && std::any_of(neighbors.begin(), neighbors.end(), ex)) return true;
+      if (status != 0 && neighbors[0]->status() == 0 && neighbors[0]->ref_level().extreme(1) > rl) return true;
       // also check the diagonal neighbors since they could be extrusion neighbors
       for (int j_face = 0; j_face < 2*(i_face/2); ++j_face) {
         auto d = compute_direction(params.n_dim, i_face);
