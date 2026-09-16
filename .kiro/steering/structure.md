@@ -49,7 +49,7 @@ hexed/
 - **Sources**: `libhexed/Class_name.cpp` — mirrors include/ naming
 - **Tests**: `test/test_Class_name.cpp` — mirrors include/ naming
 - **Config templates**: files ending in `.in` are processed by the build system to substitute options (e.g. `config.hpp.in` → `config.hpp`)
-- **Swap files**: Ignore any `.*.swp` files which are temporarily created by the Vim editor.
+- **Swap files**: Ignore any `.*.swp` files. These are temporary files created by the Vim editor.
 - **Function/Namespace files**: Although files usually contain one class, sometimes instead they contain one function or namespace.
   In this case, the file names and locations should follow the same pattern as for classes, but with the name of the function or namespace instead.
 
@@ -94,5 +94,5 @@ namespace hexed {
 ## HIL File Conventions
 
 HIL (Hexed Input Language) files configure and drive simulations:
-- Consult `dox/hil.dox` for the syntax.
+- Consult `doc/hil.dox` for the syntax.
 - Most simulation parameters with defaults live in `hil/input_parameters.hil`, whereas some are defined by `Case` or `Input`. Consult these before adding new parameters.
