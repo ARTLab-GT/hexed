@@ -333,6 +333,7 @@ class Tree : public Mortal {
   //! \brief As the name implies, used to store whatever random information you want
   std::vector<int> misc_data;
   bool needs_refine;
+  bool snapping_problem;
 
   //! \name basic instance information
   //!\{

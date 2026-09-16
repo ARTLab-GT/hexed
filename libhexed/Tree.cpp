@@ -1995,7 +1995,7 @@ bool Tree::has_graft_connection() {
 }
 
 std::vector<Tree*> Tree::refine(std::vector<bool> dims) {
-  return _refine(dims);;
+  return _refine(dims);
 }
 
 std::vector<Tree*> Tree::refine() {

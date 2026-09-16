@@ -191,7 +191,7 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
       if (vert.snapped_endpoint == -1) {
         if (snap_level >= 1) {
           double nearest_arc = geom_edge.arg_nearest_point(pos);
-          double buffer = std::min(.01, buffer_dist/(geom_edge.arc_length(1.)));
+          double buffer = std::min(.2, buffer_dist/(geom_edge.arc_length(1.)));
           nearest_arc = std::max(buffer, std::min(1 - buffer, nearest_arc));
           pos = _de_intersect(vert, geom_edge.point(nearest_arc));
         }
@@ -237,7 +237,7 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
               }
             }
           }
-          if (found) pos = _de_intersect(vert, pos + max_dist*tangent_sum.normalized());
+          if (found) pos += max_dist*tangent_sum.normalized();
         }
       }
     }
@@ -2224,7 +2224,7 @@ bool Accessible_mesh::needs_refine(Tree* t) {
     int status = t->get_status();
     // if there is a face neighbor with ref level more than 1 greater, need to refine
     auto too_fine = [rl](Tree::Info i) {
-      return i->ref_level().extreme(0) > rl + 1;
+      return i->ref_level().extreme(0) > rl + !i.address().local().snapping_problem;
     };
     if (std::any_of(neighbors.begin(), neighbors.end(), too_fine)) return true;
     auto ex = [](Tree::Info tree){return exists(tree.address());};
@@ -2244,6 +2244,12 @@ bool Accessible_mesh::needs_refine(Tree* t) {
         if (!exposed[i_face] && !exposed[j_face] &&
             !std::all_of(diag_neighbors.begin(), diag_neighbors.end(), ex) &&
              std::any_of(diag_neighbors.begin(), diag_neighbors.end(), ex)) return true;
+        if (params.n_dim == 3) for (int k_face = 0; k_face < j_face/2; ++k_face) {
+          Array<int> d1 = d.copy();
+          d1[k_face/2] = math::sign(k_face%2);
+          Tree::Info n = info.find_neighbor(d1);
+          if (n) if (too_fine(n)) return true;
+        }
       }
     }
   }
@@ -2920,6 +2926,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
   Int n_before = elems.size();
   {
     Stopwatch_tree::Starter sw_refine(_stopwatch["update"]["refinement"]);
+    _container.traverse([](Tree& t){t.snapping_problem = false;});
     // decide which elements to (un)refine
     bool action_needed = false;
     Int i_refine = 0;
@@ -2936,6 +2943,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
           Tree* t = _tree->find_leaf(p);
           if (t) {
             t->needs_refine = true;
+            t->snapping_problem = t->snapping_problem || elem.active_shape().snapping_problem;
             ++i_refine;
           }
         }
