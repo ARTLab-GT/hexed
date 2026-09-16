@@ -7,6 +7,7 @@
 - **Fix, don't bypass**: Fix existing solutions first
 - **No workarounds**: Don't build workarounds unless explicitly requested
 - **Essential files only**: Create only necessary files
+- **No surprises**: If you need to deviate from the user's original intent to accomplish the objective, stop and report the problem.
 
 ## Problem-Solving Approach
 
@@ -20,3 +21,4 @@
 - Avoid over-abstraction
 - Keep functions small and direct
 - Minimize dependencies
+- Prioritize being predictable over autonomous
