@@ -137,27 +137,32 @@ bool Tree_curve::_recursive_intersects_cube(Mat<3> center, double size, const Se
       if (_recursive_intersects_cube(center, size, seg.segments[i_segment])) return true;
     }
   } else {
-    for (Int i_node = 0; i_node < seg.nodes.shape()[0]; ++i_node) {
-      bool inside = true;
-      for (int i_dim = 0; i_dim < 3; ++i_dim) {
-        inside = inside && std::abs(seg.nodes(i_node)[i_dim] - center(i_dim)) <= size/2;
-      }
-      if (inside) return true;
-      if (i_node == seg.nodes.shape()[0] - 1) continue;
-      for (int i_dim = 0; i_dim < 3; ++i_dim) {
-        for (int sign : {-1, 1}) {
-          double diff = seg.nodes(i_node + 1)[i_dim] - seg.nodes(i_node)[i_dim];
-          if (std::abs(diff) < 1e-6*size) continue;
-          double interp = (center(i_dim) + sign*size/2 - seg.nodes(i_node)[i_dim])/diff;
-          if (interp < 0 || interp > 1) continue;
-          inside = true;
-          for (int j_dim = 0; j_dim < 3; ++j_dim) if (j_dim != i_dim) {
-            double seg_value = (1. - interp)*seg.nodes(i_node)[j_dim] + interp*seg.nodes(i_node + 1)[j_dim];
-            inside = inside && std::abs(seg_value - center(j_dim)) < size/2;
-          }
-          if (inside) return true;
+    for (Int i_node = 0; i_node < seg.nodes.shape()[0] - 1; ++i_node) {
+      // Test whether the edge from node `i_node` to `i_node + 1` intersects the cube
+      // using the slab method: for each dimension, find the parametric interval [t] in [0, 1]
+      // during which the edge is within the cube's slab, and intersect those intervals.
+      Mat<3> p0 = seg.nodes(i_node).vector();
+      Mat<3> p1 = seg.nodes(i_node + 1).vector();
+      double t_enter = 0.;
+      double t_exit = 1.;
+      bool intersects = true;
+      for (int i_dim = 0; i_dim < 3 && intersects; ++i_dim) {
+        double lo = center(i_dim) - size/2;
+        double hi = center(i_dim) + size/2;
+        double diff = p1(i_dim) - p0(i_dim);
+        if (std::abs(diff) < 1e-12*size) {
+          // edge is parallel to this slab; it can only intersect if it starts within the slab
+          if (p0(i_dim) < lo || p0(i_dim) > hi) intersects = false;
+        } else {
+          double t0 = (lo - p0(i_dim))/diff;
+          double t1 = (hi - p0(i_dim))/diff;
+          if (t0 > t1) std::swap(t0, t1);
+          t_enter = std::max(t_enter, t0);
+          t_exit = std::min(t_exit, t1);
+          if (t_enter > t_exit) intersects = false;
         }
       }
+      if (intersects) return true;
     }
   }
   return false;
