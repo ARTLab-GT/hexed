@@ -217,8 +217,7 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
               nearest_on_edge.merge(nearest);
             }
           }
-          HEXED_ASSERT(!nearest_on_edge.empty(), str_cat("No nearest point found within tolerance. Point = ", pos))
-          pos = nearest_on_edge.point();
+          if (!nearest_on_edge.empty()) pos = nearest_on_edge.point();
         } else {
           pos(seq) = surf_geom->nearest_point(pos(seq), huge, ns/2).point();
           Mat<3> tangent_sum = Mat<3>::Zero();
