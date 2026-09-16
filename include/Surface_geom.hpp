@@ -16,6 +16,8 @@ class Geom_edge {
   virtual Mat<3> tangent_average(double) const = 0;
   virtual double tangent_radius(double) const = 0;
   virtual double arg_nearest_point(Mat<3>) const = 0;
+  //! \brief Returns true if the edge intersects axis-aligned cube with center `center` and edge length `size`.
+  virtual bool intersects_cube(Mat<3> center, double size) const = 0;
 };
 
 class Compound_edge : public Geom_edge {
@@ -26,6 +28,7 @@ class Compound_edge : public Geom_edge {
   Mat<3> tangent_average(double) const override;
   double tangent_radius(double) const override;
   double arg_nearest_point(Mat<3>) const override;
+  bool intersects_cube(Mat<3> center, double size) const override;
   private:
   std::pair<Int, double> _global_index(double) const;
   std::vector<std::shared_ptr<Geom_edge>> _edges;

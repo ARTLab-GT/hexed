@@ -31,4 +31,8 @@ double Tree_curve_edge::arg_nearest_point(Mat<3> p) const {
   return 0.;
 }
 
+bool Tree_curve_edge::intersects_cube(Mat<3> center, double size) const {
+  return _curve.intersects_cube(center, size);
+}
+
 }

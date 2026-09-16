@@ -51,6 +51,11 @@ double Compound_edge::arg_nearest_point(Mat<3> point) const {
   return param;
 }
 
+bool Compound_edge::intersects_cube(Mat<3> center, double size) const {
+  for (auto& edge : _edges) if (edge->intersects_cube(center, size)) return true;
+  return false;
+}
+
 std::pair<Int, double> Compound_edge::_global_index(double param) const {
   Int n = _edges.size();
   param *= n;
