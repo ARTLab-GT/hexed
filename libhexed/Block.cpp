@@ -459,7 +459,7 @@ void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options 
   _improve_failed = _last_snap_failed;
   _step_sz = !_last_snap_failed;
   _last_improve_iters = 0;
-  double max_step = .1*ns;
+  double max_step = .01*ns;
   if (_orig_dist > max_step) {
     _step *= max_step/_orig_dist;
     _last_snap_failed = true;

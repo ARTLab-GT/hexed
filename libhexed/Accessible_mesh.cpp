@@ -1020,33 +1020,20 @@ void Accessible_mesh::_fit_surface() {
   Int n_failed = 0;
   {
     printers::info("    Post-edge-matching mesh optimization...\n");
-    _optimize(1);
+    _optimize(2);
     for (auto& vert : all_verts) {
       bool failed = vert.last_snap_failed();
       if (failed) {
-        vert.snapped_edge = -1;
-        vert.snapped_endpoint = -1;
-        vert.snapped_point = -1;
         vert.snapping_problem = true;
-        for (auto& edge : vert.edges()) {
-          edge.snapped_edge = -1;
-        }
         for (next::Element_shape& elem : vert.elements()) elem.snapping_problem = true;
         ++n_failed;
       }
     }
-    _optimize(2);
     printers::info("    done\n");
   }
-  Int n_total_failure = 0;
-  for (auto& vert : all_verts) n_total_failure += vert.last_snap_failed();
   if (n_failed) {
     printers::warn.print(true, false, "  Warning: ");
-    printers::warn(n_failed, " vertices could not be snapped to their target points.");
-    if (n_total_failure) {
-      printers::warn("  ", n_total_failure, " vertices could not be snapped to the surface at all.");
-    }
-    printers::warn("\n");
+    printers::warn(n_failed, " vertices could not be snapped to their target points.\n");
   }
   #pragma omp parallel for
   for (auto& vert : all_verts) vert.record.clear();
@@ -1969,6 +1956,8 @@ void Accessible_mesh::set_surface(std::shared_ptr<Flow_bc> surface_bc,
   purge();
   _container.update_indices();
   connect_new();
+  _reset_for_vis();
+  visualize("default", "before_extrude");
   extrude(true);
   connect_rest(2*params.n_dim);
   _fit_surface();
@@ -2216,6 +2205,7 @@ Array<int> compute_direction(int n_dim, int i_face) {
 // does this tree element need to be refined to satisfy ref level smoothness
 bool Accessible_mesh::needs_refine(Tree* t) {
   bool exposed [6] {};
+  if (t->info().needs_refine(false).extreme(1)) return true;
   for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
     auto info = t->info();
     auto neighbors = info.find_neighbors(i_face);
@@ -2224,7 +2214,9 @@ bool Accessible_mesh::needs_refine(Tree* t) {
     int status = t->get_status();
     // if there is a face neighbor with ref level more than 1 greater, need to refine
     auto too_fine = [rl](Tree::Info i) {
-      return i->ref_level().extreme(0) > rl + !i.address().local().snapping_problem;
+      bool diff = 1;
+      if (i.parent()) if (i.parent().local().snapping_problem) diff = 0;
+      return i->ref_level().extreme(0) > rl + diff;
     };
     if (std::any_of(neighbors.begin(), neighbors.end(), too_fine)) return true;
     auto ex = [](Tree::Info tree){return exists(tree.address());};
@@ -2931,11 +2923,20 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
     bool action_needed = false;
     Int i_refine = 0;
     // parallelize this part since `predicate` could be expensive
-    //#pragma omp parallel for reduction(||:action_needed)
+    #pragma omp parallel for reduction(||:action_needed)
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
       elem.record = 0;
-      if (refine_criterion(elem)) {
+      bool needs_ref = refine_criterion(elem);
+      bool edge_oversize = false;
+      if (!elem.is_extruded()) {
+        for (auto& geom_edge : surf_geom->edges()) {
+          if (geom_edge.intersects_cube(elem.tree->center(), elem.tree->nominal_size()*(1 + _edge_offset))) {
+            edge_oversize = edge_oversize || elem.tree->nominal_size() > 1.*geom_edge.arc_length(1.);
+          }
+        }
+      }
+      if (needs_ref || edge_oversize) {
         action_needed = true;
         Mat<3> center = elem.active_shape().vertex_center();
         for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
@@ -2943,7 +2944,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
           Tree* t = _tree->find_leaf(p);
           if (t) {
             t->needs_refine = true;
-            t->snapping_problem = t->snapping_problem || elem.active_shape().snapping_problem;
+            t->snapping_problem = t->snapping_problem || elem.active_shape().snapping_problem || edge_oversize;
             ++i_refine;
           }
         }
