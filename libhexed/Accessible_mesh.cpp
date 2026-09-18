@@ -183,6 +183,7 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
   double ns = vert.nominal_size();
   double buffer_dist = 0.1*vert.nominal_size();
   double tr_tol = std::sin(20*constants::degree);
+  Mat<3> orig_pos = pos;
   if (vert.record[2*params.n_dim]) {
     if (vert.snapped_point >= 0) {
       return surf_geom->points()[vert.snapped_point];
@@ -194,6 +195,8 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
           double buffer = std::min(.2, buffer_dist/(geom_edge.arc_length(1.)));
           nearest_arc = std::max(buffer, std::min(1 - buffer, nearest_arc));
           pos = _de_intersect(vert, geom_edge.point(nearest_arc));
+        } else {
+          pos = _de_intersect(vert, pos);
         }
       } else {
         pos = _de_intersect(vert, geom_edge.point(vert.snapped_endpoint));
@@ -225,6 +228,7 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
           bool found = false;
           for (next::Vertex* neighbor : vert.neighbors()) if (neighbor->snapped_edge >= 0) {
             for (next::Edge& edge : neighbor->edges()) if (edge.snapped_edge >= 0) {
+              #if 0
               const Geom_edge& geom_edge = surf_geom->edges()[edge.snapped_edge];
               double nearest_arc = geom_edge.arg_nearest_point(pos);
               Mat<3> edge_point = geom_edge.point(nearest_arc);
@@ -235,10 +239,13 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
                 max_dist = std::max(max_dist, buffer_dist - dist);
                 found = true;
               }
+              #endif
             }
           }
           if (found) pos += max_dist*tangent_sum.normalized();
         }
+      } else {
+        pos = _de_intersect(vert, pos);
       }
     }
   } else if (std::any_of(vert.record.begin(), vert.record.end(), [](int i){return i != 0;})) {
@@ -1106,6 +1113,7 @@ void Accessible_mesh::_fit_surface() {
     .ortho_tol = .5*_smooth_opts.ortho_tol,
     .edge_tol = .5*_smooth_opts.edge_tol,
   };
+  #if 0
   // do the snapping for 2D
   auto edges_2d = _blocks.edges_2d();
   #pragma omp parallel for
@@ -1164,6 +1172,7 @@ void Accessible_mesh::_fit_surface() {
       face.snapping_problem = face.snapping_problem || edge->snapping_problem;
     }
   }
+  #endif
   ++_stopwatch["update"]["fit surface"].work_units_completed;
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
@@ -1300,7 +1309,11 @@ void Accessible_mesh::_optimize(int snap_level) {
     }
   }
   double starting_objective = objective;
+  double total_snap_iters = 0;
+  int max_snap_iters = 0;
   for (Int i_relax = 0, last_change_iter = 0, last_failed_iter = 0; i_relax < 1000; ++i_relax) {
+    _reset_for_vis();
+    visualize("default", str_cat("optimize", i_relax), i_relax);
     double last_dist = total_dist;
     _relax(mobile_verts, _smooth_opts, snap_level);
     double total_improve_iters = 0;
@@ -1310,40 +1323,43 @@ void Accessible_mesh::_optimize(int snap_level) {
       total_improve_iters += vert->last_improve_iters();
       max_improve_iters = std::max(max_improve_iters, vert->last_improve_iters());
     }
-    #pragma omp parallel for
-    for (next::Vertex* vert : mobile_verts) {
-      vert->init_snap(_make_snap_function(vert, snap_level), _smooth_opts);
-    }
-    for (bool updated_neighbors : {false, true}) {
-      for (bool done = false; !done;) {
-        #pragma omp parallel for
-        for (next::Vertex* vert : mobile_verts) vert->compute_snap();
-        if (updated_neighbors) {
+    //if (i_relax%10 == 9) {
+    if (true) {
+      #pragma omp parallel for
+      for (next::Vertex* vert : mobile_verts) {
+        vert->init_snap(_make_snap_function(vert, snap_level), _smooth_opts);
+      }
+      for (bool updated_neighbors : {false, true}) {
+        for (bool done = false; !done;) {
           #pragma omp parallel for
-          for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
-            next::Vertex::unwarped_quality(_dereferenced_elems[1][i_elem].active_shape(), _smooth_opts);
+          for (next::Vertex* vert : mobile_verts) vert->compute_snap();
+          if (updated_neighbors) {
+            #pragma omp parallel for
+            for (int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
+              next::Vertex::unwarped_quality(_dereferenced_elems[1][i_elem].active_shape(), _smooth_opts);
+            }
+          }
+          done = true;
+          snaps_failed = 0;
+          made_progress = 0;
+          total_dist = 0;
+          #pragma omp parallel for reduction(&&:done) reduction(+:snaps_failed,made_progress,total_dist)
+          for (next::Vertex* vert : mobile_verts) {
+            auto result = vert->check_snap(updated_neighbors, _smooth_opts);
+            done = done && result.done;
+            snaps_failed += result.failed;
+            made_progress += result.progress;
+            total_dist += result.distance;
           }
         }
-        done = true;
-        snaps_failed = 0;
-        made_progress = 0;
-        total_dist = 0;
-        #pragma omp parallel for reduction(&&:done) reduction(+:snaps_failed,made_progress,total_dist)
-        for (next::Vertex* vert : mobile_verts) {
-          auto result = vert->check_snap(updated_neighbors, _smooth_opts);
-          done = done && result.done;
-          snaps_failed += result.failed;
-          made_progress += result.progress;
-          total_dist += result.distance;
-        }
       }
-    }
-    double total_snap_iters = 0;
-    int max_snap_iters = 0;
-    #pragma omp parallel for reduction(+:total_snap_iters) reduction(max:max_snap_iters)
-    for (next::Vertex* vert : mobile_verts) {
-      total_snap_iters += vert->last_improve_iters();
-      max_snap_iters = std::max(max_snap_iters, vert->last_improve_iters());
+      total_snap_iters = 0;
+      max_snap_iters = 0;
+      #pragma omp parallel for reduction(+:total_snap_iters) reduction(max:max_snap_iters)
+      for (next::Vertex* vert : mobile_verts) {
+        total_snap_iters += vert->last_improve_iters();
+        max_snap_iters = std::max(max_snap_iters, vert->last_improve_iters());
+      }
     }
     {
       Stopwatch_tree::Starter sw_assess(_stopwatch["update"]["fit surface"]["optimization"]["relaxation"]);

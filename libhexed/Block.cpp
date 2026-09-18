@@ -247,19 +247,21 @@ void Vertex::_compute_state_recursive(Vertex::Smooth_options smooth_opts, Optimi
 
 class Quality_computation_general {
   public:
-  struct Result {double objective; double worst_ortho; double worst_edge;};
+  struct Result {double objective; double worst_ortho; double worst_edge; double min_abs_spacing;};
   virtual Result compute(double*, Mat<3>, Vertex::Smooth_options) = 0;
-  static Result compute_point(Vertex::Smooth_options smooth_opts, Mat<3, 3> point_jac, int n_dim) {
-    Result result {0., 1., 1.};
+  static Result compute_point(Vertex::Smooth_options smooth_opts, Mat<3, 3> point_jac, int n_dim, Mat<3> nom_shape) {
+    Result result {0., 1., 1., huge};
     for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
       Mat<3> nrml = point_jac(all, (i_dim + 1)%3).cross(point_jac(all, (i_dim + 2)%3)).normalized();
       double edge = point_jac(all, i_dim).norm();
-      double orth = point_jac(all, i_dim).dot(nrml)/edge;
+      double spacing = point_jac(all, i_dim).dot(nrml);
+      double orth = spacing/edge;
       result.worst_ortho = std::min(result.worst_ortho, orth);
       result.worst_edge = std::min(result.worst_edge, edge);
+      result.min_abs_spacing = std::min(result.min_abs_spacing, spacing*nom_shape(i_dim));
       double point_obj = 1/math::pow(orth - smooth_opts.ortho_tol, 2)
                          + edge*edge + math::pow(.1/(edge - smooth_opts.edge_tol), 2);
-      result.objective += point_obj;
+      result.objective += point_obj*nom_shape.maxCoeff();
     }
     return result;
   }
@@ -285,7 +287,7 @@ class Quality_computation : public Quality_computation_general {
     }
     Gauss_legendre check_basis(row_size);
     Mat<row_size> weights = check_basis.node_weights();
-    Result result {0., 1., 1.};
+    Result result {0., 1., 1., huge};
     constexpr int n_qpoint = math::pow(row_size, n_dim);
     for (int i_qpoint = 0; i_qpoint < n_qpoint; ++i_qpoint) {
       double weight = 1;
@@ -306,10 +308,11 @@ class Quality_computation : public Quality_computation_general {
         }
       }
       for (int i_dim = n_dim; i_dim < 3; ++i_dim) point_jac(i_dim, i_dim) = 1;
-      auto r = compute_point(smooth_opts, point_jac, n_dim);
+      auto r = compute_point(smooth_opts, point_jac, n_dim, nominal_shape);
       result.objective += 0.1*weight*r.objective;
       result.worst_ortho = std::min(result.worst_ortho, r.worst_ortho);
       result.worst_edge = std::min(result.worst_edge, r.worst_edge);
+      result.min_abs_spacing = std::min(result.min_abs_spacing, r.min_abs_spacing);
     }
     for (int i_vert = 0; i_vert < nv; ++i_vert) {
       Mat<3, 3> point_jac = Mat<3, 3>::Identity();
@@ -318,10 +321,11 @@ class Quality_computation : public Quality_computation_general {
           point_jac(i_dim, j_dim) = jacobian[i_dim][j_dim][i_vert];
         }
       }
-      auto r = compute_point(smooth_opts, point_jac, n_dim);
+      auto r = compute_point(smooth_opts, point_jac, n_dim, nominal_shape);
       result.objective += r.objective/nv;
       result.worst_ortho = std::min(result.worst_ortho, r.worst_ortho);
       result.worst_edge = std::min(result.worst_edge, r.worst_edge);
+      result.min_abs_spacing = std::min(result.min_abs_spacing, r.min_abs_spacing);
     }
     return result;
   }
@@ -343,10 +347,12 @@ void Vertex::_compute_element_state(Vertex::Smooth_options smooth_opts, Optimiza
     state.objective += result.objective;
     state.worst_ortho = std::min(state.worst_ortho, result.worst_ortho);
     state.worst_edge = std::min(state.worst_edge, result.worst_edge);
+    state.min_abs_spacing = std::min(state.min_abs_spacing, result.min_abs_spacing);
   } else {
     state.objective += elem->_cached_state.objective;
     state.worst_ortho = std::min(state.worst_ortho, elem->_cached_state.worst_ortho);
     state.worst_edge = std::min(state.worst_edge, elem->_cached_state.worst_edge);
+    state.min_abs_spacing = std::min(state.min_abs_spacing, elem->_cached_state.min_abs_spacing);
   }
   state.feasible = state.feasible && state.worst_ortho > smooth_opts.ortho_tol + 1e-10 &&
                    state.worst_edge > smooth_opts.edge_tol + 1e-10;
@@ -459,7 +465,7 @@ void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options 
   _improve_failed = _last_snap_failed;
   _step_sz = !_last_snap_failed;
   _last_improve_iters = 0;
-  double max_step = .01*ns;
+  double max_step = .5*ns;
   if (_orig_dist > max_step) {
     _step *= max_step/_orig_dist;
     _last_snap_failed = true;
@@ -467,17 +473,6 @@ void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options 
 }
 
 void Vertex::limit_snap() {
-  if (_orig_dist < surface_tol*nominal_size()) return;
-  for (Vertex* n : neighbors()) {
-    if ((n->snapped_point >= 0 && snapped_point < 0) ||
-        (n->snapped_endpoint >= 0 && snapped_endpoint < 0) ||
-        (n->snapped_edge >= 0 && snapped_edge < 0)) {
-      if (n->_orig_dist > surface_tol*n->nominal_size()) {
-        _step_sz = std::min(_step_sz, std::max(0., (_orig_dist - n->_orig_dist)/_orig_dist));
-        _last_snap_failed = true;
-      }
-    }
-  }
 }
 
 void Vertex::compute_snap() {
@@ -492,16 +487,21 @@ void Vertex::compute_snap() {
 }
 
 Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options smooth_opts) {
+  double new_dist = _orig_dist - _step_sz*_step.norm();
   if (!_improve_failed && (!_improve_done || updated_neighbors)) {
     auto state = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
     _improve_done = state.feasible && state.objective < std::min(10*_orig_obj, 1e10);
+    double max_dist = 0;
+    for (Vertex* n : neighbors()) {
+      max_dist = std::max(max_dist, n->_orig_dist);
+    }
+    _improve_done = _improve_done && max_dist - new_dist < .5*state.min_abs_spacing;
     if (!_improve_done) {
       _step_sz /= 3;
       _last_snap_failed = true;
     }
   }
-  return {_improve_done || _improve_failed, _last_snap_failed, !_improve_failed,
-          _orig_dist - _step_sz*_step.norm()};
+  return {_improve_done || _improve_failed, _last_snap_failed, !_improve_failed, new_dist};
 }
 
 int Vertex::n_elements() const {
@@ -1128,7 +1128,7 @@ Vertex::Optimization_state Element_shape::quality(Vertex::Smooth_options smooth_
     for (int i_dim = 0; i_dim < nd; ++i_dim) {
       for (int j_dim = 0; j_dim < nd; ++j_dim) point_jac(i_dim, j_dim) = jacobian(i_dim)(j_dim)[i_point];
     }
-    auto result = Quality_computation_general::compute_point(smooth_opts, point_jac, nd);
+    auto result = Quality_computation_general::compute_point(smooth_opts, point_jac, nd, ns);
     state.objective += weights(i_point)*result.objective;
     state.worst_ortho = std::min(state.worst_ortho, result.worst_ortho);
     state.worst_edge = std::min(state.worst_edge, result.worst_edge);

@@ -147,9 +147,11 @@ class Vertex : public Block {
   };
   struct Optimization_state {
     double objective = 0;
+    double zero_objective = 0;
     bool feasible = true;
     double worst_ortho = 1;
     double worst_edge = huge;
+    double min_abs_spacing = huge;
     void assert_feasible();
   };
   static Optimization_state unwarped_quality(Element_shape& elem, Smooth_options);
@@ -255,6 +257,8 @@ class Vertex : public Block {
   bool _improve_failed;
   bool _improve_done;
   bool _last_step_rejected;
+  bool _last_step_improved;
+  bool _improved;
   int _last_improve_iters;
   Mat<3> _last_grad;
   Reciprocal_list<Vertex, Edge> _edges;
