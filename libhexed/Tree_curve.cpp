@@ -95,9 +95,9 @@ Mat<3> Tree_curve::interp_point(Nearest_index near) const {
   return interp_point(near.interp_index);
 }
 
-std::vector<double> Tree_curve::intersections_2d(Mat<3> p0, Mat<3> p1) const {
+std::vector<double> Tree_curve::intersections_2d(Mat<3> p0, Mat<3> p1, double min_sect, double max_sect) const {
   std::vector<double> sections;
-  _recursive_intersections(p0, p1, sections, root());
+  _recursive_intersections(p0, p1, sections, root(), min_sect, max_sect);
   return sections;
 }
 
@@ -105,15 +105,17 @@ bool Tree_curve::intersects_cube(Mat<3> center, double size) const {
   return _recursive_intersects_cube(center, size, root());
 }
 
-void Tree_curve::_recursive_intersections(Mat<3> p0, Mat<3> p1, std::vector<double>& vec, const Segment& seg) const {
+void Tree_curve::_recursive_intersections(Mat<3> p0, Mat<3> p1, std::vector<double>& vec, const Segment& seg,
+                                          double min_sect, double max_sect) const {
   auto seq = Eigen::seqN(0, 2);
-  Mat<2> diff = p1(seq) - p0(seq);
-  Mat<2> center_diff = seg.center(seq) - p0(seq);
-  double distance_sq = (center_diff - center_diff.dot(diff)/diff.squaredNorm()*diff).squaredNorm();
-  if (distance_sq <= seg.radius*seg.radius) {
+  Mat<2> point0 = p0(seq);
+  Mat<2> point1 = p1(seq);
+  Mat<2> diff = point1 - point0;
+  math::Ball<2> ball {seg.center(seq), seg.radius*seg.radius};
+  if (math::intersects(ball, point0, point1, min_sect, max_sect)) {
     if (seg.segments.size()) {
       for (int i_segment = 0; i_segment < 2; ++i_segment) {
-        _recursive_intersections(p0, p1, vec, seg.segments[i_segment]);
+        _recursive_intersections(p0, p1, vec, seg.segments[i_segment], min_sect, max_sect);
       }
     } else {
       for (int i_node = 0; i_node < seg.nodes.shape()[0] - 1; ++i_node) {
@@ -122,7 +124,7 @@ void Tree_curve::_recursive_intersections(Mat<3> p0, Mat<3> p1, std::vector<doub
         lhs(all, 1) = (seg.nodes(i_node)(0, 2) - seg.nodes(i_node + 1)(0, 2)).vector();
         Mat<2> rhs = seg.nodes(i_node)(0, 2).vector() - p0(seq);
         Mat<2> soln = lhs.householderQr().solve(rhs);
-        if (0 <= soln(1) && soln(1) <= 1) vec.push_back(soln(0));
+        if (0 <= soln(1) && soln(1) <= 1 && soln(0) >= min_sect && soln(0) <= max_sect) vec.push_back(soln(0));
       }
     }
   }

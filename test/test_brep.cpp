@@ -121,6 +121,18 @@ TEST_CASE("Trimmed_surface") {
                Catch::Matchers::RangeEquals(hexed::Mat<3>{0., 0., .0}, hexed::math::Approx_equal(0, 1e-3)));
   REQUIRE(trim.nearest_point(hexed::Mat<3>{.1, .1, .1}, .01).empty());
 
+  // test intersections and bounded panel search
+  endpoints << .1, .1,
+               .2, .2,
+                1., -1.;
+  auto sects = trim.intersections(endpoints);
+  REQUIRE_FALSE(sects.empty());
+  for (double sect : sects) REQUIRE(sect == Catch::Approx(.5).margin(1e-3));
+  REQUIRE(trim.intersections(endpoints, true, 0., .4).empty());
+  sects = trim.intersections(endpoints, true, .4, .6);
+  REQUIRE_FALSE(sects.empty());
+  for (double sect : sects) REQUIRE(sect == Catch::Approx(.5).margin(1e-3));
+
   // test trimming curves
   const auto& trim_curve = trim.trimming_curves()[1];
   REQUIRE(trim_curve.parameters(0)[0] == Catch::Approx(1.).margin(1e-4));

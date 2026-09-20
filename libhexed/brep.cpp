@@ -749,7 +749,7 @@ void Trimmed_surface::_recursive_nearest(Nearest_point<3>& nearest, Mat<2>& best
       radii[i] = std::max(radii[i], (dist_nrml[i](j) - average(i)).vector().norm());
     }
   }
-  for (int i = 0; i < 2; ++i) radii[i] += _excession(level)[i]*(radii[i] + _excession_epsilon[i]);
+  for (int i = 0; i < 2; ++i) radii[i] += std::min(_levels, level)[i]*(radii[i] + _excession_epsilon[i]);
   double norm = average(1).vector().norm() + 1e-12;
   Mat<3> unit_avg = average(1).vector()/norm;
   bool compute;
@@ -847,7 +847,8 @@ Mat<2> Trimmed_surface::_nearest_params(Mat<3> point, double dist_guess) const {
 }
 
 void Trimmed_surface::_recursive_intersections(std::vector<double>& sects, Mat<3> start, Mat<3> diff,
-                                               Int i_start, Int j_start, Int level, bool high_prec) const {
+                                               Int i_start, Int j_start, Int level, bool high_prec,
+                                               double min_sect, double max_sect) const {
   Int n_panel = _n_div_max/math::pow(2, level);
   Int store_stride = _n_div_max/_n_div_min;
   double tol = 1e-3; // extend triangles to overlap by this fraction of their size
@@ -872,7 +873,9 @@ void Trimmed_surface::_recursive_intersections(std::vector<double>& sects, Mat<3
   }
   radius = std::sqrt(radius)*(1 + tol);
   radius += _excession(std::min(_levels, level))[0]*(radius + _excession_epsilon[0]);
-  if ((avg - avg.dot(diff)*diff/diff.squaredNorm()).squaredNorm() < radius*radius) {
+  math::Ball<3> ball {avg, radius*radius};
+  Mat<3> zero = Mat<3>::Zero();
+  if (math::intersects(ball, zero, diff, min_sect, max_sect)) {
     Int stride = high_prec ? 1 : store_stride;
     if (n_panel == stride) {
       for (int i_tri = 0; i_tri < 2; ++i_tri) {
@@ -893,23 +896,25 @@ void Trimmed_surface::_recursive_intersections(std::vector<double>& sects, Mat<3
           } else {
             inside = is_inside(params);
           }
-          if (inside) sects.push_back(soln(2));
+          if (inside && soln(2) >= min_sect && soln(2) <= max_sect) sects.push_back(soln(2));
         }
       }
     } else {
       for (int i = 0; i < 2; ++i) {
         for (int j = 0; j < 2; ++j) {
           _recursive_intersections(sects, start, diff, i_start + i*n_panel/2, j_start + j*n_panel/2,
-                                   level + 1, high_prec);
+                                   level + 1, high_prec, min_sect, max_sect);
         }
       }
     }
   }
 }
 
-std::vector<double> Trimmed_surface::intersections(Mat<3, 2> endpoints, bool high_prec) const {
+std::vector<double> Trimmed_surface::intersections(Mat<3, 2> endpoints, bool high_prec,
+                                                   double min_sect, double max_sect) const {
   std::vector<double> sects;
-  _recursive_intersections(sects, endpoints(all, 0), endpoints(all, 1) - endpoints(all, 0), 0, 0, 0, high_prec);
+  _recursive_intersections(sects, endpoints(all, 0), endpoints(all, 1) - endpoints(all, 0), 0, 0, 0, high_prec,
+                           min_sect, max_sect);
   return sects;
 }
 
@@ -1326,10 +1331,11 @@ void Geom_2d::visualize(std::string format, std::string file_name, Int n_div) {
   }
 }
 
-std::vector<double> Geom_2d::intersections(Mat<> point0, Mat<> point1, bool high_prec) {
+std::vector<double> Geom_2d::intersections(Mat<> point0, Mat<> point1, bool high_prec,
+                                           double min_sect, double max_sect) {
   std::vector<double> sects;
   for (Tree_curve& curve : _tree_curves) {
-    std::vector<double> curve_sects = curve.intersections_2d(resize(point0, 3), resize(point1, 3));
+    std::vector<double> curve_sects = curve.intersections_2d(resize(point0, 3), resize(point1, 3), min_sect, max_sect);
     sects.insert(sects.end(), curve_sects.begin(), curve_sects.end());
   }
   return sects;
@@ -1548,13 +1554,13 @@ Nearest_point<dyn> Geom_3d::nearest_point(Mat<> point, double max_distance, doub
   });
 }
 
-std::vector<double> Geom_3d::intersections(Mat<> start, Mat<> end, bool high_prec) {
+std::vector<double> Geom_3d::intersections(Mat<> start, Mat<> end, bool high_prec, double min_sect, double max_sect) {
   Mat<3, 2> endpoints;
   endpoints(all, 0) = start;
   endpoints(all, 1) = end;
   std::vector<double> sects;
   for (auto& surf : _surfaces) {
-    std::vector<double> surf_sects = surf.intersections(endpoints, high_prec);
+    std::vector<double> surf_sects = surf.intersections(endpoints, high_prec, min_sect, max_sect);
     sects.insert(sects.end(), surf_sects.begin(), surf_sects.end());
   }
   return sects;

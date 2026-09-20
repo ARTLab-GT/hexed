@@ -73,10 +73,11 @@ Nearest_point<dyn> Compound_geom::nearest_point(Mat<> point, double max_distance
   return nearest;
 }
 
-std::vector<double> Compound_geom::intersections(Mat<> point0, Mat<> point1, bool high_precision) {
+std::vector<double> Compound_geom::intersections(Mat<> point0, Mat<> point1, bool high_precision,
+                                                 double min_sect, double max_sect) {
   std::vector<double> inters;
   for (auto& comp : _components) {
-    auto comp_inters = comp->intersections(point0, point1, high_precision);
+    auto comp_inters = comp->intersections(point0, point1, high_precision, min_sect, max_sect);
     inters.insert(inters.end(), comp_inters.begin(), comp_inters.end());
   }
   return inters;
@@ -110,7 +111,7 @@ Nearest_point<dyn> Hypersphere::nearest_point(Mat<> point, double max_distance, 
   return nearest;
 }
 
-std::vector<double> Hypersphere::intersections(Mat<> point0, Mat<> point1, bool) {
+std::vector<double> Hypersphere::intersections(Mat<> point0, Mat<> point1, bool, double min_sect, double max_sect) {
   point0 = resize(point0, _center.size());
   point1 = resize(point1, _center.size());
   Mat<> start = point0 - _center;
@@ -120,12 +121,16 @@ std::vector<double> Hypersphere::intersections(Mat<> point0, Mat<> point1, bool)
   double b = 2*diff.dot(start);
   double c = start.squaredNorm() - _radius*_radius;
   double discr = b*b - 4*a*c;
-  if (discr < 0) return {};
-  else if (discr == 0) return {-b/2/a};
+  std::vector<double> sects;
+  if (discr < 0) {}
+  else if (discr == 0) sects = {-b/2/a};
   else {
     double root = std::sqrt(discr);
-    return {(-b - root)/2/a, (-b + root)/2/a};
+    sects = {(-b - root)/2/a, (-b + root)/2/a};
   }
+  std::vector<double> filtered;
+  for (double sect : sects) if (sect >= min_sect && sect <= max_sect) filtered.push_back(sect);
+  return filtered;
 }
 
 bool Hypersphere::intersects_cube(Mat<3> center, double size) {

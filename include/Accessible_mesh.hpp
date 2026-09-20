@@ -98,7 +98,7 @@ class Accessible_mesh : public Mesh {
   Mat<3> _de_intersect(next::Vertex&, Mat<3>);
   bool _dijkstra(std::array<next::Vertex*, 2> start_end,
                  std::function<double(next::Vertex&, next::Vertex&, next::Edge&)> cost,
-                 std::function<void(next::Vertex&)> snap);
+                 std::function<void(next::Vertex&)> snap, double max_dist);
   void _fit_surface();
   std::function<Mat<3>(Mat<3>)> _make_snap_function(next::Vertex*, int snap_level);
   void _relax(std::vector<next::Vertex*>&, next::Vertex::Smooth_options, int snap_level);

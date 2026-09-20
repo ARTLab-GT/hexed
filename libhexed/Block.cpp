@@ -419,13 +419,18 @@ void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, std::func
   HEXED_ASSERT(mobile(), "Only mobile vertices can be improved.")
   if (_improve_done || _improve_failed) return;
   ++_last_improve_iters;
-  _pos = de_intersect(_orig_pos + _step_sz*_step);
+  _pos = _orig_pos + _step_sz*_step;
   Mat<3> target = get_target(_pos);
-  Mat<3> diff = target - _pos;
-  double dist = diff.norm();
-  if (dist > _orig_dist + 1e-10*nominal_size()) {
-    diff *= (dist - _orig_dist)/dist;
-    _pos += diff;
+  double ns = nominal_size();
+  if (_orig_dist < 1e-6*ns) {
+    _pos = target;
+  } else {
+    Mat<3> diff = target - _pos;
+    double dist = diff.norm();
+    if (dist > _orig_dist) {
+      diff *= (dist - _orig_dist)/dist;
+      _pos += diff;
+    }
   }
   if (_step_sz < min_step_sz) {
     _pos = _orig_pos;
@@ -465,14 +470,6 @@ void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options 
   _improve_failed = _last_snap_failed;
   _step_sz = !_last_snap_failed;
   _last_improve_iters = 0;
-  double max_step = .5*ns;
-  if (_orig_dist > max_step) {
-    _step *= max_step/_orig_dist;
-    _last_snap_failed = true;
-  }
-}
-
-void Vertex::limit_snap() {
 }
 
 void Vertex::compute_snap() {
@@ -495,7 +492,7 @@ Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options sm
     for (Vertex* n : neighbors()) {
       max_dist = std::max(max_dist, n->_orig_dist);
     }
-    _improve_done = _improve_done && max_dist - new_dist < .5*state.min_abs_spacing;
+    _improve_done = _improve_done && max_dist - new_dist < state.min_abs_spacing;
     if (!_improve_done) {
       _step_sz /= 3;
       _last_snap_failed = true;

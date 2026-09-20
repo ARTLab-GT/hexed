@@ -28,6 +28,10 @@ TEST_CASE("Tree_curve") {
   std::vector<double> sects = curve.intersections_2d(hexed::Mat<3>{.2, 0., 2.}, hexed::Mat<3>{.2, 1., 1.});
   REQUIRE_THAT(sects, Catch::Matchers::UnorderedRangeEquals(std::vector<double>{.04},
                                                             hexed::math::Approx_equal(1e-3)));
+  sects = curve.intersections_2d(hexed::Mat<3>{.2, 0., 2.}, hexed::Mat<3>{.2, 1., 1.}, .05, 1.);
+  REQUIRE(sects.empty());
+  sects = curve.intersections_2d(hexed::Mat<3>{.2, 0., 2.}, hexed::Mat<3>{.2, 1., 1.}, 0., .05);
+  REQUIRE_THAT(sects, Catch::Matchers::RangeEquals(std::vector<double>{.04}, hexed::math::Approx_equal(1e-3)));
 
   hexed::Array<double> circle_nodes({1025, 3});
   for (int i = 0; i < 1025; ++i) {
