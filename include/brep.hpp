@@ -283,16 +283,18 @@ class Trimmed_surface {
   std::vector<double> intersections(Mat<3, 2> endpoints, bool high_prec = true,
                                     double min_sect = -huge, double max_sect = huge) const;
   bool intersects_cube(Mat<3> center, double size) const;
-  Mat<3> normal(Mat<2> params) const;
+  Mat<3> normal(Mat<2> params) const; //! \todo change this to use `_compute_normal`
   Mat<3> point(Mat<2> params) const;
   Mat<3, 2> bounding_box() const;
   private:
+  Mat<3> _compute_normal(Mat<2> params) const;
   // Performs the real initialization work once the curves have been discretized.
   // Discretization is performed by the constructor.
   void _initialize(std::vector<std::vector<std::vector<Mat<2>>>>& curves);
   Mat<2, 2> _transform_mat(int i_direction) const;
   void _recursive_nearest(Nearest_point<3>&, Mat<2>& params, Int i_start, Int j_start, Int level,
-                          bool check_inside) const;
+                          bool check_inside, Int& max_level, Int& panels_searched, int& criterion_indicator, double& angular_diff, double& radius) const;
+  void _nearest(Nearest_point<3>&, Mat<2>& params, bool check_inside, Int& max_level, Int& panels_searched) const;
   void _recursive_intersections(std::vector<double>&, Mat<3> start, Mat<3> diff,
                                 Int i_start, Int j_start, Int level, bool high_prec,
                                 double min_sect, double max_sect) const;

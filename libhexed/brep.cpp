@@ -1,5 +1,6 @@
 #include <optional>
 #include <list>
+#include <queue>
 #include <hexed/brep.hpp>
 #include <hexed/Iges_parser.hpp>
 #include <hexed/Visualizer.hpp>
@@ -316,9 +317,7 @@ Trimmed_surface::Trimmed_surface(Parametric<2>* surface, std::vector<Composite_c
   #endif
   for (Int i = 0; i < _n_div_min + 1; ++i) {
     for (Int j = 0; j < _n_div_min + 1; ++j) {
-      Mat<3> vec0 = (_nodes(std::min(_n_div_min, i + 1))(j) - _nodes(std::max<Int>(0, i - 1))(j)).vector();
-      Mat<3> vec1 = (_nodes(i)(std::min(_n_div_min, j + 1)) - _nodes(i)(std::max<Int>(0, j - 1))).vector();
-      _normals(i)(j).vector() = vec0.cross(vec1).normalized();
+      _normals(i)(j).vector() = _compute_normal({i*_sz_min, j*_sz_min});
     }
   }
   _excession_epsilon = Array<double>::make(1e-3*ref_dist*_sz_min, 1e-3*_sz_min);
@@ -526,6 +525,18 @@ Trimmed_surface::Trimmed_surface(Parametric<2>* surface, std::vector<Composite_c
   }
 }
 
+Mat<3> Trimmed_surface::_compute_normal(Mat<2> target_params) const {
+  Mat<3, 2> tangents = Mat<3, 2>::Zero();
+  for (int i_dim = 0; i_dim < 2; ++i_dim) {
+    for (int sign : {-1, 1}) {
+      Mat<2> params = target_params;
+      params(i_dim) = std::max(0., std::min(1., params(i_dim) + .5*sign*_sz_max));
+      tangents(all, i_dim) += sign*_surf->point(params);
+    }
+  }
+  return tangents(all, 0).cross(tangents(all, 1)).normalized();
+}
+
 void Trimmed_surface::_initialize(std::vector<std::vector<std::vector<Mat<2>>>>& curves) {
   for (int i_direction = 0; i_direction < 3; ++i_direction) _param_segments[i_direction].resize(_n_div_max);
   for (auto& loop : curves) {
@@ -710,65 +721,81 @@ next::Sequence<const Trimming_curve&> Trimmed_surface::trimming_curves() const {
 }
 
 void Trimmed_surface::_recursive_nearest(Nearest_point<3>& nearest, Mat<2>& best_params, Int i_start, Int j_start,
-                                         Int level, bool check_inside) const {
+                                         Int level, bool check_inside, Int& max_level, Int& panels_searched,
+                                         int& criterion_indicator, double& ad, double& ar) const {
+  ++panels_searched;
   double tol = 1e-3;
-  Int n_panel = _n_div_min/math::pow(2, level);
   Mat<3> point = nearest.reference();
+  Int n_panel_coarse = _n_div_min/math::pow(2, level);
+  Int n_panel_fine = _n_div_max/math::pow(2, level);
+  double param_sz = math::pow(.5, level);
   Array<double> p_arr({3}, point.data());
   Array<double> dist({2, 2, 3});
-  Array<double> nrml({4 + 2*(n_panel == 1), 3});
+  Array<double> nrml({4, 3});
   Array<double> dist_nrml [2] {dist.reshaped({4, 3}), nrml()};
   for (int i_vertex = 0; i_vertex < 2; ++i_vertex) {
     for (int j_vertex = 0; j_vertex < 2; ++j_vertex) {
-      dist(i_vertex)(j_vertex) = _nodes(i_start + i_vertex*n_panel)(j_start + j_vertex*n_panel) - p_arr;
-      nrml(2*i_vertex + j_vertex) = _normals(i_start + i_vertex*n_panel)(j_start + j_vertex*n_panel);
-    }
-  }
-  if (n_panel == 1) {
-    for (int i_triangle = 0; i_triangle < 2; ++i_triangle) {
-      Mat<3, 2> vecs;
-      for (int i_dim = 0; i_dim < 2; ++i_dim) {
-        int inds [2] {i_triangle, i_triangle};
-        inds[i_dim] = !inds[i_dim];
-        vecs(all, i_dim) = (dist(inds[0])(inds[1]) - dist(i_triangle)(i_triangle)).vector();
+      if (level <= _levels) {
+        Int inds [2] {(i_start + i_vertex)*n_panel_coarse, (j_start + j_vertex)*n_panel_coarse};
+        dist(i_vertex)(j_vertex) = _nodes(inds[0])(inds[1]) - p_arr;
+        nrml(2*i_vertex + j_vertex) = _normals(inds[0])(inds[1]);
+      } else {
+        Mat<2> params {(i_start + i_vertex)*param_sz, (j_start + j_vertex)*param_sz};
+        dist(i_vertex)(j_vertex).vector() = _surf->point(params) - point;
+        nrml(2*i_vertex + j_vertex).vector() = _compute_normal(params);
       }
-      nrml(4 + i_triangle).vector() = vecs(all, 0).cross(vecs(all, 1)).normalized();
     }
   }
   Array<double> average({2, 3});
   average = 0;
   for (int i = 0; i < 2; ++i) {
-    for (int j = 0; j < dist_nrml[i].shape()[0]; ++j) {
+    for (int j = 0; j < 4; ++j) {
       average(i) += dist_nrml[i](j);
     }
-    average(i) /= dist_nrml[i].shape()[0];
+    average(i) /= 4;
   }
   double radii [2] {};
   for (int i = 0; i < 2; ++i) {
-    for (int j = 0; j < dist_nrml[i].shape()[0]; ++j) {
+    for (int j = 0; j < 4; ++j) {
       radii[i] = std::max(radii[i], (dist_nrml[i](j) - average(i)).vector().norm());
     }
   }
-  for (int i = 0; i < 2; ++i) radii[i] += std::min(_levels, level)[i]*(radii[i] + _excession_epsilon[i]);
-  double norm = average(1).vector().norm() + 1e-12;
-  Mat<3> unit_avg = average(1).vector()/norm;
+  for (int i = 0; i < 2; ++i) radii[i] += _excession(std::min(_levels, level))[i]*(radii[i] + _excession_epsilon[i]);
+  double norms [2] {average(0).norm(), average(1).norm()};
+  int indicator = 0;
   bool compute;
-  if (average(0).vector().norm() > radii[0] + std::sqrt(nearest.dist_squared())) {
+  if (average(0).norm() > radii[0] + std::sqrt(nearest.dist_squared())) {
+    // if the entire panel is too far away, skip it
     compute = false;
-  } else if (radii[1] > norm - tol) {
+    indicator = 1;
+  } else if (radii[0] > norms[0]*(1 - tol)) {
+    // if the reference point is inside the panel's bounding sphere, always compute it
     compute = true;
+    indicator = 2;
+  } else if (radii[1] > norms[1] - tol) {
+    // if the panel's normals diverge greatly, always compute it
+    compute = true;
+    indicator = 3;
   } else {
-    double scale = average(0).vector().dot(unit_avg)/norm;
-    average(1) *= scale;
-    double sin = radii[1]/norm;
-    double cos = std::sqrt(1 - sin*sin);
-    double scale1 = (average(1) - average(0)).vector().norm()*sin/cos*math::sign(scale > 0);
-    for (int i = 0; i < 3; ++i) average(1)[i] += scale1*unit_avg(i);
-    double r = radii[0] + radii[1]*average(1).vector().norm()/norm;
-    compute = (average(0) - average(1)).vector().norm() < r*(1 + tol);
+    // otherwise check if the panel's normal could possibly be parallel to the distance vector
+    double sum_angular_radii = std::asin(radii[0]/norms[0]) + std::asin(radii[1]/norms[1]);
+    compute = false;
+    for (double sign : {-1, 1}) {
+      double angular_diff = 2*std::asin((average(0)/norms[0] - sign*average(1)/norms[1]).norm()/2);
+      compute = compute || angular_diff < sum_angular_radii*(1 + tol);
+      if (angular_diff < sum_angular_radii*(1 + tol) && level == 15) {
+        ad = std::max(angular_diff, ad);
+        ar = std::max(sum_angular_radii, ar);
+      }
+    }
+    indicator = 4;
   }
+  if (compute && level > criterion_indicator/10) {
+    criterion_indicator = 10*level + indicator;
+  }
+  max_level = std::max(max_level, level);
   if (compute) {
-    if (n_panel == 1) {
+    if (n_panel_fine == 1) {
       Mat<2> params;
       for (int i_triangle = 0; i_triangle < 2; ++i_triangle) {
         Mat<3, 2> lhs;
@@ -794,8 +821,8 @@ void Trimmed_surface::_recursive_nearest(Nearest_point<3>& nearest, Mat<2>& best
             }
           }
         }
-        params << (i_start + i_triangle*n_panel)*_sz_min, (j_start + i_triangle*n_panel)*_sz_min;
-        params -= math::sign(i_triangle)*soln*n_panel*_sz_min;
+        params << (i_start + i_triangle)*param_sz, (j_start + i_triangle)*param_sz;
+        params -= math::sign(i_triangle)*soln*param_sz;
         if (!check_inside || is_inside(params)) {
           if (nearest.merge(point + dist(i_triangle)(i_triangle).vector() + lhs*soln)) best_params = params;
         }
@@ -803,9 +830,66 @@ void Trimmed_surface::_recursive_nearest(Nearest_point<3>& nearest, Mat<2>& best
     } else {
       for (int i_subsect = 0; i_subsect < 2; ++i_subsect) {
         for (int j_subsect = 0; j_subsect < 2; ++j_subsect) {
-          _recursive_nearest(nearest, best_params, i_start + i_subsect*n_panel/2, j_start + j_subsect*n_panel/2,
-                             level + 1, check_inside);
+          _recursive_nearest(nearest, best_params, 2*i_start + i_subsect, 2*j_start + j_subsect,
+                             level + 1, check_inside, max_level, panels_searched, criterion_indicator, ad, ar);
         }
+      }
+    }
+  }
+}
+
+struct Nearest_search_panel {
+  Mat<3, 4> vertices;
+  Int level;
+  std::array<Int, 2> coords;
+  double nearest_possible;
+};
+
+void Trimmed_surface::_nearest(Nearest_point<3>& np, Mat<2>& params, bool check_inside, Int& max_level, Int& panels_searched) const {
+  Int max_allowed_level = math::log(2, _n_div_max);
+  auto compare = [](Nearest_search_panel panel0, Nearest_search_panel panel1) {
+    return panel0.nearest_possible > panel1.nearest_possible;
+  };
+  std::priority_queue<Nearest_search_panel, std::vector<Nearest_search_panel>, decltype(compare)> pq(compare);
+  auto compute_panel = [&](Int level, std::array<Int, 2> coords) {
+    ++panels_searched;
+    max_level = std::max(max_level, level);
+    Nearest_search_panel panel;
+    panel.level = level;
+    panel.coords = coords;
+    double sz = std::pow(.5, level);
+    Mat<3> avg = Mat<3>::Zero();
+    bool any_inside = false;
+    for (int i_vert = 0; i_vert < 2; ++i_vert) {
+      for (int j_vert = 0; j_vert < 2; ++j_vert) {
+        Mat<2> par {(coords[0] + i_vert)*sz, (coords[1] + j_vert)*sz};
+        Mat<3> vert = _surf->point(par);
+        panel.vertices(all, 2*i_vert + j_vert) = vert;
+        avg += vert;
+        if (is_inside(par)) {
+          any_inside = true;
+          if (np.merge(vert)) params = par;
+        }
+      }
+    }
+    if (!any_inside && level > 4) return;
+    avg /= 4;
+    double radius = 0;
+    for (int i_vert = 0; i_vert < 4; ++i_vert) {
+      radius = std::max(radius, (panel.vertices(all, i_vert) - avg).squaredNorm());
+    }
+    radius = std::sqrt(radius);
+    radius += _excession(std::min(_levels, level))[0]*(radius + _excession_epsilon[0]);
+    panel.nearest_possible = (avg - np.reference()).norm() - radius;
+    pq.push(panel);
+  };
+  compute_panel(0, {0, 0});
+  while (pq.top().nearest_possible < std::sqrt(np.dist_squared())*.99 && pq.top().level < max_allowed_level) {
+    Nearest_search_panel panel = pq.top();
+    pq.pop();
+    for (int i = 0; i < 2; ++i) {
+      for (int j = 0; j < 2; ++j) {
+        compute_panel(panel.level + 1, {2*panel.coords[0] + i, 2*panel.coords[1] + j});
       }
     }
   }
@@ -815,7 +899,18 @@ Nearest_point<3> Trimmed_surface::nearest_point(Mat<3> point, double max_dist) c
   Nearest_point<3> nearest(point, max_dist);
   Mat<2> best_params = Mat<2>::Zero();
   // first check all local nearest points in the interior of the surface
-  _recursive_nearest(nearest, best_params, 0, 0, 0, true);
+  Int max_level = 0;
+  Int panels_searched = 0;
+  int criterion_indicator = 0;
+  double ad = 0;
+  double ar = 0;
+  _recursive_nearest(nearest, best_params, 0, 0, 0, true, max_level, panels_searched, criterion_indicator, ad, ar);
+  _nearest(nearest, best_params, true, max_level, panels_searched);
+  if (rand()%1000 == 0) {
+    printers::error("\n", max_level, " ", panels_searched, " ", criterion_indicator%10, " ",
+                    _excession(_levels)[0], " ", _excession(_levels)[1], " ",
+                    _excession_epsilon[0], " ", _excession_epsilon[1], " ", ar, " ", ad, "\n");
+  }
   if (!nearest.empty()) nearest = Nearest_point<3>(point, _surf->point(best_params));
   // then check the nearest point on all the boundary curves
   for (auto& curve : _curves) {
@@ -828,7 +923,12 @@ Nearest_point<3> Trimmed_surface::nearest_point(Mat<3> point, double max_dist) c
 Mat<2> Trimmed_surface::_nearest_params(Mat<3> point, double dist_guess) const {
   Nearest_point<3> nearest(point, dist_guess);
   Mat<2> best_params = Mat<2>::Zero();
-  _recursive_nearest(nearest, best_params, 0, 0, 0, false);
+  Int max_level = 0;
+  Int panels_searched = 0;
+  int criterion_indicator = 0;
+  double ar = 0;
+  double ad = 0;
+  _recursive_nearest(nearest, best_params, 0, 0, 0, false, max_level, panels_searched, criterion_indicator, ad, ar);
   for (int i_dim = 0; i_dim < 2; ++i_dim) {
     for (int sign = 0; sign < 2; ++sign) {
       auto& curve = _extremal_boundaries[2*i_dim + sign];
