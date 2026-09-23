@@ -3,6 +3,7 @@
 
 #include <memory>
 #include <functional>
+#include <deque>
 #include "math.hpp"
 #include "constants.hpp"
 #include "Tree_curve.hpp"
@@ -286,15 +287,22 @@ class Trimmed_surface {
   Mat<3> normal(Mat<2> params) const; //! \todo change this to use `_compute_normal`
   Mat<3> point(Mat<2> params) const;
   Mat<3, 2> bounding_box() const;
+  struct Nearest_result {
+    const Trimmed_surface* nearest_trimmed_surface;
+    Nearest_point<3> point;
+    Mat<2> params;
+  };
+  static Nearest_result nearest(next::Sequence<const Trimmed_surface&> trimmed_surfaces, Mat<3> point,
+                                double max_dist = huge, bool require_inside = true);
   private:
   Mat<3> _compute_normal(Mat<2> params) const;
   // Performs the real initialization work once the curves have been discretized.
   // Discretization is performed by the constructor.
   void _initialize(std::vector<std::vector<std::vector<Mat<2>>>>& curves);
   Mat<2, 2> _transform_mat(int i_direction) const;
-  void _recursive_nearest(Nearest_point<3>&, Mat<2>& params, Int i_start, Int j_start, Int level,
-                          bool check_inside, Int& max_level, Int& panels_searched, int& criterion_indicator, double& angular_diff, double& radius) const;
-  void _nearest(Nearest_point<3>&, Mat<2>& params, bool check_inside, Int& max_level, Int& panels_searched) const;
+  //void _recursive_nearest(Nearest_point<3>&, Mat<2>& params, Int i_start, Int j_start, Int level,
+  //                        bool check_inside, Int& max_level, Int& panels_searched, int& criterion_indicator, double& angular_diff, double& radius) const;
+  //void _nearest(Nearest_point<3>&, Mat<2>& params, bool check_inside, Int& max_level, Int& panels_searched) const;
   void _recursive_intersections(std::vector<double>&, Mat<3> start, Mat<3> diff,
                                 Int i_start, Int j_start, Int level, bool high_prec,
                                 double min_sect, double max_sect) const;
@@ -311,6 +319,7 @@ class Trimmed_surface {
   std::vector<Tree_curve> _extremal_boundaries;
   Array<double> _nodes_normals;
   Array<double> _nodes;
+  std::deque<Array<int>> _inside_cache;
   Array<double> _normals;
   Mat<3, 2> _bbox;
   Int _levels;

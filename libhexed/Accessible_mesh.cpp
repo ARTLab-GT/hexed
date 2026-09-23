@@ -399,7 +399,7 @@ void Accessible_mesh::_fit_surface() {
         Mat<3> edge_point = geom_edge.point(nearest);
         vert.dijkstra_curve_dist_sq = (vert.dijkstra_point - edge_point).squaredNorm();
         if (vert.snapped_edge >= 0) vert.dijkstra_curve_dist_sq *= 1e6;
-        vert.dijkstra_curve_dist_sq += 1e8*(_de_intersect(vert, edge_point) - edge_point).squaredNorm();
+        //vert.dijkstra_curve_dist_sq += 1e8*(_de_intersect(vert, edge_point) - edge_point).squaredNorm();
         vert.dijkstra_arc_len = geom_edge.arc_length(nearest);
       }
       printers::log("fitting edge\n");

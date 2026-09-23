@@ -523,6 +523,32 @@ Trimmed_surface::Trimmed_surface(Parametric<2>* surface, std::vector<Composite_c
       }
     }
   }
+  // precompute which stored panels are inside the trimming curves
+  _inside_cache.emplace_front(std::vector<Int>{_n_div_min, _n_div_min});
+  _inside_cache[0] = 0;
+  for (int i_point = 0; i_point <= _n_div_min; ++i_point) {
+    for (int j_point = 0; j_point <= _n_div_min; ++j_point) {
+      bool point_inside = is_inside({i_point*_sz_min, j_point*_sz_min});
+      for (int i = -int(i_point > 0); i < int(i_point < _n_div_min); ++i) {
+        for (int j = -int(j_point > 0); j < int(j_point < _n_div_min); ++j) {
+          int& cached_inside = _inside_cache[0](i_point + i)[j_point + j];
+          cached_inside = cached_inside || point_inside;
+        }
+      }
+    }
+  }
+  for (int level = _levels; level > 0; --level) {
+    Int n_panel = math::pow(2, level);
+    // this should be efficient enough since reallocating the vector shouldn't reallocate the Array contents
+    _inside_cache.emplace_front(std::vector<Int>{n_panel/2, n_panel/2});
+    _inside_cache[0] = 0;
+    for (int i_panel = 0; i_panel < n_panel; ++i_panel) {
+      for (int j_panel = 0; j_panel < n_panel; ++j_panel) {
+        int& cached_inside = _inside_cache[0](i_panel/2)[j_panel/2];
+        cached_inside = cached_inside || _inside_cache[1](i_panel)[j_panel];
+      }
+    }
+  }
 }
 
 Mat<3> Trimmed_surface::_compute_normal(Mat<2> target_params) const {
@@ -720,6 +746,7 @@ next::Sequence<const Trimming_curve&> Trimmed_surface::trimming_curves() const {
   return next::Sequence<const Trimming_curve&>::vector_view(_curves);
 }
 
+#if 0
 void Trimmed_surface::_recursive_nearest(Nearest_point<3>& nearest, Mat<2>& best_params, Int i_start, Int j_start,
                                          Int level, bool check_inside, Int& max_level, Int& panels_searched,
                                          int& criterion_indicator, double& ad, double& ar) const {
@@ -837,65 +864,10 @@ void Trimmed_surface::_recursive_nearest(Nearest_point<3>& nearest, Mat<2>& best
     }
   }
 }
-
-struct Nearest_search_panel {
-  Mat<3, 4> vertices;
-  Int level;
-  std::array<Int, 2> coords;
-  double nearest_possible;
-};
-
-void Trimmed_surface::_nearest(Nearest_point<3>& np, Mat<2>& params, bool check_inside, Int& max_level, Int& panels_searched) const {
-  Int max_allowed_level = math::log(2, _n_div_max);
-  auto compare = [](Nearest_search_panel panel0, Nearest_search_panel panel1) {
-    return panel0.nearest_possible > panel1.nearest_possible;
-  };
-  std::priority_queue<Nearest_search_panel, std::vector<Nearest_search_panel>, decltype(compare)> pq(compare);
-  auto compute_panel = [&](Int level, std::array<Int, 2> coords) {
-    ++panels_searched;
-    max_level = std::max(max_level, level);
-    Nearest_search_panel panel;
-    panel.level = level;
-    panel.coords = coords;
-    double sz = std::pow(.5, level);
-    Mat<3> avg = Mat<3>::Zero();
-    bool any_inside = false;
-    for (int i_vert = 0; i_vert < 2; ++i_vert) {
-      for (int j_vert = 0; j_vert < 2; ++j_vert) {
-        Mat<2> par {(coords[0] + i_vert)*sz, (coords[1] + j_vert)*sz};
-        Mat<3> vert = _surf->point(par);
-        panel.vertices(all, 2*i_vert + j_vert) = vert;
-        avg += vert;
-        if (is_inside(par)) {
-          any_inside = true;
-          if (np.merge(vert)) params = par;
-        }
-      }
-    }
-    if (!any_inside && level > 4) return;
-    avg /= 4;
-    double radius = 0;
-    for (int i_vert = 0; i_vert < 4; ++i_vert) {
-      radius = std::max(radius, (panel.vertices(all, i_vert) - avg).squaredNorm());
-    }
-    radius = std::sqrt(radius);
-    radius += _excession(std::min(_levels, level))[0]*(radius + _excession_epsilon[0]);
-    panel.nearest_possible = (avg - np.reference()).norm() - radius;
-    pq.push(panel);
-  };
-  compute_panel(0, {0, 0});
-  while (pq.top().nearest_possible < std::sqrt(np.dist_squared())*.99 && pq.top().level < max_allowed_level) {
-    Nearest_search_panel panel = pq.top();
-    pq.pop();
-    for (int i = 0; i < 2; ++i) {
-      for (int j = 0; j < 2; ++j) {
-        compute_panel(panel.level + 1, {2*panel.coords[0] + i, 2*panel.coords[1] + j});
-      }
-    }
-  }
-}
+#endif
 
 Nearest_point<3> Trimmed_surface::nearest_point(Mat<3> point, double max_dist) const {
+  #if 0
   Nearest_point<3> nearest(point, max_dist);
   Mat<2> best_params = Mat<2>::Zero();
   // first check all local nearest points in the interior of the surface
@@ -918,9 +890,13 @@ Nearest_point<3> Trimmed_surface::nearest_point(Mat<3> point, double max_dist) c
     if (n.index >= 0) nearest.merge(curve.curve.interp_point(n));
   }
   return nearest;
+  #endif
+  next::Sequence<const Trimmed_surface&> seq {[this](Int)->const Trimmed_surface&{return *this;}, [](){return 1;}};
+  return nearest(seq, point, max_dist).point;
 }
 
 Mat<2> Trimmed_surface::_nearest_params(Mat<3> point, double dist_guess) const {
+  #if 0
   Nearest_point<3> nearest(point, dist_guess);
   Mat<2> best_params = Mat<2>::Zero();
   Int max_level = 0;
@@ -944,6 +920,10 @@ Mat<2> Trimmed_surface::_nearest_params(Mat<3> point, double dist_guess) const {
   dist_guess *= 10;
   if (nearest.empty() && dist_guess < std::sqrt(huge)) return _nearest_params(point, dist_guess);
   return best_params;
+  #else
+  next::Sequence<const Trimmed_surface&> seq {[this](Int)->const Trimmed_surface&{return *this;}, [](){return 1;}};
+  return nearest(seq, point, huge, false).params;
+  #endif
 }
 
 void Trimmed_surface::_recursive_intersections(std::vector<double>& sects, Mat<3> start, Mat<3> diff,
@@ -1114,6 +1094,78 @@ Mat<3> Trimmed_surface::point(Mat<2> params) const {
 
 Mat<3, 2> Trimmed_surface::bounding_box() const {
   return _bbox;
+}
+
+struct Nearest_search_panel {
+  const Trimmed_surface* ts;
+  Int level;
+  std::array<Int, 2> coords;
+  double nearest_possible;
+};
+
+Trimmed_surface::Nearest_result Trimmed_surface::nearest(next::Sequence<const Trimmed_surface&> trimmed_surfaces,
+                                                         Mat<3> point, double max_dist, bool require_inside) {
+  double tol = 1e-2;
+  Nearest_result result {
+    .nearest_trimmed_surface = nullptr,
+    .point = Nearest_point(point, max_dist/(1 - tol)),
+    .params = Mat<2>::Zero(),
+  };
+  auto compare = [](Nearest_search_panel panel0, Nearest_search_panel panel1) {
+    return panel0.nearest_possible > panel1.nearest_possible;
+  };
+  std::priority_queue<Nearest_search_panel, std::vector<Nearest_search_panel>, decltype(compare)> pq(compare);
+  auto compute_panel = [&](const Trimmed_surface& ts, Int level, std::array<Int, 2> coords) {
+    Nearest_search_panel panel;
+    panel.ts = &ts;
+    panel.level = level;
+    panel.coords = coords;
+    double sz = std::pow(.5, level);
+    Mat<3> avg = Mat<3>::Zero();
+    Mat<3, 4> vertices;
+    bool any_inside = false;
+    for (int i_vert = 0; i_vert < 2; ++i_vert) {
+      for (int j_vert = 0; j_vert < 2; ++j_vert) {
+        Mat<2> params {(coords[0] + i_vert)*sz, (coords[1] + j_vert)*sz};
+        Mat<3> vert = ts._surf->point(params);
+        vertices(all, 2*i_vert + j_vert) = vert;
+        avg += vert;
+        if (!require_inside || ts.is_inside(params)) {
+          any_inside = true;
+          if (result.point.merge(vert)) {
+            result.nearest_trimmed_surface = &ts;
+            result.params = params;
+          }
+        }
+      }
+    }
+    if (require_inside && panel.level <= ts._levels) {
+      any_inside = ts._inside_cache[panel.level](panel.coords[0])[panel.coords[1]];
+    }
+    if (!any_inside) return;
+    avg /= 4;
+    double radius = 0;
+    for (int i_vert = 0; i_vert < 4; ++i_vert) {
+      radius = std::max(radius, (vertices(all, i_vert) - avg).squaredNorm());
+    }
+    radius = std::sqrt(radius);
+    radius += ts._excession(std::min(ts._levels, level))[0]*(radius + ts._excession_epsilon[0]);
+    panel.nearest_possible = (avg - point).norm() - radius;
+    pq.push(panel);
+  };
+  for (const Trimmed_surface& ts : trimmed_surfaces) compute_panel(ts, 0, {0, 0});
+  while (!pq.empty()) {
+    Nearest_search_panel panel = pq.top();
+    if (panel.nearest_possible > std::sqrt(result.point.dist_squared())*(1 - tol)
+        || panel.level >= math::log(2, panel.ts->_n_div_max)) break;
+    pq.pop();
+    for (int i = 0; i < 2; ++i) {
+      for (int j = 0; j < 2; ++j) {
+        compute_panel(*panel.ts, panel.level + 1, {2*panel.coords[0] + i, 2*panel.coords[1] + j});
+      }
+    }
+  }
+  return result;
 }
 
 // helper class to read an entity from an IGES file
@@ -1647,11 +1699,8 @@ Geom_3d::Geom_3d(std::string file_name, Int n_div_min, Int n_div_max, double coi
 }
 
 Nearest_point<dyn> Geom_3d::nearest_point(Mat<> point, double max_distance, double distance_guess) {
-  return guess_nearest(point, max_distance, distance_guess, [this](Mat<> p, double max_dist) {
-    Nearest_point<dyn> nearest(p, max_dist);
-    for (auto& surf : _surfaces) nearest.merge(surf.nearest_point(p, max_dist));
-    return nearest;
-  });
+  return Trimmed_surface::nearest(next::Sequence<const Trimmed_surface&>::vector_view(_surfaces), resize(point, 3),
+                                  max_distance).point;
 }
 
 std::vector<double> Geom_3d::intersections(Mat<> start, Mat<> end, bool high_prec, double min_sect, double max_sect) {
