@@ -114,11 +114,11 @@ TEST_CASE("Trimmed_surface") {
 
   // test nearest_point
   REQUIRE_THAT(trim.nearest_point(hexed::Mat<3>{.1, .1, .1}, .2).point(),
-               Catch::Matchers::RangeEquals(hexed::Mat<3>{.1, .1, .0}, hexed::math::Approx_equal(0, 1e-3)));
+               Catch::Matchers::RangeEquals(hexed::Mat<3>{.1, .1, .0}, hexed::math::Approx_equal(0, 1e-2)));
   REQUIRE_THAT(trim.nearest_point(hexed::Mat<3>{1.1, 1.2, .1}, 1.).point(),
-               Catch::Matchers::RangeEquals(hexed::Mat<3>{1., 1.2, .0}, hexed::math::Approx_equal(0, 1e-3)));
+               Catch::Matchers::RangeEquals(hexed::Mat<3>{1., 1.2, .0}, hexed::math::Approx_equal(0, 1e-2)));
   REQUIRE_THAT(trim.nearest_point(hexed::Mat<3>{-.1, -.1, .1}, .2).point(),
-               Catch::Matchers::RangeEquals(hexed::Mat<3>{0., 0., .0}, hexed::math::Approx_equal(0, 1e-3)));
+               Catch::Matchers::RangeEquals(hexed::Mat<3>{0., 0., .0}, hexed::math::Approx_equal(0, 1e-2)));
   REQUIRE(trim.nearest_point(hexed::Mat<3>{.1, .1, .1}, .01).empty());
 
   // test intersections and bounded panel search

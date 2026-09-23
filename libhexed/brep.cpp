@@ -1100,6 +1100,8 @@ struct Nearest_search_panel {
   const Trimmed_surface* ts;
   Int level;
   std::array<Int, 2> coords;
+  double param_sz;
+  Mat<3, 4> vertices;
   double nearest_possible;
 };
 
@@ -1115,53 +1117,89 @@ Trimmed_surface::Nearest_result Trimmed_surface::nearest(next::Sequence<const Tr
     return panel0.nearest_possible > panel1.nearest_possible;
   };
   std::priority_queue<Nearest_search_panel, std::vector<Nearest_search_panel>, decltype(compare)> pq(compare);
-  auto compute_panel = [&](const Trimmed_surface& ts, Int level, std::array<Int, 2> coords) {
-    Nearest_search_panel panel;
-    panel.ts = &ts;
-    panel.level = level;
-    panel.coords = coords;
-    double sz = std::pow(.5, level);
+  auto eval_panel = [&](Nearest_search_panel panel) {
     Mat<3> avg = Mat<3>::Zero();
-    Mat<3, 4> vertices;
     bool any_inside = false;
     for (int i_vert = 0; i_vert < 2; ++i_vert) {
       for (int j_vert = 0; j_vert < 2; ++j_vert) {
-        Mat<2> params {(coords[0] + i_vert)*sz, (coords[1] + j_vert)*sz};
-        Mat<3> vert = ts._surf->point(params);
-        vertices(all, 2*i_vert + j_vert) = vert;
+        Mat<2> params {(panel.coords[0] + i_vert)*panel.param_sz, (panel.coords[1] + j_vert)*panel.param_sz};
+        Mat<3> vert = panel.vertices(all, 2*i_vert + j_vert);
         avg += vert;
-        if (!require_inside || ts.is_inside(params)) {
+        if (!require_inside || panel.ts->is_inside(params)) {
           any_inside = true;
           if (result.point.merge(vert)) {
-            result.nearest_trimmed_surface = &ts;
+            result.nearest_trimmed_surface = panel.ts;
             result.params = params;
           }
         }
       }
     }
-    if (require_inside && panel.level <= ts._levels) {
-      any_inside = ts._inside_cache[panel.level](panel.coords[0])[panel.coords[1]];
+    if (require_inside && panel.level <= panel.ts->_levels) {
+      any_inside = panel.ts->_inside_cache[panel.level](panel.coords[0])[panel.coords[1]];
     }
     if (!any_inside) return;
     avg /= 4;
     double radius = 0;
     for (int i_vert = 0; i_vert < 4; ++i_vert) {
-      radius = std::max(radius, (vertices(all, i_vert) - avg).squaredNorm());
+      radius = std::max(radius, (panel.vertices(all, i_vert) - avg).squaredNorm());
     }
     radius = std::sqrt(radius);
-    radius += ts._excession(std::min(ts._levels, level))[0]*(radius + ts._excession_epsilon[0]);
+    radius += panel.ts->_excession(std::min(panel.ts->_levels, panel.level))[0]
+              *(radius + panel.ts->_excession_epsilon[0]);
     panel.nearest_possible = (avg - point).norm() - radius;
     pq.push(panel);
   };
-  for (const Trimmed_surface& ts : trimmed_surfaces) compute_panel(ts, 0, {0, 0});
+  for (const Trimmed_surface& ts : trimmed_surfaces) {
+    Nearest_search_panel panel;
+    panel.ts = &ts;
+    panel.level = 0;
+    panel.coords = {0, 0};
+    panel.param_sz = 1.;
+    for (int i_vert = 0; i_vert < 2; ++i_vert) {
+      for (int j_vert = 0; j_vert < 2; ++j_vert) {
+        panel.vertices(all, 2*i_vert + j_vert) = ts._nodes(i_vert*ts._n_div_min)(j_vert*ts._n_div_min).vector();
+      }
+    }
+    panel.nearest_possible = 0; // overwritten by `eval_panel`
+    eval_panel(panel);
+  }
   while (!pq.empty()) {
     Nearest_search_panel panel = pq.top();
     if (panel.nearest_possible > std::sqrt(result.point.dist_squared())*(1 - tol)
         || panel.level >= math::log(2, panel.ts->_n_div_max)) break;
     pq.pop();
+    double sz = panel.param_sz/2;
+    Mat<3, 9> vertices;
+    for (int i = 0; i < 3; ++i) {
+      for (int j = 0; j < 3; ++j) {
+        if ((i%2 == 0) && (j%2 == 0)) {
+          vertices(all, 3*i + j) = panel.vertices(all, i + j/2);
+        } else {
+          Int level = panel.level + 1;
+          if (level <= panel.ts->_levels) {
+            Int n_panel = math::pow(2, panel.ts->_levels - level);
+            vertices(all, 3*i + j) = panel.ts->_nodes((2*panel.coords[0] + i)*n_panel)
+                                                     ((2*panel.coords[1] + j)*n_panel).vector();
+          } else {
+            vertices(all, 3*i + j) = panel.ts->_surf->point({(2*panel.coords[0] + i)*sz, (2*panel.coords[1] + j)*sz});
+          }
+        }
+      }
+    }
     for (int i = 0; i < 2; ++i) {
       for (int j = 0; j < 2; ++j) {
-        compute_panel(*panel.ts, panel.level + 1, {2*panel.coords[0] + i, 2*panel.coords[1] + j});
+        Nearest_search_panel sub_panel;
+        sub_panel.ts = panel.ts;
+        sub_panel.level = panel.level + 1;
+        sub_panel.coords = {2*panel.coords[0] + i, 2*panel.coords[1] + j};
+        sub_panel.param_sz = sz;
+        for (int i_vert = 0; i_vert < 2; ++i_vert) {
+          for (int j_vert = 0; j_vert < 2; ++j_vert) {
+            sub_panel.vertices(all, 2*i_vert + j_vert) = vertices(all, 3*(i + i_vert) + j + j_vert);
+          }
+        }
+        sub_panel.nearest_possible = 0; // overwritten by `eval_panel`
+        eval_panel(sub_panel);
       }
     }
   }
