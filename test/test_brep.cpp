@@ -1,6 +1,7 @@
 #include <catch2/catch_all.hpp>
 #include <hexed/brep.hpp>
 #include <hexed/Stopwatch.hpp>
+#include <hexed/Printer.hpp>
 
 TEST_CASE("Line_segment") {
   hexed::Mat<3, 2> endpoints;
@@ -208,4 +209,207 @@ TEST_CASE("Geom_3d", "[.slow]") {
     std::cout << "visualization time: " << sw.time() << std::endl;
     sw.reset();
   }
+}
+
+// Helper: builds a `hexed::Array` of the given shape from a flat initializer list of values.
+namespace {
+hexed::Array<double> make_array(std::vector<hexed::Int> shape, std::initializer_list<double> values) {
+  hexed::Array<double> arr(shape);
+  hexed::Int i = 0;
+  for (double v : values) arr.initialize(i++, v);
+  return arr;
+}
+} // namespace
+
+TEST_CASE("Nurbs<1> degree 3") {
+  // Cubic Bezier curve: knot vector [0,0,0,0,1,1,1,1], 4 control points, degree = 8 - 4 - 1 = 3.
+  std::vector<hexed::Array<double>> knots;
+  knots.push_back(hexed::Array<double>::make(0., 0., 0., 0., 1., 1., 1., 1.));
+
+  // control points, shape {n_basis, 3}
+  hexed::Array<double> control_points = make_array({4, 3}, {
+    0.,  0., 0.,
+    1.,  2., 0.,
+    2., -1., 0.,
+    3.,  0., 0.,
+  });
+
+  hexed::Mat<2, 1> param_bounds;
+  param_bounds << 0.,
+                  1.;
+
+  SECTION("uniform weights (polynomial Bezier)") {
+    hexed::Array<double> weights = hexed::Array<double>::make(1., 1., 1., 1.);
+    hexed::brep::Nurbs<1> curve(std::move(knots), std::move(weights), std::move(control_points), param_bounds);
+    // endpoints coincide with first/last control points
+    REQUIRE_THAT(curve.point(hexed::Mat<1>{0.}),
+                 Catch::Matchers::RangeEquals(hexed::Mat<3>{0., 0., 0.}, hexed::math::Approx_equal(0., 1e-12)));
+    REQUIRE_THAT(curve.point(hexed::Mat<1>{1.}),
+                 Catch::Matchers::RangeEquals(hexed::Mat<3>{3., 0., 0.}, hexed::math::Approx_equal(0., 1e-12)));
+    // interior points match the analytic cubic Bernstein evaluation
+    REQUIRE_THAT(curve.point(hexed::Mat<1>{.5}),
+                 Catch::Matchers::RangeEquals(hexed::Mat<3>{1.5, .375, 0.}, hexed::math::Approx_equal(0., 1e-12)));
+    REQUIRE_THAT(curve.point(hexed::Mat<1>{.25}),
+                 Catch::Matchers::RangeEquals(hexed::Mat<3>{.75, .703125, 0.}, hexed::math::Approx_equal(0., 1e-12)));
+    // parameter bounds reported as given
+    REQUIRE_THAT(curve.orig_param_bounds()(Eigen::all, 0),
+                 Catch::Matchers::RangeEquals(hexed::Mat<2>{0., 1.}, hexed::math::Approx_equal(0., 1e-12)));
+  }
+
+  SECTION("non-uniform weights (rational)") {
+    // weighting the second control point pulls the midpoint toward it
+    hexed::Array<double> weights = hexed::Array<double>::make(1., 2., 1., 1.);
+    hexed::brep::Nurbs<1> curve(std::move(knots), std::move(weights), std::move(control_points), param_bounds);
+    REQUIRE_THAT(
+      curve.point(hexed::Mat<1>{.5}),
+      Catch::Matchers::RangeEquals(hexed::Mat<3>{15. / 11., 9. / 11., 0.}, hexed::math::Approx_equal(0., 1e-12))
+    );
+    // endpoints are unaffected by interior weights
+    REQUIRE_THAT(curve.point(hexed::Mat<1>{0.}),
+                 Catch::Matchers::RangeEquals(hexed::Mat<3>{0., 0., 0.}, hexed::math::Approx_equal(0., 1e-12)));
+    REQUIRE_THAT(curve.point(hexed::Mat<1>{1.}),
+                 Catch::Matchers::RangeEquals(hexed::Mat<3>{3., 0., 0.}, hexed::math::Approx_equal(0., 1e-12)));
+  }
+
+  SECTION("reparameterized knots") {
+    // knots defined on [2, 6]; the constructor normalizes them to [0, 1]
+    std::vector<hexed::Array<double>> shifted_knots;
+    shifted_knots.push_back(hexed::Array<double>::make(2., 2., 2., 2., 6., 6., 6., 6.));
+    hexed::Array<double> weights = hexed::Array<double>::make(1., 1., 1., 1.);
+    hexed::Mat<2, 1> shifted_bounds;
+    shifted_bounds << 2.,
+                      6.;
+    hexed::brep::Nurbs<1> curve(std::move(shifted_knots), std::move(weights),
+                                std::move(control_points), shifted_bounds);
+    // param 0.5 in normalized space is the curve midpoint, same as the uniform-weight Bezier
+    REQUIRE_THAT(curve.point(hexed::Mat<1>{.5}),
+                 Catch::Matchers::RangeEquals(hexed::Mat<3>{1.5, .375, 0.}, hexed::math::Approx_equal(0., 1e-12)));
+    REQUIRE_THAT(curve.orig_param_bounds()(Eigen::all, 0),
+                 Catch::Matchers::RangeEquals(hexed::Mat<2>{2., 6.}, hexed::math::Approx_equal(0., 1e-12)));
+  }
+}
+
+TEST_CASE("Nurbs<2> degree 3") {
+  // Bicubic Bezier surface: cubic in each parameter direction.
+  // Both knot vectors are [0,0,0,0,1,1,1,1] => degree 3 with 4 basis functions per direction.
+  std::vector<hexed::Array<double>> knots;
+  knots.push_back(hexed::Array<double>::make(0., 0., 0., 0., 1., 1., 1., 1.));
+  knots.push_back(hexed::Array<double>::make(0., 0., 0., 0., 1., 1., 1., 1.));
+
+  // 4x4 control net, shape {n_basis_0, n_basis_1, 3}.
+  // control_points(i, j) = {i, j, i*j}
+  hexed::Array<double> control_points({4, 4, 3});
+  for (hexed::Int i = 0; i < 4; ++i) {
+    for (hexed::Int j = 0; j < 4; ++j) {
+      hexed::Int base = (i * 4 + j) * 3;
+      control_points.initialize(base + 0, double(i));
+      control_points.initialize(base + 1, double(j));
+      control_points.initialize(base + 2, double(i * j));
+    }
+  }
+
+  // uniform weights, shape {n_basis_0, n_basis_1}
+  hexed::Array<double> weights = make_array({4, 4}, {
+    1., 1., 1., 1.,
+    1., 1., 1., 1.,
+    1., 1., 1., 1.,
+    1., 1., 1., 1.,
+  });
+
+  hexed::Mat<2, 2> param_bounds;
+  param_bounds << 0., 0.,
+                  1., 1.;
+
+  hexed::brep::Nurbs<2> surf(std::move(knots), std::move(weights), std::move(control_points), param_bounds);
+
+  // corners coincide with the corner control points
+  REQUIRE_THAT(surf.point(hexed::Mat<2>{0., 0.}),
+               Catch::Matchers::RangeEquals(hexed::Mat<3>{0., 0., 0.}, hexed::math::Approx_equal(0., 1e-12)));
+  REQUIRE_THAT(surf.point(hexed::Mat<2>{1., 0.}),
+               Catch::Matchers::RangeEquals(hexed::Mat<3>{3., 0., 0.}, hexed::math::Approx_equal(0., 1e-12)));
+  REQUIRE_THAT(surf.point(hexed::Mat<2>{0., 1.}),
+               Catch::Matchers::RangeEquals(hexed::Mat<3>{0., 3., 0.}, hexed::math::Approx_equal(0., 1e-12)));
+  REQUIRE_THAT(surf.point(hexed::Mat<2>{1., 1.}),
+               Catch::Matchers::RangeEquals(hexed::Mat<3>{3., 3., 9.}, hexed::math::Approx_equal(0., 1e-12)));
+  // interior point matches the analytic tensor-product Bernstein evaluation
+  REQUIRE_THAT(surf.point(hexed::Mat<2>{.5, .5}),
+               Catch::Matchers::RangeEquals(hexed::Mat<3>{1.5, 1.5, 2.25}, hexed::math::Approx_equal(0., 1e-12)));
+  // parameter bounds reported as given
+  REQUIRE_THAT(surf.orig_param_bounds()(Eigen::all, 0),
+               Catch::Matchers::RangeEquals(hexed::Mat<2>{0., 1.}, hexed::math::Approx_equal(0., 1e-12)));
+  REQUIRE_THAT(surf.orig_param_bounds()(Eigen::all, 1),
+               Catch::Matchers::RangeEquals(hexed::Mat<2>{0., 1.}, hexed::math::Approx_equal(0., 1e-12)));
+}
+
+TEST_CASE("Nurbs<2> performance", "[.performance]") {
+  // Build a bicubic Nurbs<2> surface (a 4x4 control net) to evaluate.
+  std::vector<hexed::Array<double>> knots;
+  knots.push_back(hexed::Array<double>::make(0., 0., 0., 0., 1., 1., 1., 1.));
+  knots.push_back(hexed::Array<double>::make(0., 0., 0., 0., 1., 1., 1., 1.));
+  hexed::Array<double> control_points({4, 4, 3});
+  for (hexed::Int i = 0; i < 4; ++i) {
+    for (hexed::Int j = 0; j < 4; ++j) {
+      hexed::Int base = (i * 4 + j) * 3;
+      control_points.initialize(base + 0, double(i));
+      control_points.initialize(base + 1, double(j));
+      control_points.initialize(base + 2, double(i * j));
+    }
+  }
+  hexed::Array<double> weights = make_array({4, 4}, {
+    1., 1., 1., 1.,
+    1., 1., 1., 1.,
+    1., 1., 1., 1.,
+    1., 1., 1., 1.,
+  });
+  hexed::Mat<2, 2> param_bounds;
+  param_bounds << 0., 0.,
+                  1., 1.;
+  hexed::brep::Nurbs<2> nurbs(std::move(knots), std::move(weights), std::move(control_points), param_bounds);
+
+  // Build a cylinder as a Revolution_surface: revolve a line segment (parallel to and offset from the axis)
+  // a full turn about the z-axis.
+  hexed::Mat<3, 2> axis_endpoints;
+  axis_endpoints <<
+    0., 0.,
+    0., 0.,
+    0., 1.;
+  hexed::Mat<3, 2> generatrix_endpoints;
+  generatrix_endpoints <<
+    1., 1.,
+    0., 0.,
+    0., 1.;
+  hexed::brep::Revolution_surface cylinder(new hexed::brep::Line_segment(generatrix_endpoints),
+                                           hexed::brep::Line_segment(axis_endpoints),
+                                           0., 2 * hexed::constants::pi);
+
+  const hexed::Int n = hexed::math::pow(10, 6);
+
+  // accumulators to prevent the point evaluations from being optimized away
+  double nurbs_acc = 0;
+  double revolution_acc = 0;
+
+  hexed::Stopwatch nurbs_sw;
+  nurbs_sw.start();
+  for (hexed::Int i = 0; i < n; ++i) {
+    double u = double(i % 1000) / 1000.;
+    double v = double(i % 997) / 997.;
+    nurbs_acc += nurbs.point(hexed::Mat<2>{u, v}).squaredNorm();
+  }
+  nurbs_sw.pause();
+
+  hexed::Stopwatch revolution_sw;
+  revolution_sw.start();
+  for (hexed::Int i = 0; i < n; ++i) {
+    double u = double(i % 1000) / 1000.;
+    double v = double(i % 997) / 997.;
+    revolution_acc += cylinder.point(hexed::Mat<2>{u, v}).squaredNorm();
+  }
+  revolution_sw.pause();
+
+  hexed::printers::info("Nurbs<2>::point performance over ", n, " evaluations:\n");
+  hexed::printers::info("  Nurbs<2>:            ", nurbs_sw.cpu_time() / n, " CPU ticks/point\n");
+  hexed::printers::info("  Revolution_surface:  ", revolution_sw.cpu_time() / n, " CPU ticks/point\n");
+  hexed::printers::info("  ratio (Nurbs/Revolution): ", nurbs_sw.cpu_time() / revolution_sw.cpu_time(), "\n");
+  // reference the accumulators so the compiler cannot discard the work
+  hexed::printers::info("  (checksum: ", nurbs_acc, ", ", revolution_acc, ")\n");
 }

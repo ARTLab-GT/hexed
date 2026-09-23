@@ -4,7 +4,6 @@
 #include <hexed/Tree.hpp>
 #include <hexed/vertex_inds.hpp>
 #include <hexed/Printer.hpp>
-#include <hexed/Stopwatch.hpp>
 #include "testing_utils.hpp"
 
 TEST_CASE("Tree") {

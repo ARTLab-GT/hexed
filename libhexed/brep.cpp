@@ -145,6 +145,7 @@ Nurbs<n_param>::Nurbs(std::vector<Array<double>> knots, Array<double> weights, A
   HEXED_ASSERT(knots.size() == n_param, "dimensionality mismatch in `knots`")
   HEXED_ASSERT(weights.order() == n_param, "dimensionality mismatch in `weights`")
   HEXED_ASSERT(control_points.order() == n_param + 1, "dimensionality mismatch in `control_points`")
+  _max_degree = 0;
   for (int i_dim = 0; i_dim < n_param; ++i_dim) {
     _n_basis[i_dim] = _weights.shape()[i_dim];
     _degree[i_dim] = _knots[i_dim].size() - _n_basis[i_dim] - 1;
@@ -153,6 +154,7 @@ Nurbs<n_param>::Nurbs(std::vector<Array<double>> knots, Array<double> weights, A
                  "shape of `weights` and `control_points` don't match")
     _knots[i_dim] -= _orig_bounds(0, i_dim);
     _knots[i_dim] /= _orig_bounds(1, i_dim) - _orig_bounds(0, i_dim);
+    _max_degree = std::max(_max_degree, _degree[i_dim]);
   }
   HEXED_ASSERT(_control_points.shape()[n_param] == 3, "wrong number of coordinates (should always be 3)")
 }
@@ -160,26 +162,25 @@ Nurbs<n_param>::Nurbs(std::vector<Array<double>> knots, Array<double> weights, A
 template <int n_param>
 Mat<3> Nurbs<n_param>::point(Mat<n_param> params) const {
   Int start_knot [n_param];
-  std::vector<Array<double>> bases;
+  Mat<dyn, dyn> bases(n_param, _max_degree + 1);
+  bases.setZero();
   Int n_term = 1;
   for (int i_dim = 0; i_dim < n_param; ++i_dim) {
-    bases.push_back(Array<double>({_degree[i_dim] + 1}));
     n_term *= _degree[i_dim] + 1;
     start_knot[i_dim] = _find_knot(i_dim, params[i_dim]);
-    Array<double> basis = bases.back()();
-    basis = 0;
-    basis[0] = 1;
+    bases(i_dim, 0) = 1;
+    const double* k = _knots[i_dim].data();
     for (int deg = 1; deg <= _degree[i_dim]; ++deg) {
       for (int j_basis = deg; j_basis >= 0; --j_basis) {
         // note: IGES spec unclear because formulae are for degree k - 1 basis in terms of k - 2
-        Array<double> shifted = _knots[i_dim](start_knot[i_dim] - deg, end);
+        const double* shifted = k + start_knot[i_dim] - deg;
         if (j_basis < deg) {
-          basis[j_basis] *= (shifted[j_basis + deg + 1] - params[i_dim])
-                            /(shifted[j_basis + deg + 1] - shifted[j_basis + 1]);
+          bases(i_dim, j_basis) *= (shifted[j_basis + deg + 1] - params[i_dim])
+                                   /(shifted[j_basis + deg + 1] - shifted[j_basis + 1]);
         }
         if (j_basis) {
-          basis[j_basis] += basis[j_basis - 1]*(params[i_dim] - shifted[j_basis])
-                            /(shifted[j_basis + deg] - shifted[j_basis]);
+          bases(i_dim, j_basis) += bases(i_dim, j_basis - 1)*(params[i_dim] - shifted[j_basis])
+                                   /(shifted[j_basis + deg] - shifted[j_basis]);
         }
       }
     }
@@ -194,13 +195,14 @@ Mat<3> Nurbs<n_param>::point(Mat<n_param> params) const {
       // this only works for curves and surfaces, no volumes (not that that's a thing anyway)
       static_assert(n_param <= 2);
       int i_basis = (n_param == 2 && !i_dim) ? i_term/(_degree[1] + 1) : i_term%(_degree[i_dim] + 1);
-      basis_fun *= bases[i_dim][i_basis];
+      basis_fun *= bases(i_dim, i_basis);
       Int row = start_knot[i_dim] - _degree[i_dim] + i_basis;
       i_cp += row*_weights.stride(i_dim);
       in_bounds = in_bounds && row < _n_basis[i_dim];
     }
     if (in_bounds) {
-      num += _weights[i_cp]*basis_fun*_control_points.reshaped({whatever, 3})(i_cp).vector();
+      double b = _weights[i_cp]*basis_fun;
+      for (int i_dim = 0; i_dim < 3; ++i_dim) num(i_dim) += b*_control_points[3*i_cp + i_dim];
       denom += _weights[i_cp]*basis_fun;
     }
   }

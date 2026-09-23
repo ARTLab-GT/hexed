@@ -213,6 +213,7 @@ class Nurbs : public Parametric<n_param> {
   std::vector<Array<double>> _knots;
   std::array<Int, n_param> _n_basis;
   std::array<int, n_param> _degree;
+  int _max_degree;
   Array<double> _weights;
   Array<double> _control_points;
   Mat<2, n_param> _orig_bounds;
