@@ -15,5 +15,6 @@ attack = 1.08*degree
 reynolds = 1.174e7
 
 monitor_vars = {lift_coef = lift_coef; drag_coef = drag_coef;}
-working_dir = {hexed_out_M0.7}
+min_geom_elem_size = {0.1}
+working_dir = {hexed_out_M0.7_coarse}
 $simulate

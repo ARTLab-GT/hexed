@@ -544,7 +544,7 @@ The default value will uniformly refine all elements to refinement level \ref in
 Refinement sweeps will be repeated iteratively until there is a refinement sweep that produces no change,
 or \ref max_init_refine_iters iterations have been executed, whichever comes first.
 "}
-init_refine_if = {(ref_level < init_ref_level | (has_surface & nominal_size > ($max_surf_elem_size)))}
+init_refine_if = {(ref_level < init_ref_level | (has_surface & nominal_size > ($max_surf_elem_size)) | (snapping_problem & nominal_size > ($min_geom_elem_size)))}
 {"
 Mesh unrefinement criterion.
 Behaves the same as \ref init_refine_if except that if this expression evaluates to \ref true

@@ -2838,43 +2838,21 @@ void Accessible_mesh::execute_adaptation() {
 }
 
 void Accessible_mesh::set_uncert() {
-  #pragma omp parallel for
-  for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) elems[i_elem].uncertainty = 0.;
   // determine uncertainty in surface fit
   #pragma omp parallel for
-  for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) elems[i_elem].active_shape().uncertainty = 0;
-  #if 0
-  if (_has_surface) {
-    next::Sequence<next::Boundary_block&> sides = params.n_dim == 3
-                                                  ? _blocks.faces_3d().cast<next::Boundary_block&>()
-                                                  : _blocks.edges_2d().cast<next::Boundary_block&>();
-    #pragma omp parallel for
-    for (next::Boundary_block& block : sides) {
-      Gauss_legendre sample_basis(params.row_size);
-      Mat<dyn, dyn> interp = block.basis().interpolate(sample_basis.nodes());
-      Array<double> interp_points = block.points();
-      Array<double> sample_points({params.n_dim, params.n_face_qpoint()});
-      for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-        sample_points(i_dim).vector() = math::hypercube_matvec(interp, interp_points(i_dim).vector());
-      }
-      double uncert_sq = 0;
-      int test_degree = std::min(params.row_size - 1, 2);
-      Mat<> orth = sample_basis.orthogonal(test_degree).cwiseProduct(sample_basis.node_weights());
-      Mat<> weights = sample_basis.node_weights();
-      for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-        for (int j_dim = 0; j_dim < params.n_dim - 1; ++j_dim) {
-          Mat<> prod = math::dimension_matvec(orth.transpose(), sample_points(i_dim).vector(), j_dim);
-          if (params.n_dim == 3) {
-            uncert_sq += prod.dot(prod.cwiseProduct(weights));
-          } else if (params.n_dim == 2) {
-            uncert_sq += prod(0)*prod(0);
-          }
+  for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+    auto& elem = elems[i_elem];
+    elem.active_shape().uncertainty = 0;
+    elem.uncertainty = 0;
+    if (!elem.is_extruded()) {
+      for (auto& geom_edge : surf_geom->edges()) {
+        if (geom_edge.intersects_cube(elem.tree->center(), elem.tree->nominal_size()*(1 + _edge_offset))) {
+          elem.active_shape().snapping_problem = elem.active_shape().snapping_problem
+                                                 || elem.tree->nominal_size() > geom_edge.arc_length(1.);
         }
       }
-      block.element()->uncertainty = std::sqrt(uncert_sq);
     }
   }
-  #else
   Mat<dyn, dyn> boundary = Gauss_legendre(params.row_size).boundary();
   #pragma omp parallel for
   for (Boundary_connection& con : _bound_cons) if (con.boundary_condition() == 2*params.n_dim) {
@@ -2893,7 +2871,6 @@ void Accessible_mesh::set_uncert() {
     }
     con.inside().element()->uncertainty = 2*std::asin(max_diff/2);
   }
-  #endif
 }
 
 bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
@@ -2922,16 +2899,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
       elem.record = 0;
-      bool needs_ref = refine_criterion(elem);
-      bool edge_oversize = false;
-      if (!elem.is_extruded()) {
-        for (auto& geom_edge : surf_geom->edges()) {
-          if (geom_edge.intersects_cube(elem.tree->center(), elem.tree->nominal_size()*(1 + _edge_offset))) {
-            edge_oversize = edge_oversize || elem.tree->nominal_size() > 1.*geom_edge.arc_length(1.);
-          }
-        }
-      }
-      if (needs_ref || edge_oversize) {
+      if (refine_criterion(elem)) {
         action_needed = true;
         Mat<3> center = elem.active_shape().vertex_center();
         for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
@@ -2939,7 +2907,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
           Tree* t = _tree->find_leaf(p);
           if (t) {
             t->needs_refine = true;
-            t->snapping_problem = t->snapping_problem || elem.active_shape().snapping_problem || edge_oversize;
+            t->snapping_problem = t->snapping_problem || elem.active_shape().snapping_problem;
             ++i_refine;
           }
         }
@@ -3034,6 +3002,8 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
   }
   purge();
   extrude(true);
+  #pragma omp parallel for
+  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) elems[i_elem].active_shape().snapping_problem = false;
   if (_has_surface) {
     connect_rest(2*params.n_dim);
     _fit_surface();

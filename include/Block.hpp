@@ -142,7 +142,8 @@ class Vertex : public Block {
   bool mobile() const;
   struct Smooth_options {
     double ortho_tol = 3e-2;
-    double edge_tol = 1e-3;
+    double edge_tol = 1e-2;
+    double wall_normal_edge_tol = 1e-3;
     Stopwatch_tree* stopwatch = nullptr;
   };
   struct Optimization_state {
@@ -151,6 +152,7 @@ class Vertex : public Block {
     bool feasible = true;
     double worst_ortho = 1;
     double worst_edge = huge;
+    double worst_wall_edge = huge;
     double min_abs_spacing = huge;
     void assert_feasible();
   };

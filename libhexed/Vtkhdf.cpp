@@ -84,18 +84,19 @@ Vtkhdf::Vtkhdf(int n_dim_geom, int n_dim_topo, std::string file_name,
   Int global_verts = _exp_verts;
   Int global_cells = _exp_cells;
   Int global_conn  = _exp_conn;
-  int nranks = 1, rank = 0;
+  int n_ranks = 1;
   #if HEXED_USE_MPI
+  int rank = 0;
   if (_parallel) {
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    MPI_Comm_size(MPI_COMM_WORLD, &nranks);
+    rank = world_rank();
+    n_ranks = world_size();
     // gather per-rank counts to compute offsets and global totals
-    std::vector<Int> all_verts(nranks), all_cells(nranks), all_conn(nranks);
+    std::vector<Int> all_verts(n_ranks), all_cells(n_ranks), all_conn(n_ranks);
     MPI_Allgather(&_exp_verts, 1, MPI_LONG, all_verts.data(), 1, MPI_LONG, MPI_COMM_WORLD);
     MPI_Allgather(&_exp_cells, 1, MPI_LONG, all_cells.data(), 1, MPI_LONG, MPI_COMM_WORLD);
     MPI_Allgather(&_exp_conn,  1, MPI_LONG, all_conn.data(),  1, MPI_LONG, MPI_COMM_WORLD);
     global_verts = global_cells = global_conn = 0;
-    for (int r = 0; r < nranks; ++r) {
+    for (int r = 0; r < n_ranks; ++r) {
       global_verts += all_verts[r];
       global_cells += all_cells[r];
       global_conn  += all_conn[r];
@@ -152,7 +153,7 @@ Vtkhdf::Vtkhdf(int n_dim_geom, int n_dim_topo, std::string file_name,
   };
 
   // partition metadata datasets (one entry per rank) — created now, written in destructor
-  hsize_t n_parts = nranks;
+  hsize_t n_parts = n_ranks;
   H5Dclose(make_1d(_root, "NumberOfPoints",          H5T_NATIVE_LONG, n_parts));
   H5Dclose(make_1d(_root, "NumberOfCells",           H5T_NATIVE_LONG, n_parts));
   H5Dclose(make_1d(_root, "NumberOfConnectivityIds", H5T_NATIVE_LONG, n_parts));
@@ -165,8 +166,8 @@ Vtkhdf::Vtkhdf(int n_dim_geom, int n_dim_topo, std::string file_name,
     H5Sclose(dsp);
   }
   _dset_conn  = make_1d(_root, "Connectivity", H5T_NATIVE_LONG, hsize_t(global_conn));
-  // Offsets: global_cells + nranks (each partition contributes _exp_cells+1 local offsets)
-  _dset_off   = make_1d(_root, "Offsets", H5T_NATIVE_LONG, hsize_t(global_cells + nranks));
+  // Offsets: global_cells + n_ranks (each partition contributes _exp_cells+1 local offsets)
+  _dset_off   = make_1d(_root, "Offsets", H5T_NATIVE_LONG, hsize_t(global_cells + n_ranks));
   _dset_types = make_1d(_root, "Types",   H5T_NATIVE_UCHAR, hsize_t(global_cells));
 
   // cache file-side dataspaces — all H5Dget_space calls happen here collectively in the constructor,
@@ -225,9 +226,13 @@ void Vtkhdf::_write_slice_2d(hid_t dset, hid_t fspace, hid_t dtype, const void* 
 Vtkhdf::~Vtkhdf() {
   printers::log("start destroy Vtkhdf\n");
   // write partition metadata
-  int rank = 0, nranks = 1;
+  int rank = 0;
   #if HEXED_USE_MPI
-  if (_parallel) { MPI_Comm_rank(MPI_COMM_WORLD, &rank); MPI_Comm_size(MPI_COMM_WORLD, &nranks); }
+  int n_ranks = 1;
+  if (_parallel) {
+    rank = world_rank();
+    n_ranks = world_size();
+  }
   #endif
   {
     long n_pts = _exp_verts, n_cells = _exp_cells, n_conn = _exp_conn;
