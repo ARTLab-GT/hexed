@@ -181,9 +181,6 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos, int
   HEXED_ASSERT(Int(vert.record.size()) == 2*params.n_dim + 1, "Vertex record has not been set correctly.");
   auto seq = Eigen::seqN(0, params.n_dim);
   double ns = vert.nominal_size();
-  double buffer_dist = 0.1*vert.nominal_size();
-  double tr_tol = std::sin(20*constants::degree);
-  Mat<3> orig_pos = pos;
   if (vert.record[2*params.n_dim]) {
     if (vert.snapped_point >= 0) {
       return surf_geom->points()[vert.snapped_point];
@@ -1288,12 +1285,12 @@ void Accessible_mesh::_optimize(int snap_level) {
       objective += def_elems[i_elem].active_shape().quality(_smooth_opts).objective;
     }
   }
+  #pragma omp parallel for
+  for (next::Vertex* vert : mobile_verts) {
+    vert->init_smoothing(_make_snap_function(vert, snap_level));
+  }
   double starting_objective = objective;
   for (Int i_relax = 0, last_change_iter = 0, last_failed_iter = 0; i_relax < 1000; ++i_relax) {
-    if (i_relax%10 == 0) {
-      _reset_for_vis();
-      visualize("default", str_cat("optimize", i_relax), i_relax);
-    }
     double last_dist = total_dist;
     _relax(mobile_verts, _smooth_opts, snap_level);
     double total_improve_iters = 0;
@@ -1305,12 +1302,9 @@ void Accessible_mesh::_optimize(int snap_level) {
     }
     #pragma omp parallel for
     for (next::Vertex* vert : mobile_verts) {
-      auto snap = [vert, snap_level, this](Mat<3> pos) {
-        pos = _get_snapping_target(*vert, pos, snap_level);
-        return _de_intersect(*vert, pos);
-      };
-      vert->init_snap(snap, _smooth_opts);
+      vert->init_snap(_make_snap_function(vert, snap_level), _smooth_opts);
     }
+    double old_total_dist = total_dist;
     for (bool updated_neighbors : {false, true}) {
       for (bool done = false; !done;) {
         #pragma omp parallel for
@@ -1334,6 +1328,10 @@ void Accessible_mesh::_optimize(int snap_level) {
           total_dist += result.distance;
         }
       }
+    }
+    if (total_dist > old_total_dist*(1 + 1e-5) && i_relax) {
+      printers::warn.print(true, false, "\nWarning: ");
+      printers::warn("total distance increased from ", old_total_dist, " to ", total_dist, "\n");
     }
     double total_snap_iters = 0;
     int max_snap_iters = 0;

@@ -155,6 +155,7 @@ class Vertex : public Block {
     void assert_feasible();
   };
   static Optimization_state unwarped_quality(Element_shape& elem, Smooth_options);
+  void init_smoothing(std::function<Mat<3>(Mat<3>)> get_target);
   void init_improve();
   void compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options);
   void compute_improve(std::function<Mat<3>(Mat<3>)> get_target, std::function<Mat<3>(Mat<3>)> de_intersect,
@@ -249,9 +250,12 @@ class Vertex : public Block {
   Mat<3> _orig_pos;
   Mat<3> _step;
   Mat<3> _grad_step;
+  Mat<3> _target;
+  Mat<3> _orig_target;
   double _orig_obj;
   double _last_obj;
   double _orig_dist;
+  double _last_dist = huge;
   double _step_sz;
   bool _improve_failed;
   bool _improve_done;

@@ -93,6 +93,12 @@ std::string to_string(T* p, Int n) {
   return s;
 }
 
+//! \brief Represents a std::array of objects which themselves are representable with `to_string()`
+template <typename T>
+std::string to_string(std::vector<T> vec) {
+  return "std::vector{" + to_string(vec.data(), vec.size()) + "}";
+}
+
 //! \brief Overload of `str_cat(T, U...)` that returns an empty string
 inline std::string str_cat() {return "";}
 
