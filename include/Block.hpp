@@ -252,6 +252,7 @@ class Vertex : public Block {
   Mat<3> _orig_pos;
   Mat<3> _step;
   Mat<3> _target;
+  Mat<3> _orig_target;
   double _orig_obj;
   double _orig_dist;
   double _step_sz;

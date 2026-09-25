@@ -107,6 +107,7 @@ Vertex::Vertex(Mat<3> pos, int row_size)
 , _orig_pos{Mat<3>::Zero()}
 , _step{Mat<3>::Zero()}
 , _target{Mat<3>::Zero()}
+, _orig_target{Mat<3>::Zero()}
 , _orig_dist{0.}
 , _step_sz{0.}
 , _improve_failed{false}
@@ -412,6 +413,7 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_o
   int nd = _elems.theirs()[0]->n_dim();
   double ns = nominal_size();
   _orig_dist = (_pos - _target).norm();
+  _orig_target = _target;
   _step_sz = .1;
   _improve_done = false;
   _improve_failed = false;
@@ -457,7 +459,7 @@ void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, std::func
   }
   if (_step_sz < min_step_sz) {
     _pos = _orig_pos;
-    _target = get_target(_pos);
+    _target = _orig_target;
     _improve_failed = true;
     _last_step_rejected = true;
   }
