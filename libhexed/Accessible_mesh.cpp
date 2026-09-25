@@ -614,7 +614,7 @@ void Accessible_mesh::_fit_surface() {
             HEXED_ASSERT(std::isfinite(surface.active_shape().vertex(i_vert).unwarped_point().squaredNorm()),
                          "Vertex pos is not finite.")
             // add size constraints to prevent over-large offsets
-            int j_vert = i_vert + (i_sign - math::row_coordinate(3, 2, i_dim, i_vert))*math::pow(2, 2 - i_dim);
+            int j_vert = i_vert + (!i_sign - math::row_coordinate(3, 2, i_dim, i_vert))*math::pow(2, 2 - i_dim);
             double sz_constraint = elem.active_shape().vertex(j_vert).nominal_size();
             surface.active_shape().vertex(i_vert).add_size_constraint(sz_constraint);
           }
