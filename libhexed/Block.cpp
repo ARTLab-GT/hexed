@@ -107,8 +107,6 @@ Vertex::Vertex(Mat<3> pos, int row_size)
 , _orig_pos{Mat<3>::Zero()}
 , _step{Mat<3>::Zero()}
 , _target{Mat<3>::Zero()}
-, _orig_target{Mat<3>::Zero()}
-, _last_obj{0.}
 , _orig_dist{0.}
 , _step_sz{0.}
 , _improve_failed{false}
@@ -413,7 +411,6 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_o
   _orig_obj = state.objective;
   int nd = _elems.theirs()[0]->n_dim();
   double ns = nominal_size();
-  _orig_target = _target;
   _orig_dist = (_pos - _target).norm();
   _step_sz = .1;
   _improve_done = false;
@@ -450,7 +447,6 @@ void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, std::func
   double ns = nominal_size();
   if (_orig_dist < 1e-6*ns) {
     _pos = _target;
-    _last_dist = 0;
   } else {
     Mat<3> diff = _target - _pos;
     double dist = diff.norm();
@@ -458,14 +454,12 @@ void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, std::func
       diff *= (dist - _orig_dist)/dist;
       _pos += diff;
     }
-    _last_dist = (_pos - _target).norm();
   }
   if (_step_sz < min_step_sz) {
     _pos = _orig_pos;
-    _target = _orig_target;
+    _target = get_target(_pos);
     _improve_failed = true;
     _last_step_rejected = true;
-    _last_dist = _orig_dist;
   }
   _step_sz /= 3;
 }
@@ -479,7 +473,6 @@ bool Vertex::check_improve(bool updated_neighbors, Smooth_options smooth_opts) {
   if (_improve_failed || (_improve_done && !updated_neighbors)) return true;
   auto state1 = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
   _improve_done = state1.objective < _orig_obj && state1.feasible;
-  _last_obj = state1.objective;
   return _improve_done || _improve_failed;
 }
 
@@ -489,9 +482,6 @@ void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options 
   _orig_pos = _get_pos();
   _step = _target - _orig_pos;
   _orig_dist = _step.norm();
-  if (_orig_dist > _last_dist*1.01 + 1e-10*nominal_size()) {
-    printers::warn("\nwarning: distance increased from ", _last_dist, " to ", _orig_dist, " in init_snap\n");
-  }
   HEXED_ASSERT(std::isfinite(_orig_dist),
                str_cat("Distance to target is not finite. Position = ", _orig_pos, "; Target = ", _target))
   _improve_done = false;
@@ -510,7 +500,6 @@ void Vertex::compute_snap() {
     _improve_failed = true;
     _step_sz = 0;
     _pos = _orig_pos;
-    _last_dist = _orig_dist;
   }
   ++_last_improve_iters;
 }
@@ -530,7 +519,6 @@ Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options sm
       _last_snap_failed = true;
     }
   }
-  if (_improve_done) _last_dist = new_dist;
   return {_improve_done || _improve_failed, _last_snap_failed, !_improve_failed, new_dist};
 }
 

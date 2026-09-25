@@ -251,13 +251,9 @@ class Vertex : public Block {
   Mat<3> _pos;
   Mat<3> _orig_pos;
   Mat<3> _step;
-  Mat<3> _grad_step;
   Mat<3> _target;
-  Mat<3> _orig_target;
   double _orig_obj;
-  double _last_obj;
   double _orig_dist;
-  double _last_dist = huge;
   double _step_sz;
   bool _improve_failed;
   bool _improve_done;
