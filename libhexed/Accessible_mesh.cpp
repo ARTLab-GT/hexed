@@ -356,10 +356,6 @@ void Accessible_mesh::_fit_surface() {
     _optimize(2);
     printers::info("    done\n");
   }
-  #pragma omp parallel for
-  for (auto& vert : all_verts) {
-    vert.record.clear();
-  }
   auto verts = _blocks.boundary_verts();
   #pragma omp parallel for
   for (next::Vertex& vert : all_verts) {
@@ -388,13 +384,6 @@ void Accessible_mesh::_fit_surface() {
         double d = (vert.dijkstra_point - point).squaredNorm();
         if (vert.snapped_edge >= 0) d *= 1e6;
         d += 1e8*(_de_intersect(vert, point) - point).squaredNorm();
-        for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-          for (int sign : {0, 1}) {
-            double extreme = _tree->origin()(i_dim) + sign*_tree->nominal_size();
-            if ((std::abs(point(i_dim) - extreme) > 3e-2*ns) !=
-                (std::abs(vert.dijkstra_point(i_dim) - extreme) > 3e-2*ns)) d = huge;
-          }
-        }
         // don't bother to account for snapped neighbors unless d is initially < dist_sq
         if (d < std::min(ns, dist_sq)) {
           dist_sq = d;
@@ -539,6 +528,7 @@ void Accessible_mesh::_fit_surface() {
   #pragma omp parallel for
   for (auto& vert : all_verts) {
     vert.set_pos(vert.nominal_position());
+    vert.record.clear();
   }
   _offset_vertices(.1, false);
   Int elems_sz = elem_view.size();
