@@ -142,7 +142,7 @@ class Vertex : public Block {
   bool mobile() const;
   struct Smooth_options {
     double ortho_tol = 3e-2;
-    double edge_tol = 1e-2;
+    double edge_tol = 3e-3;
     double wall_normal_edge_tol = 1e-3;
     Stopwatch_tree* stopwatch = nullptr;
   };
