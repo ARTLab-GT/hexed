@@ -1054,7 +1054,7 @@ class Spatial {
               min_shape = std::min(min_shape, shape);
               max_shape = std::max(max_shape, shape);
             }
-            spacing *= std::max(1., max_shape/(30.*min_shape));
+            spacing *= std::max(1., max_shape/(10.*min_shape));
           }
           // fetch state
           typename Pde::template Computation<n_dim> comp(_eq);

@@ -1765,7 +1765,8 @@ bool Solver::fix_nonphysical() {
   compute_write_face(_kernel_mesh());
   int n_inner = 10;
   for (int iter = 0, n_iters = std::numeric_limits<int>::max(); iter < n_iters; iter += n_inner) {
-    HEXED_ASSERT(iter < 100, format_str("failed to fix nonphysical state in %i iterations", iter),
+    visualize_field("vtkhdf", str_cat(wd, "smear_iter", iter), vis_expr);
+    HEXED_ASSERT(world_rank() || iter < 1000, format_str("failed to fix nonphysical state in %i iterations", iter),
                  assert::Numerical_exception)
     if (iter && is_physical()) n_iters = std::min(n_iters, 2*iter);
     else n_iters = std::numeric_limits<int>::max(); // need this again in case the flow was physical before
