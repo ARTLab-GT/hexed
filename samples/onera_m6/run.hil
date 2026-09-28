@@ -8,6 +8,7 @@ geom0 = {onera_m6.igs}
 
 viscosity_model = air_viscosity
 conductivity_model = air_conductivity
+turbulence_model = {k-omega}
 altitude = 0.
 freestream_mach = 0.7003
 freestream_temperature = 300/(1 + 0.2*freestream_mach^2)
@@ -16,4 +17,5 @@ reynolds = 1.174e7
 
 monitor_vars = {lift_coef = lift_coef; drag_coef = drag_coef;}
 working_dir = {hexed_out_M0.7}
+$set_ramping
 $simulate
