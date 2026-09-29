@@ -14,5 +14,8 @@ def run_exec(name):
 def hexecute():
     run_exec("hexecute")
 
+def hexed_visualize():
+    run_exec("hexed_visualize")
+
 def hexed_test():
     run_exec("hexed_test")
