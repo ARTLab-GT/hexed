@@ -8,6 +8,7 @@
 #include "Array.hpp"
 #include "Storage_params.hpp"
 #include "Gauss_legendre.hpp"
+#include "Gauss_lobatto.hpp"
 #include "Interpreter.hpp"
 
 namespace hexed {
@@ -97,6 +98,7 @@ class Checkpoint_vis {
   double _root_size;
   Mat<3> _origin;
   std::unique_ptr<Gauss_legendre> _basis;
+  std::unique_ptr<Gauss_lobatto> _shape_basis;
   int _vis_rank; //!< \brief this process's rank among the visualizing ranks
   int _n_vis_ranks; //!< \brief total number of visualizing ranks
   int _first_sim_rank; //!< \brief first checkpoint rank assigned to this visualizing rank

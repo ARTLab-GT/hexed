@@ -70,6 +70,7 @@ Checkpoint_vis::Checkpoint_vis(std::string file_name, std::shared_ptr<Namespace>
   _root_size = dmeta[0];
   for (int i_dim = 0; i_dim < 3; ++i_dim) _origin(i_dim) = dmeta[1 + i_dim];
   _basis = std::make_unique<Gauss_legendre>(_params.row_size);
+  _shape_basis = std::make_unique<Gauss_lobatto>(_params.row_size);
 
   // Assign checkpoint (simulation) ranks to visualizing ranks with contiguous load balancing.
   // Running with more visualizing ranks than checkpoint ranks is allowed; the excess ranks simply
@@ -158,7 +159,7 @@ void Checkpoint_vis::visualize_field(std::string format, std::string name, std::
     Tree::Container dummy_container(nd);
     Tree& dummy_tree = dummy_container.create(1.);
     Element dummy_elem(_params, dummy_tree, true);
-    next::Mesh_blocks dummy_blocks(nd, *_basis);
+    next::Mesh_blocks dummy_blocks(nd, *_shape_basis);
     dummy_elem.create_shape(dummy_blocks);
     auto sub = interpreter.make_sub();
     assign_field(*sub.variables, dummy_elem);
@@ -207,10 +208,14 @@ void Checkpoint_vis::visualize_field(std::string format, std::string name, std::
     // Read the per-category element tables (Cartesian block then deformed block; this is the same
     // global order as the state file).
     hid_t order1_dset = H5Dopen(mfile, "shapes/order1", H5P_DEFAULT);
+    hid_t bf_dset = H5Dopen(mfile, "shapes/boundary faces", H5P_DEFAULT);
+    hid_t bb_dset = H5Dopen(mfile, "warping", H5P_DEFAULT);
+    hid_t corner_dset = H5Dopen(mfile, "elements/glued corners", H5P_DEFAULT);
     std::string cat_names[2] {"cartesian", "deformed"};
     // total_index of each element, in global (state-file) order, plus category and shape record
     std::vector<Int> elem_total_index;
     std::vector<int> elem_is_def;
+    std::vector<Int> elem_def_index;
     std::vector<Int> elem_shape_record;
     for (bool is_def : {false, true}) {
       hid_t edset = H5Dopen(mfile, ("elements/" + cat_names[is_def]).c_str(), H5P_DEFAULT);
@@ -221,6 +226,7 @@ void Checkpoint_vis::visualize_field(std::string format, std::string name, std::
       for (hsize_t i = 0; i < edims[0]; ++i) {
         elem_total_index.push_back(hdf5_utils::read<Int>(edset, i, 0));
         elem_is_def.push_back(is_def);
+        elem_def_index.push_back(is_def ? i : -1);
         elem_shape_record.push_back(is_def ? hdf5_utils::read<Int>(edset, i, 1 + nd) : -1);
       }
       H5Dclose(edset);
@@ -245,18 +251,48 @@ void Checkpoint_vis::visualize_field(std::string format, std::string name, std::
         Tree::Container container(nd);
         Tree& tree = container.create(_root_size, _origin, ref_level.copy(), coords.copy());
         Element elem(_params, tree, is_def);
-        next::Mesh_blocks blocks(nd, *_basis);
+        next::Mesh_blocks blocks(nd, *_shape_basis);
         elem.create_shape(blocks);
-        // For deformed elements, overwrite the vertex positions with the stored (warped) positions.
+        // A deformed child is a glued subregion of a stored fake shape. Restore that parent
+        // shape, including its optional boundary warping, then glue this child to the recorded
+        // reference-space corners. This is the same geometric reconstruction as the restart reader,
+        // without rebuilding any connectivity.
         if (is_def && elem_shape_record[i_elem] >= 0) {
           Int i_shape = elem_shape_record[i_elem];
+          Int i_bf = hdf5_utils::read<Int>(bf_dset, i_shape, 0);
+          Mat<3> fake_pos = Mat<3>::Zero();
+          Mat<3> fake_shape = Mat<3>::Zero();
+          for (int i_dim = 0; i_dim < 3; ++i_dim) {
+            fake_pos(i_dim) = hdf5_utils::read<double>(order1_dset, i_shape, i_dim);
+            fake_shape(i_dim) = hdf5_utils::read<double>(order1_dset, i_shape, 3 + i_dim);
+          }
+          auto fake = std::make_shared<next::Element_shape>(blocks.create_element(fake_pos, fake_shape, i_bf));
           for (int i_vert = 0; i_vert < nv; ++i_vert) {
             Mat<3> vpos = Mat<3>::Zero();
             for (int i_dim = 0; i_dim < 3; ++i_dim) {
               vpos(i_dim) = hdf5_utils::read<double>(order1_dset, i_shape, 6 + i_vert*3 + i_dim);
             }
-            elem.shape().vertex(i_vert).set_pos(vpos);
+            fake->vertex(i_vert).set_pos(vpos);
           }
+          if (i_bf != next::Mesh_blocks::no_face) {
+            Int i_bb = hdf5_utils::read<Int>(bf_dset, i_shape, 1);
+            std::vector<Int> point_shape(nd - 1, _params.row_size);
+            point_shape.insert(point_shape.begin(), 3);
+            Array<double> points(point_shape);
+            for (int i = 0; i < 3*_params.n_face_qpoint(); ++i) {
+              points[i] = hdf5_utils::read<double>(bb_dset, i_bb, i);
+            }
+            fake->boundary_block()->set_points(points);
+          }
+          std::array<std::vector<double>, 2> corners;
+          Int i_def = elem_def_index[i_elem];
+          for (int corner_sign : {0, 1}) {
+            for (int i_dim = 0; i_dim < nd; ++i_dim) {
+              corners[corner_sign].push_back(hdf5_utils::read<double>(corner_dset, i_def,
+                                                                        nd*corner_sign + i_dim));
+            }
+          }
+          elem.glue_shape(fake, corners);
         }
 
         // load the numeric state for this element
@@ -298,6 +334,9 @@ void Checkpoint_vis::visualize_field(std::string format, std::string name, std::
         }
       }
     }
+    H5Dclose(corner_dset);
+    H5Dclose(bb_dset);
+    H5Dclose(bf_dset);
     H5Dclose(order1_dset);
     H5Dclose(state_dset);
     H5Fclose(sfile);
