@@ -129,6 +129,7 @@ class Hexed(bu.C_project):
         self[bu.Link]("libhexed.so", bu.contents(self.bdir + "object/libhexed"), libs=libs).do
         self[bu.Link]("hil", ["execs/hil.o"], libs=["hexed"]).do
         self[bu.Link]("hexecute", ["execs/hexecute.o"], libs=["hexed"]+libs).do
+        self[bu.Link]("hexed_visualize", ["execs/hexed_visualize.o"], libs=["hexed"]+libs).do
         if self.builder.options["build_tests"]:
             self[bu.Link]("hexed_test", ["execs/test.o"] + bu.contents(self.bdir + "object/test"),
                           libs=["hexed", "Catch2"]+libs).do
@@ -139,6 +140,9 @@ class Hexed(bu.C_project):
         self[bu.Configure](package_dir + "pyproject.toml.in", package_dir + "pyproject.toml").do
         self.builder.copy(self.bdir + "bin/hexecute", f"{package_dir}hexedpy/bin/").do
         for lib in self.builder.find_lib_depends("bin/hexecute"):
+            self.builder.copy(lib, f"{package_dir}hexedpy/lib/").do
+        self.builder.copy(self.bdir + "bin/hexed_visualize", f"{package_dir}hexedpy/bin/").do
+        for lib in self.builder.find_lib_depends("bin/hexed_visualize"):
             self.builder.copy(lib, f"{package_dir}hexedpy/lib/").do
         self.builder.copy(self.sdir + "hil/", package_dir + "hexedpy/lib/hexed/").do
         self.builder.copy(self.sdir + "LICENSE.txt", package_dir + "hexedpy/lib/hexed/").do

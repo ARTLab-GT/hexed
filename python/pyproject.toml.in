@@ -33,6 +33,7 @@ Documentation = "https://artlab-gt.github.io/hexed/"
 [project.scripts]
 hil = "hexedpy._wrappers:hil"
 hexecute = "hexedpy._wrappers:hexecute"
+hexed_visualize = "hexedpy._wrappers:hexed_visualize"
 hexed_test = "hexedpy._wrappers:hexed_test"
 hexed_fit_geom = "hexedpy._fit_geom:fit_geom"
 hexed_plot_history = "hexedpy.utils:plot_history"

@@ -362,14 +362,15 @@ hexed_libs = ["hdf5_cpp", "Xdmf"]
 if option("use-tecio"):
     hexed_libs.append("tecio")
 build_link(
-    [f"{build_dir}/object/" + o for o in os.listdir("object") if not (o in ["hil.o", "hexecute.o"] or o.startswith("test_"))],
+    [f"{build_dir}/object/" + o for o in os.listdir("object") if not (o in ["hil.o", "hexecute.o", "hexed_visualize.o"] or o.startswith("test_"))],
     "hexed",
     is_lib=True,
     libs=hexed_libs,
 )
 build_link([f"{build_dir}/object/hil.o"], "hil", libs=["hexed"])
 build_link([f"{build_dir}/object/hexecute.o"], "hexecute", libs=["hexed"]+hexed_libs)
-execs = ["hil", "hexecute"]
+build_link([f"{build_dir}/object/hexed_visualize.o"], "hexed_visualize", libs=["hexed"]+hexed_libs)
+execs = ["hil", "hexecute", "hexed_visualize"]
 
 # build tests
 if option("build-tests"):
