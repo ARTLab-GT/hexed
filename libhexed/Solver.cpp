@@ -1752,11 +1752,11 @@ bool Solver::fix_nonphysical() {
     stopwatch["fix nonphysical"].pause();
     if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
       need_vis = true;
-      visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter), vis_expr);
+      //visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter), vis_expr);
       double tol = 1e-10*_namespace->get<double>("freestream_density");
-      visualize_contour("vtkhdf", str_cat(wd, "nonphysical_zero_density_iter", total_iter), "density", vis_expr, tol);
+      //visualize_contour("vtkhdf", str_cat(wd, "nonphysical_zero_density_iter", total_iter), "density", vis_expr, tol);
       tol = 1e-10*_namespace->get<double>("freestream_energy");
-      visualize_contour("vtkhdf", str_cat(wd, "nonphysical_zero_energy_iter", total_iter), "energy", vis_expr, tol);
+      //visualize_contour("vtkhdf", str_cat(wd, "nonphysical_zero_energy_iter", total_iter), "energy", vis_expr, tol);
       _last_fix_vis_iter = total_iter;
       if (world_rank() == 0) printers::info("\n");
     }
@@ -1765,7 +1765,7 @@ bool Solver::fix_nonphysical() {
   compute_write_face(_kernel_mesh());
   int n_inner = 10;
   for (int iter = 0, n_iters = std::numeric_limits<int>::max(); iter < n_iters; iter += n_inner) {
-    visualize_field("vtkhdf", str_cat(wd, "smear_iter", iter), vis_expr);
+    //visualize_field("vtkhdf", str_cat(wd, "smear_iter", iter), vis_expr);
     HEXED_ASSERT(world_rank() || iter < 1000, format_str("failed to fix nonphysical state in %i iterations", iter),
                  assert::Numerical_exception)
     if (iter && is_physical()) n_iters = std::min(n_iters, 2*iter);
@@ -1774,12 +1774,12 @@ bool Solver::fix_nonphysical() {
     smear(n_inner);
   }
   if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
-    visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter, "_after"), vis_expr);
+    //visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter, "_after"), vis_expr);
     _last_fix_vis_iter = total_iter;
   }
   _namespace->assign<int>("last_fix_nonphysical_iter", total_iter);
   if (need_vis) {
-    visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter, "_after"), vis_expr);
+    //visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter, "_after"), vis_expr);
   }
   if (world_rank() == 0) printers::warn("done\n");
   return true;
