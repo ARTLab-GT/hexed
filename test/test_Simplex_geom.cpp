@@ -24,6 +24,10 @@ TEST_CASE("Simplex_geom")
     std::vector<double> inters;
     inters = geom.intersections(hexed::Mat<2>{1., 1.5}, hexed::Mat<2>{2.5, 0.});
     REQUIRE_THAT(inters, Catch::Matchers::UnorderedRangeEquals(std::vector<double>{1./3., 2./3.}, hexed::math::Approx_equal(0, 1e-12)));
+    inters = geom.intersections(hexed::Mat<2>{1., 1.5}, hexed::Mat<2>{2.5, 0.}, true, .4, .8);
+    REQUIRE_THAT(inters, Catch::Matchers::RangeEquals(std::vector<double>{2./3.}, hexed::math::Approx_equal(0, 1e-12)));
+    inters = geom.intersections(hexed::Mat<2>{1., 1.5}, hexed::Mat<2>{2.5, 0.}, true, .7, 1.);
+    REQUIRE(inters.empty());
     inters = geom.intersections(hexed::Mat<2>{2., 1.5}, hexed::Mat<2>{3.5, 0.});
     REQUIRE(inters.empty());
     // intersection involving a singular projection problem

@@ -142,17 +142,22 @@ class Vertex : public Block {
   bool mobile() const;
   struct Smooth_options {
     double ortho_tol = 3e-2;
-    double edge_tol = 1e-3;
+    double edge_tol = 3e-3;
+    double wall_normal_edge_tol = 1e-3;
     Stopwatch_tree* stopwatch = nullptr;
   };
   struct Optimization_state {
     double objective = 0;
+    double zero_objective = 0;
     bool feasible = true;
     double worst_ortho = 1;
     double worst_edge = huge;
+    double worst_wall_edge = huge;
+    double min_abs_spacing = huge;
     void assert_feasible();
   };
   static Optimization_state unwarped_quality(Element_shape& elem, Smooth_options);
+  void init_smoothing(std::function<Mat<3>(Mat<3>)> get_target);
   void init_improve();
   void compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options);
   void compute_improve(std::function<Mat<3>(Mat<3>)> get_target, std::function<Mat<3>(Mat<3>)> de_intersect,
@@ -161,7 +166,6 @@ class Vertex : public Block {
   bool check_improve(bool updated_neighbors, Smooth_options);
   inline bool improve_failed() {return _improve_failed;}
   void init_snap(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options);
-  void limit_snap();
   inline int last_improve_iters() const {return _last_improve_iters;}
   void compute_snap();
   struct Snap_result {
@@ -247,14 +251,16 @@ class Vertex : public Block {
   Mat<3> _pos;
   Mat<3> _orig_pos;
   Mat<3> _step;
-  Mat<3> _grad_step;
+  Mat<3> _target;
+  Mat<3> _orig_target;
   double _orig_obj;
-  double _last_obj;
   double _orig_dist;
   double _step_sz;
   bool _improve_failed;
   bool _improve_done;
   bool _last_step_rejected;
+  bool _last_step_improved;
+  bool _improved;
   int _last_improve_iters;
   Mat<3> _last_grad;
   Reciprocal_list<Vertex, Edge> _edges;

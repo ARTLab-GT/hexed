@@ -28,6 +28,10 @@ TEST_CASE("Tree_curve") {
   std::vector<double> sects = curve.intersections_2d(hexed::Mat<3>{.2, 0., 2.}, hexed::Mat<3>{.2, 1., 1.});
   REQUIRE_THAT(sects, Catch::Matchers::UnorderedRangeEquals(std::vector<double>{.04},
                                                             hexed::math::Approx_equal(1e-3)));
+  sects = curve.intersections_2d(hexed::Mat<3>{.2, 0., 2.}, hexed::Mat<3>{.2, 1., 1.}, .05, 1.);
+  REQUIRE(sects.empty());
+  sects = curve.intersections_2d(hexed::Mat<3>{.2, 0., 2.}, hexed::Mat<3>{.2, 1., 1.}, 0., .05);
+  REQUIRE_THAT(sects, Catch::Matchers::RangeEquals(std::vector<double>{.04}, hexed::math::Approx_equal(1e-3)));
 
   hexed::Array<double> circle_nodes({1025, 3});
   for (int i = 0; i < 1025; ++i) {
@@ -57,4 +61,41 @@ TEST_CASE("Tree_curve") {
   hexed::Tree_curve curve2(nodes2.copy(), 3);
   REQUIRE(curve2.nearest_point({-1., 0., 0.}).index == 0);
   REQUIRE(curve2.nearest_point({ 2., 0., 0.}).index == 1);
+
+  SECTION("intersects_cube") {
+    // straight diagonal line from (0, 0, .5) to (1, 1, .5)
+    hexed::Array<double> line_nodes({33, 3});
+    for (int i = 0; i < 33; ++i) line_nodes(i).vector() << i/32., i/32., .5;
+    hexed::Tree_curve line(line_nodes.copy());
+    // cube straddling the middle of the line definitely intersects
+    REQUIRE(line.intersects_cube(hexed::Mat<3>{.5, .5, .5}, .2));
+    // cube containing an endpoint node intersects
+    REQUIRE(line.intersects_cube(hexed::Mat<3>{0., 0., .5}, .1));
+    // cube far away in the plane does not intersect
+    REQUIRE(!line.intersects_cube(hexed::Mat<3>{5., 5., .5}, .2));
+    // cube on the correct (x, y) but wrong side of the diagonal does not intersect
+    // the line passes through (.9, .9); a cube at (.1, .9) is well off the line
+    REQUIRE(!line.intersects_cube(hexed::Mat<3>{.1, .9, .5}, .2));
+    // the line lies in the z = .5 plane, so a cube offset in z beyond size/2 must not intersect
+    REQUIRE(!line.intersects_cube(hexed::Mat<3>{.5, .5, 1.5}, .2));
+    // ...but a cube whose z-extent reaches the plane does intersect
+    REQUIRE(line.intersects_cube(hexed::Mat<3>{.5, .5, .59}, .2));
+    // a cube whose faces the diagonal passes through (edge crosses a face plane) intersects,
+    // even though no node lies inside it: line crosses x = .35 at y = .35, inside [.3, .4] in y
+    REQUIRE(line.intersects_cube(hexed::Mat<3>{.35, .35, .5}, .1));
+    // a single long segment (much longer than the cube) that passes through the cube intersects,
+    // even though neither of its nodes is anywhere near the cube
+    hexed::Array<double> long_nodes({2, 3});
+    long_nodes.vector() << -10., .5, .5, 10., .5, .5;
+    hexed::Tree_curve long_seg(long_nodes.copy());
+    REQUIRE(long_seg.intersects_cube(hexed::Mat<3>{.5, .5, .5}, .1));
+    // ...but a small cube off that long line does not intersect
+    REQUIRE(!long_seg.intersects_cube(hexed::Mat<3>{.5, -.5, .5}, .1));
+    // regression: a long diagonal passing exactly through the cube center grazes the perpendicular
+    // faces at their boundary; this must still count as an intersection
+    hexed::Array<double> diag_nodes({2, 3});
+    diag_nodes.vector() << -10., -10., .5, 10., 10., .5;
+    hexed::Tree_curve diag(diag_nodes.copy());
+    REQUIRE(diag.intersects_cube(hexed::Mat<3>{.5, .5, .5}, .1));
+  }
 }

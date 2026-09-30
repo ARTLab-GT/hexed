@@ -31,12 +31,13 @@ class Tree_curve {
                               std::array<double, 2> arc_len_bounds = {-huge, huge}) const;
   Mat<3> interp_point(double interp_index) const;
   Mat<3> interp_point(Nearest_index) const;
-  std::vector<double> intersections_2d(Mat<3> p0, Mat<3> p1) const;
+  std::vector<double> intersections_2d(Mat<3> p0, Mat<3> p1, double min_sect = -huge, double max_sect = huge) const;
   bool intersects_cube(Mat<3> center, double size) const;
 
   private:
   void _recursive_nearest(Mat<3> point, Nearest_index&, const Segment&, std::array<double, 2> arc_len_bounds) const;
-  void _recursive_intersections(Mat<3> p0, Mat<3> p1, std::vector<double>&, const Segment&) const;
+  void _recursive_intersections(Mat<3> p0, Mat<3> p1, std::vector<double>&, const Segment&,
+                                double min_sect, double max_sect) const;
   bool _recursive_intersects_cube(Mat<3> center, double size, const Segment&) const;
   Array<double> _nodes;
   Array<double> _arc_length;

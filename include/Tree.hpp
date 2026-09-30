@@ -102,10 +102,34 @@ class Tree : public Mortal {
     int target_rank() const;
     Address get_address(int i_addr); //!< \brief Provides access to all `n_Mpi_ptr()` addresses viewed by this Reader.
     Address_data get_address_data(int i_addr); //!< \brief like `get_address()` but safe for invalid addresses
+
+    //! \brief The minimal geometric information about a tree element, decoded from a raw record.
+    //! \see `decode_record`
+    struct Visualization_record {
+      Int element_index; //!< \brief `< 0` if this tree branch has no associated `Element`.
+      Int total_index; //!< \brief Unique index of this branch among all branches descended from the same root.
+      Array<int> ref_level; //!< \brief `anisotropic_refinement_level` of this branch. Layout: [n_dim]
+      Array<Int> coords; //!< \brief integer `coordinates` of vertex 0. Layout: [n_dim]
+    };
+    /*! \brief Decodes the geometric fields of a single tree record from a raw byte buffer.
+     * \details Reads only the packed integer fields (`element_index`, `ref_level`, `coords`)
+     * without touching the RMA window or reconstructing any tree hierarchy.
+     * This is intended for tools that read the raw `trees` dataset written by `Tree::Container::write`,
+     * where each row consists of `sizeof(Mpi_ptr)` bytes followed by the tree record.
+     * \param n_dim Number of spatial dimensions (from the `n_dim` file attribute).
+     * \param record Pointer to the start of the tree record (i.e. _after_ the leading `Mpi_ptr`).
+     */
+    static Visualization_record decode_record(int n_dim, const std::byte* record);
     private:
     std::byte* _data;
     int _n_dim;
   };
+  //! \brief Number of bytes in a single tree record, as stored in the `trees` dataset of a `.tree.h5` file.
+  //! \details Each row of the dataset is `sizeof(Mpi_ptr) + record_size(n_dim)` bytes.
+  //! \see `Tree::Reader::decode_record`
+  static int record_size(int n_dim);
+  //! \brief Number of leading bytes (an `Mpi_ptr`) before each record in the `trees` dataset.
+  static int record_offset();
 
   class Info {
     public:
@@ -333,6 +357,7 @@ class Tree : public Mortal {
   //! \brief As the name implies, used to store whatever random information you want
   std::vector<int> misc_data;
   bool needs_refine;
+  bool snapping_problem;
 
   //! \name basic instance information
   //!\{

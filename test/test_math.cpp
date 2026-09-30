@@ -30,6 +30,10 @@ static_assert (hexed::math::max(1, 2, 3, 4, 5) == 5);
 static_assert (hexed::math::min(-2, 4, 3, 2) == -2);
 static_assert (hexed::math::min(-2, -3) == -3);
 static_assert (hexed::math::min(1, 2, 3, 4, 5) == 1);
+static_assert (std::isnan(hexed::math::min(std::nan(""), 0.)));
+static_assert (std::isnan(hexed::math::min(0., std::nan(""))));
+static_assert (std::isnan(hexed::math::max(std::nan(""), 0.)));
+static_assert (std::isnan(hexed::math::max(0., std::nan(""))));
 
 TEST_CASE("set_random_normal") {
   int sz = 10;
@@ -225,6 +229,8 @@ TEST_CASE("intersects") {
   REQUIRE(!hexed::math::intersects(b, point0, point1));
   point1[0] = 3.;
   REQUIRE(hexed::math::intersects(b, point0, point1));
+  REQUIRE(!hexed::math::intersects(b, point0, point1, 0., hexed::huge));
+  REQUIRE(hexed::math::intersects(b, point0, point1, -1., -1.));
 }
 
 TEST_CASE("chebyshev_step") {

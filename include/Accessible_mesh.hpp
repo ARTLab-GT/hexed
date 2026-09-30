@@ -13,6 +13,8 @@ namespace hexed {
  * \details This level of access is required by the numerical scheme but should be hidden from the library user,
  * who should not be concerned with numerical details.
  * \todo This class has gotten way too large and should be broken up.
+ * Also it shares far too much information with Solver.
+ * Overall, the top level class structure needs to be redesigned.
  */
 class Accessible_mesh : public Mesh {
   Storage_params params;
@@ -92,15 +94,14 @@ class Accessible_mesh : public Mesh {
 
   void _reset_for_vis();
   void _offset_vertices(double, bool method);
-  Mat<3> _get_snapping_target(next::Vertex&, Mat<3>, int snap_level);
+  Mat<3> _get_snapping_target(next::Vertex&, Mat<3>);
   Mat<3> _de_intersect(next::Vertex&, Mat<3>);
   bool _dijkstra(std::array<next::Vertex*, 2> start_end,
                  std::function<double(next::Vertex&, next::Vertex&, next::Edge&)> cost,
-                 std::function<void(next::Vertex&)> snap);
+                 std::function<void(next::Vertex&)> snap, double max_dist);
   void _fit_surface();
-  std::function<Mat<3>(Mat<3>)> _make_snap_function(next::Vertex*, int snap_level);
-  void _relax(std::vector<next::Vertex*>&, next::Vertex::Smooth_options, int snap_level);
-  void _optimize(int snap_level);
+  std::function<Mat<3>(Mat<3>)> _make_snap_function(next::Vertex*);
+  void _optimize();
 
   public:
   //! \brief how far must the center of an element be from the geometry relative to the nominal size

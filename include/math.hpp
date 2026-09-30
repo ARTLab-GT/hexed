@@ -79,15 +79,27 @@ constexpr T extreme(bool minmax, T arg) {
   return arg;
 }
 
+template <typename T, typename U>
+constexpr U copynan(T a, U b) {
+  return b;
+}
+
+template<>
+constexpr double copynan(double a, double b) {
+  return std::isnan(a) ? std::nan("") : b;
+}
+
 //! \brief if `minmax` is true, returns the maximum of remaining arguments, else the minimum
+//! \details If any argument is NaN, returns NaN.
 //! \warning always returns the type of the first argument, regardless of type conversion rules
 template <typename T, typename... arg_ts>
 constexpr T extreme(bool minmax, T arg, arg_ts... args) {
   T trailing = extreme<T>(minmax, args...);
-  return minmax ? std::max<T>(arg, trailing) : std::min<T>(arg, trailing);
+  return copynan(arg, copynan(trailing, minmax ? std::max<T>(arg, trailing) : std::min<T>(arg, trailing)));
 }
 
 //! \brief returns the maximum of all arguments
+//! \details If any argument is NaN, returns NaN.
 //! \warning always returns the type of the first argument, regardless of type conversion rules
 template <typename T, typename... arg_ts>
 constexpr T max(T arg, arg_ts... args) {
@@ -95,6 +107,7 @@ constexpr T max(T arg, arg_ts... args) {
 }
 
 //! \brief returns the minimum of all arguments
+//! \details If any argument is NaN, returns NaN.
 //! \warning always returns the type of the first argument, regardless of type conversion rules
 template <typename T, typename... arg_ts>
 constexpr T min(T arg, arg_ts... args) {
@@ -302,12 +315,16 @@ Ball<n_dim> bounding_ball(Mat<n_dim, n_point> points) {
   return b;
 }
 
-//! \brief returns true if the ball `b` intersects the line through `endpoint0` and `endpoint1`
+//! \brief Returns true if the ball `b` intersects the line through `endpoint0` and `endpoint1`.
+//! \details Only considers the portion parameterized by `endpoint0 + sect*(endpoint1 - endpoint0)`
+//! for `sect` in `[min_sect, max_sect]`.
 template <int n_dim>
-bool intersects(Ball<n_dim> b, Mat<n_dim> endpoint0, Mat<n_dim> endpoint1) {
+bool intersects(Ball<n_dim> b, Mat<n_dim> endpoint0, Mat<n_dim> endpoint1,
+                double min_sect = -huge, double max_sect = huge) {
   Mat<n_dim> diff = endpoint1 - endpoint0;
   Mat<n_dim> center = b.center - endpoint0;
-  return (center - center.dot(diff)/diff.squaredNorm()*diff).squaredNorm() <= b.radius_sq;
+  double sect = std::max(min_sect, std::min(max_sect, center.dot(diff)/diff.squaredNorm()));
+  return (center - sect*diff).squaredNorm() <= b.radius_sq;
 }
 
 /*! \brief the scaling factor for
