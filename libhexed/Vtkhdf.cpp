@@ -4,7 +4,6 @@
 #include <assert.hpp>
 #include <Printer.hpp>
 #if HEXED_USE_MPI
-#include <mpi.h>
 #include <H5FDmpio.h>
 #endif
 
@@ -228,11 +227,7 @@ Vtkhdf::~Vtkhdf() {
   // write partition metadata
   int rank = 0;
   #if HEXED_USE_MPI
-  int n_ranks = 1;
-  if (_parallel) {
-    rank = world_rank();
-    n_ranks = world_size();
-  }
+  if (_parallel) rank = world_rank();
   #endif
   {
     long n_pts = _exp_verts, n_cells = _exp_cells, n_conn = _exp_conn;
