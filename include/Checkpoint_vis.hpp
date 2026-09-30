@@ -77,6 +77,19 @@ class Checkpoint_vis {
   void visualize_field(std::string format, std::string name, std::string expression,
                        int n_sample = 10, bool wireframe = false);
 
+  /*! \brief Writes the surface visualization for checkpoint elements touching the geometry boundary.
+   * \details Reconstructs only individual surface boundary faces and their saved face fluxes;
+   * it does not construct inter-element connectivity.
+   */
+  void visualize_surface(std::string format, std::string name, std::string expression,
+                         int n_sample = 10, bool wireframe = false);
+
+  /*! \brief Writes an isocontour/isocontour-surface from the checkpoint field.
+   * \details Contour pieces are buffered one checkpoint rank at a time, then appended to the output.
+   */
+  void visualize_contour(std::string format, std::string name, std::string contour_expression,
+                         std::string vis_expression, double const_tol = 1e-10, int n_sample = 10);
+
   /*! \brief Writes all field visualization files dictated by the HIL parameters in the namespace.
    * \details Reads `vis_field`, `vis_xdmf`/`vis_vtkhdf`/`vis_tecplot`/`vis_csv`,
    *    `vis_field_vars`, `vis_field_edges_vars`, `vis_n_sample`, `vis_edges`, and `working_dir`

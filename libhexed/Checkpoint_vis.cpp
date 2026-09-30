@@ -3,6 +3,7 @@
 #include <hexed/Mpi.hpp>
 #include <hexed/Tree.hpp>
 #include <hexed/Element.hpp>
+#include <hexed/Boundary_connection.hpp>
 #include <hexed/Block.hpp>
 #include <hexed/Vis_data.hpp>
 #include <hexed/Visualizer.hpp>
@@ -349,6 +350,338 @@ void Checkpoint_vis::visualize_field(std::string format, std::string name, std::
   #endif
 }
 
+void Checkpoint_vis::visualize_surface(std::string format, std::string name, std::string expr,
+                                       int n_sample, bool wireframe) {
+  HEXED_ASSERT(_params.n_dim > 1, "cannot visualize surfaces in 1D");
+  HEXED_ASSERT(_params.n_dim > 1 + wireframe, "can only visualize surface wireframes in 3D");
+  const int nd = _params.n_dim;
+  const int nv = _params.n_vertices();
+  const int nq = _params.n_qpoint();
+  const int nfq = _params.n_face_qpoint();
+  const int n_var_numeric = _params.n_var_numeric();
+  const int surface_bc = 2*nd;
+
+  Interpreter interpreter(std::vector<std::string>{});
+  interpreter.variables = _namespace;
+  auto assign_surface = [](Namespace& sp, Boundary_connection& con) {vis_variables::surface(sp, con);};
+  std::vector<std::string> var_names;
+  {
+    Tree::Container container(nd);
+    Tree& tree = container.create(1.);
+    Element elem(_params, tree, true);
+    next::Mesh_blocks blocks(nd, *_shape_basis);
+    elem.create_shape(blocks);
+    Boundary_connection con(elem.face(0), surface_bc, nd);
+    auto sub = interpreter.make_sub();
+    assign_surface(*sub.variables, con);
+    sub.subspace();
+    sub.exec(expr);
+    var_names = sub.variables->names();
+    std::erase_if(var_names, [&sub](std::string nm) {
+      return !sub.variables->lookup<double>(nm) && !sub.variables->lookup<Array<double>>(nm);
+    });
+  }
+  const int n_out_var = var_names.size();
+
+  auto count_faces = [&](int sim_rank) {
+    Int count = 0;
+    std::string mesh_file = str_cat(_file_name, ".rank", sim_rank, ".mesh.h5");
+    if (!std::filesystem::exists(mesh_file)) return count;
+    hid_t file = H5Fopen(mesh_file.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+    hid_t elem_dset = H5Dopen(file, "elements/deformed", H5P_DEFAULT);
+    hid_t bf_dset = H5Dopen(file, "shapes/boundary faces", H5P_DEFAULT);
+    hid_t corner_dset = H5Dopen(file, "elements/glued corners", H5P_DEFAULT);
+    hid_t sp = H5Dget_space(elem_dset);
+    hsize_t dims[2];
+    H5Sget_simple_extent_dims(sp, dims, nullptr);
+    H5Sclose(sp);
+    for (hsize_t i = 0; i < dims[0]; ++i) {
+      Int i_shape = hdf5_utils::read<Int>(elem_dset, i, 1 + nd);
+      if (i_shape < 0) continue;
+      Int i_bf = hdf5_utils::read<Int>(bf_dset, i_shape, 0);
+      if (i_bf == next::Mesh_blocks::no_face) continue;
+      int i_dim = i_bf/2;
+      int sign = i_bf%2;
+      double corner = hdf5_utils::read<double>(corner_dset, i, nd*sign + i_dim);
+      if (std::abs(corner - sign) < 1e-8) ++count;
+    }
+    H5Dclose(corner_dset);
+    H5Dclose(bf_dset);
+    H5Dclose(elem_dset);
+    H5Fclose(file);
+    return count;
+  };
+  Int n_local = 0;
+  for (int i = 0; i < _n_sim_ranks; ++i) n_local += count_faces(_first_sim_rank + i);
+  Int blocks_per_face = wireframe ? (nd - 1)*math::pow(2, nd - 2) : 1;
+  bool parallel = (format == "vtkhdf") && (_n_vis_ranks > 1);
+  std::string file_name = name;
+  if (!parallel && HEXED_USE_MPI && _n_vis_ranks > 1) file_name = str_cat(name, "_rank", _vis_rank);
+  double time = 0.;
+  if (auto t = _namespace->lookup<double>("flow_time")) time = *t;
+  auto visualizer = Visualizer::create(format, nd, wireframe ? 1 : nd - 1, file_name, var_names,
+                                       time, Visualizer::block, parallel, n_local*blocks_per_face, n_sample, 0, 0);
+
+  for (int i_sim = 0; i_sim < _n_sim_ranks; ++i_sim) {
+    int sim_rank = _first_sim_rank + i_sim;
+    Int n_elem = _count_rank_elements(sim_rank);
+    if (!n_elem) continue;
+    std::map<Int, std::pair<Array<int>, Array<Int>>> geom;
+    _read_geometry(sim_rank, geom);
+    std::string mesh_file = str_cat(_file_name, ".rank", sim_rank, ".mesh.h5");
+    std::string state_file = str_cat(_file_name, ".rank", sim_rank, ".state.h5");
+    hid_t mfile = H5Fopen(mesh_file.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+    hid_t sfile = H5Fopen(state_file.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+    hid_t state_dset = H5Dopen(sfile, "state", H5P_DEFAULT);
+    hid_t flux_dset = H5Dopen(sfile, "face_flux", H5P_DEFAULT);
+    hid_t elem_dset = H5Dopen(mfile, "elements/deformed", H5P_DEFAULT);
+    hid_t order1_dset = H5Dopen(mfile, "shapes/order1", H5P_DEFAULT);
+    hid_t bf_dset = H5Dopen(mfile, "shapes/boundary faces", H5P_DEFAULT);
+    hid_t bb_dset = H5Dopen(mfile, "warping", H5P_DEFAULT);
+    hid_t corner_dset = H5Dopen(mfile, "elements/glued corners", H5P_DEFAULT);
+    hid_t car_dset = H5Dopen(mfile, "elements/cartesian", H5P_DEFAULT);
+    hid_t csp = H5Dget_space(car_dset);
+    hsize_t car_dims[2];
+    H5Sget_simple_extent_dims(csp, car_dims, nullptr);
+    H5Sclose(csp);
+    Int n_car = car_dims[0];
+    hid_t dsp = H5Dget_space(elem_dset);
+    hsize_t def_dims[2];
+    H5Sget_simple_extent_dims(dsp, def_dims, nullptr);
+    H5Sclose(dsp);
+
+    for (Int i_def = 0; i_def < Int(def_dims[0]); ++i_def) {
+      Int i_shape = hdf5_utils::read<Int>(elem_dset, i_def, 1 + nd);
+      if (i_shape < 0) continue;
+      Int i_bf = hdf5_utils::read<Int>(bf_dset, i_shape, 0);
+      if (i_bf == next::Mesh_blocks::no_face) continue;
+      int i_dim = i_bf/2;
+      int sign = i_bf%2;
+      double corner = hdf5_utils::read<double>(corner_dset, i_def, nd*sign + i_dim);
+      if (std::abs(corner - sign) >= 1e-8) continue;
+      Int i_elem = n_car + i_def;
+      Int total_index = hdf5_utils::read<Int>(elem_dset, i_def, 0);
+      auto it = geom.find(total_index);
+      HEXED_ASSERT(it != geom.end(), "Element references a tree index absent from the tree file.");
+      Tree::Container container(nd);
+      Tree& tree = container.create(_root_size, _origin, it->second.first.copy(), it->second.second.copy());
+      Element elem(_params, tree, true);
+      next::Mesh_blocks blocks(nd, *_shape_basis);
+      elem.create_shape(blocks);
+      Mat<3> fake_pos = Mat<3>::Zero();
+      Mat<3> fake_shape = Mat<3>::Zero();
+      for (int j_dim = 0; j_dim < 3; ++j_dim) {
+        fake_pos(j_dim) = hdf5_utils::read<double>(order1_dset, i_shape, j_dim);
+        fake_shape(j_dim) = hdf5_utils::read<double>(order1_dset, i_shape, 3 + j_dim);
+      }
+      auto fake = std::make_shared<next::Element_shape>(blocks.create_element(fake_pos, fake_shape, i_bf));
+      for (int i_vert = 0; i_vert < nv; ++i_vert) {
+        Mat<3> vpos = Mat<3>::Zero();
+        for (int j_dim = 0; j_dim < 3; ++j_dim) {
+          vpos(j_dim) = hdf5_utils::read<double>(order1_dset, i_shape, 6 + i_vert*3 + j_dim);
+        }
+        fake->vertex(i_vert).set_pos(vpos);
+      }
+      Int i_bb = hdf5_utils::read<Int>(bf_dset, i_shape, 1);
+      std::vector<Int> point_shape(nd - 1, _params.row_size);
+      point_shape.insert(point_shape.begin(), 3);
+      Array<double> points(point_shape);
+      for (int i = 0; i < 3*nfq; ++i) points[i] = hdf5_utils::read<double>(bb_dset, i_bb, i);
+      fake->boundary_block()->set_points(points);
+      std::array<std::vector<double>, 2> corners;
+      for (int corner_sign : {0, 1}) {
+        for (int j_dim = 0; j_dim < nd; ++j_dim) {
+          corners[corner_sign].push_back(hdf5_utils::read<double>(corner_dset, i_def, nd*corner_sign + j_dim));
+        }
+      }
+      elem.glue_shape(fake, corners);
+      elem.set_jacobian(*_basis);
+
+      hsize_t state_dims[3] {1, hsize_t(n_var_numeric), hsize_t(nq)};
+      hid_t mspace = H5Screate_simple(3, state_dims, nullptr);
+      hsize_t state_off[3] {hsize_t(i_elem), 0, 0};
+      hsize_t stride3[3] {1, 1, 1};
+      hid_t dspace = H5Dget_space(state_dset);
+      H5Sselect_hyperslab(dspace, H5S_SELECT_SET, state_off, stride3, state_dims, nullptr);
+      H5Dread(state_dset, H5T_NATIVE_DOUBLE, mspace, dspace, H5P_DEFAULT, elem.state());
+      H5Sclose(dspace);
+      H5Sclose(mspace);
+      Boundary_connection con(elem.face(i_bf), surface_bc, nd);
+      Array<double> face_state = elem.face(i_bf).flow_state()(0);
+      Array<double> vol_state({n_var_numeric, nq}, elem.state());
+      Eigen::MatrixXd bound = _basis->boundary()(sign, Eigen::all);
+      for (int i_var = 0; i_var < _params.n_var; ++i_var) {
+        face_state(i_var).vector() = math::dimension_matvec(bound, vol_state(i_var).vector(), i_dim);
+      }
+      Array<double> face_pos = elem.face_position(*_basis);
+      con.position() = face_pos(i_dim)(sign);
+      hsize_t flux_dims[4] {1, 1, hsize_t(_params.n_var), hsize_t(nfq)};
+      mspace = H5Screate_simple(4, flux_dims, nullptr);
+      hsize_t flux_off[4] {hsize_t(i_elem), hsize_t(i_bf), 0, 0};
+      hsize_t stride4[4] {1, 1, 1, 1};
+      dspace = H5Dget_space(flux_dset);
+      H5Sselect_hyperslab(dspace, H5S_SELECT_SET, flux_off, stride4, flux_dims, nullptr);
+      H5Dread(flux_dset, H5T_NATIVE_DOUBLE, mspace, dspace, H5P_DEFAULT, con.flux_cache().data());
+      H5Sclose(dspace);
+      H5Sclose(mspace);
+
+      auto sub = interpreter.make_sub();
+      assign_surface(*sub.variables, con);
+      sub.exec(expr);
+      Array<double> qpoints(hypercubes(nd + n_out_var, nd - 1, _params.row_size));
+      for (int j_dim = 0; j_dim < nd; ++j_dim) qpoints(j_dim) = sub.variables->get<Array<double>>("pos" + std::to_string(j_dim));
+      for (int i_var = 0; i_var < n_out_var; ++i_var) sub.variables->assign_array(qpoints(nd + i_var), var_names[i_var]);
+      Vis_data data(qpoints, *_basis);
+      if (wireframe) {
+        Array<double> edges = data.edges(n_sample);
+        for (int j_dim = 0; j_dim < nd - 1; ++j_dim) {
+          for (int i_edge = 0; i_edge < edges(j_dim).shape()[0]; ++i_edge) {
+            visualizer->write_block(edges(j_dim)(i_edge)(0, nd), edges(j_dim)(i_edge)(nd, nd + n_out_var));
+          }
+        }
+      } else {
+        Array<double> interior = data.interior(n_sample);
+        visualizer->write_block(interior(0, nd), interior(nd, nd + n_out_var));
+      }
+    }
+    H5Dclose(car_dset);
+    H5Dclose(corner_dset);
+    H5Dclose(bb_dset);
+    H5Dclose(bf_dset);
+    H5Dclose(order1_dset);
+    H5Dclose(elem_dset);
+    H5Dclose(flux_dset);
+    H5Dclose(state_dset);
+    H5Fclose(sfile);
+    H5Fclose(mfile);
+  }
+  #if HEXED_USE_MPI
+  if (parallel) MPI_Barrier(MPI_COMM_WORLD);
+  #endif
+}
+
+void Checkpoint_vis::visualize_contour(std::string format, std::string name, std::string contour_expr,
+                                       std::string vis_expr, double const_tol, int n_sample) {
+  HEXED_ASSERT(_params.n_dim > 1, "cannot visualize surfaces in 1D");
+  const int nd = _params.n_dim;
+  const int nv = _params.n_vertices();
+  const int nq = _params.n_qpoint();
+  const int nvn = _params.n_var_numeric();
+  Interpreter inter(std::vector<std::string>{});
+  inter.variables = _namespace;
+  vis_expr += ";hexed_contour = " + contour_expr + ";";
+  std::vector<std::string> names;
+  int i_contour = 0;
+  {
+    Tree::Container c(nd);
+    Tree& t = c.create(1.);
+    Element e(_params, t, true);
+    next::Mesh_blocks b(nd, *_shape_basis);
+    e.create_shape(b);
+    auto sub = inter.make_sub();
+    vis_variables::field(*sub.variables, e, *_basis);
+    sub.subspace();
+    sub.exec(vis_expr);
+    names = sub.variables->names();
+    std::erase_if(names, [&sub](std::string n) {
+      return !sub.variables->lookup<double>(n) && !sub.variables->lookup<Array<double>>(n);
+    });
+    i_contour = std::find(names.begin(), names.end(), "hexed_contour") - names.begin();
+  }
+  struct Piece { Vis_data::Contour contour; Array<double> values; };
+  Int n_local_vert = 0, n_local_elem = 0;
+  auto process = [&](bool write, Visualizer* visualizer) {
+    for (int i_sim = 0; i_sim < _n_sim_ranks; ++i_sim) {
+      int sim_rank = _first_sim_rank + i_sim;
+      Int n_elem = _count_rank_elements(sim_rank);
+      if (!n_elem) continue;
+      std::map<Int, std::pair<Array<int>, Array<Int>>> geom;
+      _read_geometry(sim_rank, geom);
+      std::string mf = str_cat(_file_name, ".rank", sim_rank, ".mesh.h5");
+      std::string sf = str_cat(_file_name, ".rank", sim_rank, ".state.h5");
+      hid_t mfile = H5Fopen(mf.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+      hid_t sfile = H5Fopen(sf.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+      hid_t sdset = H5Dopen(sfile, "state", H5P_DEFAULT);
+      hid_t edset[2] {H5Dopen(mfile, "elements/cartesian", H5P_DEFAULT),
+                       H5Dopen(mfile, "elements/deformed", H5P_DEFAULT)};
+      hid_t order = H5Dopen(mfile, "shapes/order1", H5P_DEFAULT);
+      hid_t bf = H5Dopen(mfile, "shapes/boundary faces", H5P_DEFAULT);
+      hid_t bb = H5Dopen(mfile, "warping", H5P_DEFAULT);
+      hid_t corners = H5Dopen(mfile, "elements/glued corners", H5P_DEFAULT);
+      hid_t sp = H5Dget_space(edset[0]); hsize_t dims[2]; H5Sget_simple_extent_dims(sp, dims, nullptr); H5Sclose(sp);
+      Int n_car = dims[0];
+      std::vector<Piece> pieces;
+      for (Int i_elem = 0; i_elem < n_elem; ++i_elem) {
+        bool is_def = i_elem >= n_car;
+        Int i_cat = is_def ? i_elem - n_car : i_elem;
+        Int index = hdf5_utils::read<Int>(edset[is_def], i_cat, 0);
+        auto it = geom.find(index);
+        HEXED_ASSERT(it != geom.end(), "Element references a tree index absent from the tree file.");
+        Tree::Container c(nd);
+        Tree& t = c.create(_root_size, _origin, it->second.first.copy(), it->second.second.copy());
+        Element e(_params, t, is_def);
+        next::Mesh_blocks b(nd, *_shape_basis);
+        e.create_shape(b);
+        if (is_def) {
+          Int ishape = hdf5_utils::read<Int>(edset[1], i_cat, 1 + nd);
+          if (ishape >= 0) {
+            Int ibf = hdf5_utils::read<Int>(bf, ishape, 0);
+            Mat<3> p = Mat<3>::Zero(), sh = Mat<3>::Zero();
+            for (int d = 0; d < 3; ++d) { p(d) = hdf5_utils::read<double>(order, ishape, d); sh(d) = hdf5_utils::read<double>(order, ishape, 3 + d); }
+            auto fake = std::make_shared<next::Element_shape>(b.create_element(p, sh, ibf));
+            for (int v = 0; v < nv; ++v) {
+              Mat<3> vp = Mat<3>::Zero();
+              for (int d = 0; d < 3; ++d) vp(d) = hdf5_utils::read<double>(order, ishape, 6 + 3*v + d);
+              fake->vertex(v).set_pos(vp);
+            }
+            if (ibf != next::Mesh_blocks::no_face) {
+              Int ibb = hdf5_utils::read<Int>(bf, ishape, 1);
+              std::vector<Int> ps(nd - 1, _params.row_size); ps.insert(ps.begin(), 3);
+              Array<double> pts(ps);
+              for (int i = 0; i < 3*_params.n_face_qpoint(); ++i) pts[i] = hdf5_utils::read<double>(bb, ibb, i);
+              fake->boundary_block()->set_points(pts);
+            }
+            std::array<std::vector<double>, 2> cc;
+            for (int s : {0, 1}) for (int d = 0; d < nd; ++d) cc[s].push_back(hdf5_utils::read<double>(corners, i_cat, nd*s + d));
+            e.glue_shape(fake, cc);
+          }
+        }
+        hsize_t mdims[3] {1, hsize_t(nvn), hsize_t(nq)}, off[3] {hsize_t(i_elem), 0, 0}, stride[3] {1, 1, 1};
+        hid_t ms = H5Screate_simple(3, mdims, nullptr); hid_t ds = H5Dget_space(sdset);
+        H5Sselect_hyperslab(ds, H5S_SELECT_SET, off, stride, mdims, nullptr);
+        H5Dread(sdset, H5T_NATIVE_DOUBLE, ms, ds, H5P_DEFAULT, e.state()); H5Sclose(ds); H5Sclose(ms);
+        auto sub = inter.make_sub();
+        vis_variables::field(*sub.variables, e, *_basis);
+        sub.exec(vis_expr);
+        Array<double> q(hypercubes(nd + Int(names.size()), nd, _params.row_size));
+        for (int d = 0; d < nd; ++d) q(d) = sub.variables->get<Array<double>>("pos" + std::to_string(d));
+        for (Int v = 0; v < Int(names.size()); ++v) sub.variables->assign_array(q(nd + v), names[v]);
+        Vis_data data(q, *_basis);
+        auto contour = data.compute_contour(nd + i_contour, 0., n_sample/2, 4, const_tol);
+        if (!contour.elem_vert_inds.size()) continue;
+        Array<double> values = data.sample(contour.vert_ref_coords);
+        if (write) pieces.push_back({std::move(contour), std::move(values)});
+        else { n_local_vert += contour.vert_ref_coords.shape()[1]; n_local_elem += contour.elem_vert_inds.shape()[0]; }
+      }
+      if (write) for (auto& p : pieces) visualizer->write_unstruct(p.contour.elem_vert_inds,
+          p.values(0, nd), p.values(nd, end));
+      H5Dclose(corners); H5Dclose(bb); H5Dclose(bf); H5Dclose(order);
+      H5Dclose(edset[0]); H5Dclose(edset[1]); H5Dclose(sdset); H5Fclose(sfile); H5Fclose(mfile);
+    }
+  };
+  process(false, nullptr);
+  bool parallel = (format == "vtkhdf") && (_n_vis_ranks > 1);
+  std::string file_name = name;
+  if (!parallel && HEXED_USE_MPI && _n_vis_ranks > 1) file_name = str_cat(name, "_rank", _vis_rank);
+  double time = 0.; if (auto t = _namespace->lookup<double>("flow_time")) time = *t;
+  auto visualizer = Visualizer::create(format, nd, nd - 1, file_name, names, time, Visualizer::block,
+                                       parallel, 0, 0, n_local_vert, n_local_elem);
+  process(true, visualizer.get());
+  #if HEXED_USE_MPI
+  if (parallel) MPI_Barrier(MPI_COMM_WORLD);
+  #endif
+}
+
 void Checkpoint_vis::_update_latest(std::string format, std::string wd, std::string object_name,
                                     std::string file_name) {
   // The rank suffix that `visualize_field` appended to the file it just wrote.
@@ -384,22 +717,51 @@ void Checkpoint_vis::visualize(std::string suffix) {
   if (auto n = _namespace->lookup<int>("vis_n_sample")) n_sample = *n;
   bool do_field = true;
   if (auto f = _namespace->lookup<int>("vis_field")) do_field = *f;
-  if (!do_field) return;
+  bool do_surface = true;
+  if (auto s = _namespace->lookup<int>("vis_surface")) do_surface = *s;
   bool do_edges = false;
   if (auto e = _namespace->lookup<int>("vis_edges")) do_edges = *e;
   for (std::string format : {"xdmf", "tecplot", "csv", "vtkhdf"}) {
     auto on = _namespace->lookup<int>("vis_" + format);
     if (!on || !*on) continue;
-    std::string field_name = wd + "field" + suffix;
-    std::string field_vars = _namespace->get<std::string>("vis_field_vars");
-    visualize_field(format, field_name, field_vars, n_sample, false);
-    _update_latest(format, wd, "field", field_name);
-    // field edges (wireframe) if requested and dimensionality allows
-    if (do_edges && _params.n_dim + 1 > 2) {
-      std::string edge_name = wd + "field_edges" + suffix;
-      std::string edge_vars = _namespace->get<std::string>("vis_field_edges_vars");
-      visualize_field(format, edge_name, edge_vars, n_sample, true);
-      _update_latest(format, wd, "field_edges", edge_name);
+    if (do_field) {
+      std::string field_name = wd + "field" + suffix;
+      std::string field_vars = _namespace->get<std::string>("vis_field_vars");
+      visualize_field(format, field_name, field_vars, n_sample, false);
+      _update_latest(format, wd, "field", field_name);
+      // field edges (wireframe) if requested and dimensionality allows
+      if (do_edges && _params.n_dim + 1 > 2) {
+        std::string edge_name = wd + "field_edges" + suffix;
+        std::string edge_vars = _namespace->get<std::string>("vis_field_edges_vars");
+        visualize_field(format, edge_name, edge_vars, n_sample, true);
+        _update_latest(format, wd, "field_edges", edge_name);
+      }
+    }
+    if (do_surface) {
+      std::string surface_name = wd + "surface" + suffix;
+      std::string surface_vars = _namespace->get<std::string>("vis_surface_vars");
+      visualize_surface(format, surface_name, surface_vars, n_sample, false);
+      _update_latest(format, wd, "surface", surface_name);
+      if (do_edges && _params.n_dim > 2) {
+        std::string edge_name = wd + "surface_edges" + suffix;
+        std::string edge_vars = _namespace->get<std::string>("vis_surface_edges_vars");
+        visualize_surface(format, edge_name, edge_vars, n_sample, true);
+        _update_latest(format, wd, "surface_edges", edge_name);
+      }
+    }
+    bool do_contour = false;
+    if (auto c = _namespace->lookup<int>("vis_contour")) do_contour = *c;
+    if (do_contour) for (int i_contour = 0; ; ++i_contour) {
+      std::string contour_name = "contour" + std::to_string(i_contour);
+      auto contour_expr = _namespace->lookup<std::string>(contour_name);
+      if (!contour_expr) break;
+      double tol = 1e-10;
+      if (auto t = _namespace->lookup<double>(contour_name + "_tol")) tol = *t;
+      if (auto gt = _namespace->lookup<double>("general_tolerance")) tol *= *gt;
+      std::string file_name = wd + contour_name + suffix;
+      visualize_contour(format, file_name, *contour_expr,
+                        _namespace->get<std::string>("vis_contour_vars"), tol, n_sample);
+      _update_latest(format, wd, contour_name, file_name);
     }
   }
 }
