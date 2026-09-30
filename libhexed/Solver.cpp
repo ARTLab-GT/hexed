@@ -900,7 +900,7 @@ bool Solver::update_art_visc_smoothness() {
         #endif
         for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
           int bc_sn = bc_cons[i_con].boundary_condition();
-          acc_mesh->boundary_condition(bc_sn).apply_advection(bc_cons[i_con]);
+          acc_mesh->boundary_condition(bc_sn).apply_advection(bc_cons[i_con], i_offset);
         }
         #if HEXED_OBSESSIVE_TIMING
         sw_adv["boundary conditions"].pause();
@@ -929,6 +929,17 @@ bool Solver::update_art_visc_smoothness() {
     double* state = elements[i_elem].state();
     double* wall_dist = elements[i_elem].qpoint_wall_dist();
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) forcing[i_qpoint] = 0;
+    bool sharp_face [6] {};
+    for (int i_face = 0; i_face < 2*nd; ++i_face) {
+      auto& face = elements[i_elem].face(i_face);
+      if (face.neighbor_connection()) {
+        auto& opposite = face.neighbor_connection()->opposite_face(face);
+        if (opposite.boundary_connection()) {
+          auto& bc = acc_mesh->boundary_condition(opposite.boundary_connection()->boundary_condition());
+          sharp_face[i_face] = sharp_face[i_face] || !bc.smooth();
+        }
+      }
+    }
     for (int i_offset : {0, 1}) {
       for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
         double proj = 0;
@@ -942,6 +953,10 @@ bool Solver::update_art_visc_smoothness() {
       double l = shock_width(wall_dist[i_qpoint]);
       double speed_sq = 2*state[(nd + 1)*nq + i_qpoint]/state[nd*nq + i_qpoint];
       forcing[i_qpoint] = l*std::sqrt(forcing[i_qpoint]*std::abs(speed_sq))*state[nd*nq + i_qpoint];
+      for (int i_face = 0; i_face < 2*nd; ++i_face) if (sharp_face[i_face]) {
+        double node = basis.node(math::row_coordinate(nd, rs, i_face/2, i_qpoint));
+        forcing[i_qpoint] *= i_face%2 ? 1 - node : node;
+      }
     }
   } // Cauchy-Kovalevskaya-style derivative estimate complete!
 

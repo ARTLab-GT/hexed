@@ -3,6 +3,7 @@
 #include <hexed/kernel_factory.hpp>
 #include <hexed/constants.hpp>
 #include <hexed/Printer.hpp>
+#include <hexed/Gauss_legendre.hpp>
 
 namespace hexed {
 
@@ -18,7 +19,7 @@ void Flow_bc::apply_flux_smear(Boundary_connection& con) {
   con.ghost().flow_state()(1) = -con.inside().flow_state()(1);
 }
 
-void Flow_bc::apply_advection(Boundary_connection& con) {
+void Flow_bc::apply_advection(Boundary_connection& con, int i_offset) {
   int nd = con.ghost().storage_params().n_dim;
   Array<double> inside_state = con.inside().advection_state();
   Array<double> ghost_state = con.ghost().advection_state();
@@ -181,6 +182,31 @@ void Pressure_outflow::apply_flux(Boundary_connection& con) {
   }
 }
 
+void Pressure_outflow::apply_advection(Boundary_connection& con, int i_offset) {
+  auto params = con.ghost().storage_params();
+  const int nd = params.n_dim;
+  const int nfq = params.n_face_qpoint();
+  const int n_adv = params.n_advection(params.row_size);
+  Array<double> inside_state = con.inside().advection_state();
+  Array<double> ghost_state = con.ghost().advection_state();
+  Array<double> normal = con.normal();
+  ghost_state(0, nd) = inside_state(0, nd);
+  int sign = math::sign(con.inside().sign());
+  Mat<> nodes = 2*Gauss_legendre(n_adv).nodes() + Mat<>::Constant(n_adv, math::sign(i_offset)*.707/n_adv - 1.);
+  for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
+    Mat<> nrml = normal.column(i_qpoint).vector();
+    Mat<> veloc = inside_state(0, nd).column(i_qpoint).vector();
+    bool outflow = sign*nrml.dot(veloc) > 0;
+    for (int i_adv = 0; i_adv < n_adv; ++i_adv) {
+      if (outflow == (nodes(i_adv) > 0)) {
+        ghost_state(nd + i_adv)[i_qpoint] = inside_state(nd + i_adv)[i_qpoint];
+      } else {
+        ghost_state(nd + i_adv)[i_qpoint] = 2. - inside_state(nd + i_adv)[i_qpoint];
+      }
+    }
+  }
+}
+
 void Freestream::apply_flux(Boundary_connection& con) {copy_state(con);}
 
 void reflect_normal(double* gh_f, double* nrml, int nq, int nd) {
@@ -221,7 +247,7 @@ void Nonpenetration::apply_flux(Boundary_connection& con) {
 void Nonpenetration::apply_state_smear(Boundary_connection& con) {apply_state(con);}
 void Nonpenetration::apply_flux_smear(Boundary_connection& con) {apply_flux(con);}
 
-void Nonpenetration::apply_advection(Boundary_connection& con) {
+void Nonpenetration::apply_advection(Boundary_connection& con, int i_offset) {
   auto params = con.ghost().storage_params();
   const int nfq = params.n_qpoint()/params.row_size;
   Array<double> ghost_state = con.ghost().advection_state();
@@ -326,7 +352,7 @@ void No_slip::apply_flux(Boundary_connection& con) {
 void No_slip::apply_state_smear(Boundary_connection& con) {apply_state(con);}
 void No_slip::apply_flux_smear(Boundary_connection& con) {apply_flux(con);}
 
-void No_slip::apply_advection(Boundary_connection& con) {
+void No_slip::apply_advection(Boundary_connection& con, int i_offset) {
   auto params = con.ghost().storage_params();
   Array<double> ghost_state = con.ghost().advection_state();
   Array<double> inside_state = con.inside().advection_state();
@@ -388,7 +414,7 @@ void Copy::apply_flux(Boundary_connection& con) {
   copy_state(con);
 }
 
-void Copy::apply_advection(Boundary_connection& con) {
+void Copy::apply_advection(Boundary_connection& con, int i_offset) {
   copy_state(con);
 }
 
