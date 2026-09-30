@@ -84,6 +84,22 @@ DEFINE_PACKING(Schar);
 DEFINE_PACKING(Uchar);
 #undef DEFINE_PACKING
 
+Tree::Reader::Visualization_record Tree::Reader::decode_record(int n_dim, const std::byte* record) {
+  Array<int> ref_level({n_dim});
+  Array<Int> coords({n_dim});
+  // `coords` occupies the first `n_dim` entries of the `Int` block; `element_index` is the entry at index `n_dim`.
+  for (int i_dim = 0; i_dim < n_dim; ++i_dim) coords[i_dim] = get_packed_Int(record, n_dim, i_dim);
+  Int element_index = get_packed_Int(record, n_dim, n_dim);
+  Int total_index = get_packed_Int(record, n_dim, n_dim + 2);
+  // `ref_level` occupies the first `n_dim` entries of the `int` block.
+  for (int i_dim = 0; i_dim < n_dim; ++i_dim) ref_level[i_dim] = get_packed_int(record, n_dim, i_dim);
+  return Visualization_record{element_index, total_index, std::move(ref_level), std::move(coords)};
+}
+
+int Tree::record_size(int n_dim) {return rma_size(n_dim);}
+int Tree::record_offset() {return sizeof(Mpi_ptr);}
+
+
 Tree::Connection read_connection(int n_dim, std::byte* data, int i_face) {
   Tree::Connection con;
   for (int i_side = 0; i_side < 2; ++i_side) {

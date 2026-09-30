@@ -79,15 +79,27 @@ constexpr T extreme(bool minmax, T arg) {
   return arg;
 }
 
+template <typename T, typename U>
+constexpr U copynan(T a, U b) {
+  return b;
+}
+
+template<>
+constexpr double copynan(double a, double b) {
+  return std::isnan(a) ? std::nan("") : b;
+}
+
 //! \brief if `minmax` is true, returns the maximum of remaining arguments, else the minimum
+//! \details If any argument is NaN, returns NaN.
 //! \warning always returns the type of the first argument, regardless of type conversion rules
 template <typename T, typename... arg_ts>
 constexpr T extreme(bool minmax, T arg, arg_ts... args) {
   T trailing = extreme<T>(minmax, args...);
-  return minmax ? std::max<T>(arg, trailing) : std::min<T>(arg, trailing);
+  return copynan(arg, copynan(trailing, minmax ? std::max<T>(arg, trailing) : std::min<T>(arg, trailing)));
 }
 
 //! \brief returns the maximum of all arguments
+//! \details If any argument is NaN, returns NaN.
 //! \warning always returns the type of the first argument, regardless of type conversion rules
 template <typename T, typename... arg_ts>
 constexpr T max(T arg, arg_ts... args) {
@@ -95,6 +107,7 @@ constexpr T max(T arg, arg_ts... args) {
 }
 
 //! \brief returns the minimum of all arguments
+//! \details If any argument is NaN, returns NaN.
 //! \warning always returns the type of the first argument, regardless of type conversion rules
 template <typename T, typename... arg_ts>
 constexpr T min(T arg, arg_ts... args) {
