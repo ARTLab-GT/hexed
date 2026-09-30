@@ -106,10 +106,10 @@ class Checkpoint_vis {
   Int _count_local_elements();
   //! \brief Number of elements in the checkpoint written by simulation rank `sim_rank`.
   Int _count_rank_elements(int sim_rank);
-  //! \brief Creates/updates the `<name>_latest{0,1}` files for a freshly-written visualization file.
+  //! \brief Creates/updates the `<object_name>_latest{0,1}` files for a freshly-written visualization file.
   //! \details Mirrors the convention used by the running simulation (see `Input::visualize`):
   //! the previous "latest" is demoted to `_latest0` and the new file becomes `_latest1`.
-  void _update_latest(std::string format, std::string wd, std::string name);
+  void _update_latest(std::string format, std::string wd, std::string object_name, std::string file_name);
   //! \brief Reads the integer geometry (ref level + coords) of every element of `sim_rank`, keyed by tree total_index.
   //! \details Reads the raw tree records without reconstructing the tree hierarchy.
   void _read_geometry(int sim_rank, std::map<Int, std::pair<Array<int>, Array<Int>>>& geom);

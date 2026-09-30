@@ -276,7 +276,7 @@ void Checkpoint_vis::visualize_field(std::string format, std::string name, std::
         auto sub = interpreter.make_sub();
         assign_field(*sub.variables, elem);
         sub.exec(expr);
-        std::vector<Int> shape = hypercubes(nd + n_out_var, wireframe ? 1 : nd, _params.row_size);
+        std::vector<Int> shape = hypercubes(nd + n_out_var, nd, _params.row_size);
         Array<double> qpoints(shape);
         for (int i_dim = 0; i_dim < nd; ++i_dim) {
           qpoints(i_dim) = sub.variables->get<Array<double>>("pos" + std::to_string(i_dim));
@@ -310,26 +310,27 @@ void Checkpoint_vis::visualize_field(std::string format, std::string name, std::
   #endif
 }
 
-void Checkpoint_vis::_update_latest(std::string format, std::string wd, std::string name) {
+void Checkpoint_vis::_update_latest(std::string format, std::string wd, std::string object_name,
+                                    std::string file_name) {
   // The rank suffix that `visualize_field` appended to the file it just wrote.
   bool parallel = (format == "vtkhdf") && (_n_vis_ranks > 1);
   std::string rank_str = (!parallel && HEXED_USE_MPI && _n_vis_ranks > 1) ? str_cat("_rank", _vis_rank) : "";
-  std::string file_name = wd + name + rank_str;
   if (format == "xdmf") {
-    std::string latest = wd + name + "_latest1" + rank_str + ".xmf";
+    std::string latest = wd + object_name + "_latest1" + rank_str + ".xmf";
     if (std::filesystem::exists(latest)) {
-      std::filesystem::copy_file(latest, wd + name + "_latest0" + rank_str + ".xmf",
+      std::filesystem::copy_file(latest, wd + object_name + "_latest0" + rank_str + ".xmf",
                                  std::filesystem::copy_options::overwrite_existing);
     }
-    if (std::filesystem::exists(file_name + ".xmf")) {
-      std::filesystem::copy_file(file_name + ".xmf", latest, std::filesystem::copy_options::overwrite_existing);
+    if (std::filesystem::exists(file_name + rank_str + ".xmf")) {
+      std::filesystem::copy_file(file_name + rank_str + ".xmf", latest,
+                                 std::filesystem::copy_options::overwrite_existing);
     }
   } else if (format == "vtkhdf") {
     // vtkhdf writes a single (possibly parallel) file, so only one rank manages the symlinks
     if (_vis_rank != 0) return;
-    std::string latest = wd + name + "_latest1.vtkhdf";
+    std::string latest = wd + object_name + "_latest1.vtkhdf";
     if (std::filesystem::exists(latest)) {
-      std::filesystem::rename(latest, wd + name + "_latest0.vtkhdf");
+      std::filesystem::rename(latest, wd + object_name + "_latest0.vtkhdf");
     }
     if (std::filesystem::exists(file_name + ".vtkhdf")) {
       force_symlink(file_name + ".vtkhdf", latest);
@@ -350,14 +351,16 @@ void Checkpoint_vis::visualize(std::string suffix) {
   for (std::string format : {"xdmf", "tecplot", "csv", "vtkhdf"}) {
     auto on = _namespace->lookup<int>("vis_" + format);
     if (!on || !*on) continue;
+    std::string field_name = wd + "field" + suffix;
     std::string field_vars = _namespace->get<std::string>("vis_field_vars");
-    visualize_field(format, wd + "field" + suffix, field_vars, n_sample, false);
-    _update_latest(format, wd, "field" + suffix);
+    visualize_field(format, field_name, field_vars, n_sample, false);
+    _update_latest(format, wd, "field", field_name);
     // field edges (wireframe) if requested and dimensionality allows
     if (do_edges && _params.n_dim + 1 > 2) {
+      std::string edge_name = wd + "field_edges" + suffix;
       std::string edge_vars = _namespace->get<std::string>("vis_field_edges_vars");
-      visualize_field(format, wd + "field_edges" + suffix, edge_vars, n_sample, true);
-      _update_latest(format, wd, "field_edges" + suffix);
+      visualize_field(format, edge_name, edge_vars, n_sample, true);
+      _update_latest(format, wd, "field_edges", edge_name);
     }
   }
 }
