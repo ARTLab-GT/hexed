@@ -544,7 +544,7 @@ The default value will uniformly refine all elements to refinement level \ref in
 Refinement sweeps will be repeated iteratively until there is a refinement sweep that produces no change,
 or \ref max_init_refine_iters iterations have been executed, whichever comes first.
 "}
-init_refine_if = {(ref_level < init_ref_level | (has_surface & nominal_size > ($max_surf_elem_size)))}
+init_refine_if = {(ref_level < init_ref_level | (has_surface & nominal_size > ($max_surf_elem_size)) | (snapping_problem & nominal_size > ($min_geom_elem_size)))}
 {"
 Mesh unrefinement criterion.
 Behaves the same as \ref init_refine_if except that if this expression evaluates to \ref true
@@ -565,9 +565,9 @@ and `uncertainty` is set to their average distance from the true geometry surfac
 (in the \f$ L_2 \f$ Gaussian quadrature norm).
 The default value of `geom_refine_if` will refine elements if their uncertainty is greater than the quantity
 \ref geom_tol \ref reference_length * \ref general_tolerance.
-unless their refinement level exceeds \ref max_ref_level or their nominal edge length is less than \ref min_elem_size.
+unless their refinement level exceeds \ref max_ref_level or their nominal edge length is less than \ref min_geom_elem_size.
 "}
-geom_refine_if = {((uncertainty > geom_tol*general_tolerance | snapping_problem) & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_elem_size))}
+geom_refine_if = {((uncertainty > geom_tol*general_tolerance | snapping_problem) & ref_level < max_ref_level*$size_tolerance & nominal_size > ($min_geom_elem_size))}
 {"Coarsening criterion for geometry-based refinement."}
 geom_unrefine_if = {false}
 
@@ -802,13 +802,19 @@ The default value is adequate for almost all cases, but there are rare situation
 heat_flux_coercion = 2.
 
 {"
-When performing refinement (geometry-based or adaptive)
+When performing adaptive refinement
 elements will not be refined if their nominal edge length is less than this.
 The default value renders this parameter irrelevant for viscous flows
 and sets it to 1% of the \ref reference_length for inviscid flows.
 Note that this is an expression, so if you modify it, be sure to set it to a string.
 "}
-min_elem_size = {(1e-2*reference_length*(viscosity_model == {})*($size_tolerance))}
+min_elem_size = {(3e-3*reference_length*(viscosity_model == {})*($size_tolerance))}
+
+{"
+When performing geometry-based refinement
+elements will not be refined if their nominal edge length is less than this.
+"}
+min_geom_elem_size = {(3e-3*reference_length*($size_tolerance))}
 
 {"
 Expression defining the maximum nominal size for elements on the surface during geometry refinement.

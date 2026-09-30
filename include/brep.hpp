@@ -3,6 +3,7 @@
 
 #include <memory>
 #include <functional>
+#include <deque>
 #include "math.hpp"
 #include "constants.hpp"
 #include "Tree_curve.hpp"
@@ -212,6 +213,7 @@ class Nurbs : public Parametric<n_param> {
   std::vector<Array<double>> _knots;
   std::array<Int, n_param> _n_basis;
   std::array<int, n_param> _degree;
+  int _max_degree;
   Array<double> _weights;
   Array<double> _control_points;
   Mat<2, n_param> _orig_bounds;
@@ -280,20 +282,31 @@ class Trimmed_surface {
    * the empty `Nearest_point` is returned.
    */
   Nearest_point<3> nearest_point(Mat<3> point, double max_dist) const;
-  std::vector<double> intersections(Mat<3, 2> endpoints, bool high_prec = true) const;
+  std::vector<double> intersections(Mat<3, 2> endpoints, bool high_prec = true,
+                                    double min_sect = -huge, double max_sect = huge) const;
   bool intersects_cube(Mat<3> center, double size) const;
-  Mat<3> normal(Mat<2> params) const;
+  Mat<3> normal(Mat<2> params) const; //! \todo change this to use `_compute_normal`
   Mat<3> point(Mat<2> params) const;
   Mat<3, 2> bounding_box() const;
+  struct Nearest_result {
+    const Trimmed_surface* nearest_trimmed_surface;
+    Nearest_point<3> point;
+    Mat<2> params;
+  };
+  static Nearest_result nearest(next::Sequence<const Trimmed_surface&> trimmed_surfaces, Mat<3> point,
+                                double max_dist = huge, bool require_inside = true);
   private:
+  Mat<3> _compute_normal(Mat<2> params) const;
   // Performs the real initialization work once the curves have been discretized.
   // Discretization is performed by the constructor.
   void _initialize(std::vector<std::vector<std::vector<Mat<2>>>>& curves);
   Mat<2, 2> _transform_mat(int i_direction) const;
-  void _recursive_nearest(Nearest_point<3>&, Mat<2>& params, Int i_start, Int j_start, Int level,
-                          bool check_inside) const;
+  //void _recursive_nearest(Nearest_point<3>&, Mat<2>& params, Int i_start, Int j_start, Int level,
+  //                        bool check_inside, Int& max_level, Int& panels_searched, int& criterion_indicator, double& angular_diff, double& radius) const;
+  //void _nearest(Nearest_point<3>&, Mat<2>& params, bool check_inside, Int& max_level, Int& panels_searched) const;
   void _recursive_intersections(std::vector<double>&, Mat<3> start, Mat<3> diff,
-                                Int i_start, Int j_start, Int level, bool high_prec) const;
+                                Int i_start, Int j_start, Int level, bool high_prec,
+                                double min_sect, double max_sect) const;
   bool _recursive_intersects_cube(Mat<3> center, double size, Int i_start, Int j_start, Int level) const;
   void _evaluate_excession(Int i_start, Int j_start, Int n_panel);
   Mat<2> _nearest_params(Mat<3> point, double dist_guess) const;
@@ -307,6 +320,7 @@ class Trimmed_surface {
   std::vector<Tree_curve> _extremal_boundaries;
   Array<double> _nodes_normals;
   Array<double> _nodes;
+  std::deque<Array<int>> _inside_cache;
   Array<double> _normals;
   Mat<3, 2> _bbox;
   Int _levels;
@@ -338,7 +352,8 @@ class Geom_2d : public Surface_geom {
    */
   void visualize(std::string format, std::string file_name, Int n_div = 100);
   Nearest_point<dyn> nearest_point(Mat<> point, double max_distance = huge, double distance_guess = huge) override;
-  std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_prec = true) override;
+  std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_prec = true,
+                                    double min_sect = -huge, double max_sect = huge) override;
   bool intersects_cube(Mat<3> center, double size) override;
   next::Sequence<Mat<3>> points() override;
   private:
@@ -388,7 +403,8 @@ class Geom_3d : public Surface_geom {
                  Int n_div = 100, bool vis_volume = true,
                  Mat<3, 2> bounds = Mat<3>::Ones()*Mat<2>::Unit(1).transpose());
   Nearest_point<dyn> nearest_point(Mat<> point, double max_distance = huge, double distance_guess = huge) override;
-  std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_prec = true) override;
+  std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_prec = true,
+                                    double min_sect = -huge, double max_sect = huge) override;
   bool intersects_cube(Mat<3> center, double size) override;
   next::Sequence<const Geom_edge&> edges() override;
   next::Sequence<const Trimmed_surface&> surfaces();

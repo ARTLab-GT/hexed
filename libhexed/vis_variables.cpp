@@ -25,7 +25,6 @@ void element(Namespace& space, Element& elem) {
   center.setZero();
   for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
     center += elem.shape().vertex(i_vert).point({});
-    next::Vertex& v = elem.active_shape().vertex(i_vert);
   }
   center /= params.n_vertices();
   Gauss_legendre basis(params.row_size);

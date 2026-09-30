@@ -315,12 +315,16 @@ Ball<n_dim> bounding_ball(Mat<n_dim, n_point> points) {
   return b;
 }
 
-//! \brief returns true if the ball `b` intersects the line through `endpoint0` and `endpoint1`
+//! \brief Returns true if the ball `b` intersects the line through `endpoint0` and `endpoint1`.
+//! \details Only considers the portion parameterized by `endpoint0 + sect*(endpoint1 - endpoint0)`
+//! for `sect` in `[min_sect, max_sect]`.
 template <int n_dim>
-bool intersects(Ball<n_dim> b, Mat<n_dim> endpoint0, Mat<n_dim> endpoint1) {
+bool intersects(Ball<n_dim> b, Mat<n_dim> endpoint0, Mat<n_dim> endpoint1,
+                double min_sect = -huge, double max_sect = huge) {
   Mat<n_dim> diff = endpoint1 - endpoint0;
   Mat<n_dim> center = b.center - endpoint0;
-  return (center - center.dot(diff)/diff.squaredNorm()*diff).squaredNorm() <= b.radius_sq;
+  double sect = std::max(min_sect, std::min(max_sect, center.dot(diff)/diff.squaredNorm()));
+  return (center - sect*diff).squaredNorm() <= b.radius_sq;
 }
 
 /*! \brief the scaling factor for

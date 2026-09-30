@@ -18,7 +18,8 @@ class Simplex_geom_nd : public Surface_geom {
   //! \brief Writes geometry to a visualization file with the specified name + file extension.
   //! \details Only for 3D. For 2D, does nothing.
   virtual void visualize(std::string format, std::string file_name) = 0;
-  virtual Intersections simplex_intersections(Mat<> point0, Mat<> point1) = 0;
+  virtual Intersections simplex_intersections(Mat<> point0, Mat<> point1,
+                                              double min_sect = -huge, double max_sect = huge) = 0;
   bool intersects_cube(Mat<3> center, double size) override;
 };
 
@@ -78,9 +79,10 @@ class Simplex_geom : public Simplex_geom_nd {
            ? nearest_point(point, max_distance, 2*distance_guess) : Nearest_point<dyn>(nearest);
   }
 
-  Intersections simplex_intersections(Mat<> point0, Mat<> point1) override {
+  Intersections simplex_intersections(Mat<> point0, Mat<> point1,
+                                      double min_sect = -huge, double max_sect = huge) override {
     Intersections inters;
-    recursive_intersections(inters, _tree, point0, point1);
+    recursive_intersections(inters, _tree, point0, point1, min_sect, max_sect);
     return inters;
   }
 
@@ -89,8 +91,9 @@ class Simplex_geom : public Simplex_geom_nd {
    * so if the line passes exactly through the shared boundary of multiple _simplices
    * then duplicate intersections may be obtained.
    */
-  std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_prec = true) override {
-    return simplex_intersections(point0, point1).points;
+  std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_prec = true,
+                                    double min_sect = -huge, double max_sect = huge) override {
+    return simplex_intersections(point0, point1, min_sect, max_sect).points;
   }
 
   next::Sequence<Mat<3>> points() override {return next::Sequence<Mat<3>>::vector_view(_snap_points);}
@@ -157,12 +160,15 @@ class Simplex_geom : public Simplex_geom_nd {
     for (Tree* child : tree.children()) recursive_nearest(nearest, *child, point, limit);
   }
 
-  void recursive_intersections(Intersections& inters, Tree& tree, Mat<n_dim> point0, Mat<n_dim> point1) {
-    if (!math::intersects(math::Ball<n_dim>(tree.center(), tree.nominal_size()*n_dim/4.), point0, point1)) return;
+  void recursive_intersections(Intersections& inters, Tree& tree, Mat<n_dim> point0, Mat<n_dim> point1,
+                               double min_sect = -huge, double max_sect = huge) {
+    if (!math::intersects(math::Ball<n_dim>(tree.center(), tree.nominal_size()*n_dim/4.), point0, point1,
+                          min_sect, max_sect)) return;
     Mat<n_dim> diff = point1 - point0;
     for (int i_simplex : tree.misc_data) {
       auto sim = _simplices[i_simplex];
-      if (math::intersects<n_dim>(math::bounding_ball(sim), point0, point1)) { // if the line doesn't even intersect the bounding ball, don't bother
+      // If the bounded line does not intersect the simplex bounding ball, do not evaluate the simplex.
+      if (math::intersects<n_dim>(math::bounding_ball(sim), point0, point1, min_sect, max_sect)) {
         // compute intersection between line and plane of simplex
         Mat<n_dim, n_dim> lhs;
         lhs(all, 0) = -diff;
@@ -172,7 +178,8 @@ class Simplex_geom : public Simplex_geom_nd {
           Mat<n_dim> soln = fact.solve(point0 - sim(all, 0));
           // if intersection is inside simplex, add it to the list
           Eigen::Array<double, n_dim - 1, 1> arr = soln(Eigen::seqN(1, n_dim - 1)).array();
-          if ((arr >= -gap_tol).all() && arr.sum() <= 1 + gap_tol) {
+          if ((arr >= -gap_tol).all() && arr.sum() <= 1 + gap_tol
+              && soln(0) >= min_sect && soln(0) <= max_sect) {
             inters.points.push_back(soln(0));
             inters.inds.push_back(i_simplex);
             Mat<n_dim-1> inter = soln(Eigen::seqN(1, n_dim - 1));
@@ -181,7 +188,7 @@ class Simplex_geom : public Simplex_geom_nd {
         }
       }
     }
-    for (Tree* child : tree.children()) recursive_intersections(inters, *child, point0, point1);
+    for (Tree* child : tree.children()) recursive_intersections(inters, *child, point0, point1, min_sect, max_sect);
   }
 };
 

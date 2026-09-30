@@ -4,9 +4,7 @@
 #include <hdf5.h>
 #include <Eigen/Dense>
 #include "config.hpp"
-#if HEXED_USE_MPI
-#include <mpi.h>
-#endif
+#include "Mpi.hpp"
 #include "Visualizer.hpp"
 
 namespace hexed {

@@ -247,6 +247,7 @@ void hexed::Case::_create_heisenbergs() {
     auto write = [&]() {
       if (world_rank() == 0) _input.inter.sub_exec("write_status");
       _input.inter.sub_exec("write_state; write_mesh; write_performance");
+      if (world_rank() == 0) printers::info("Wall clock time: ", _vard("wall_time"), "\n");
     };
     auto refine_isotropic = [&](std::string short_name, std::string long_name, bool bbox, bool newline) {
       if (_vari(str_cat("hexed_", short_name, "_refinement_done"))) return;

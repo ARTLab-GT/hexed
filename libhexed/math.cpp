@@ -201,7 +201,7 @@ Objective_finite_diff::Objective_finite_diff(std::function<Objective_sample(Mat<
         vandermonde(i_sample, j_sample) = entry;
       }
     }
-    auto decomp = vandermonde.partialPivLu();
+    auto decomp = vandermonde.fullPivLu();
     double ratio = 1;
     Mat<> sample(n_sample);
     do {

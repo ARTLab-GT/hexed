@@ -16,6 +16,8 @@ class Geom_edge {
   virtual Mat<3> tangent_average(double) const = 0;
   virtual double tangent_radius(double) const = 0;
   virtual double arg_nearest_point(Mat<3>) const = 0;
+  //! \brief Returns true if the edge intersects axis-aligned cube with center `center` and edge length `size`.
+  virtual bool intersects_cube(Mat<3> center, double size) const = 0;
 };
 
 class Compound_edge : public Geom_edge {
@@ -26,6 +28,7 @@ class Compound_edge : public Geom_edge {
   Mat<3> tangent_average(double) const override;
   double tangent_radius(double) const override;
   double arg_nearest_point(Mat<3>) const override;
+  bool intersects_cube(Mat<3> center, double size) const override;
   private:
   std::pair<Int, double> _global_index(double) const;
   std::vector<std::shared_ptr<Geom_edge>> _edges;
@@ -60,9 +63,11 @@ class Surface_geom {
    * \details The line is defined parametrically to be the set of points
    * \f$ [\text{point0}] + t [\text{point1}] \f$ for all \f$ t \in \mathbb{R} \f$.
    * Returns the (potentially empty) set of \f$ t \f$ values where the line intersects the surface.
+   * Only \f$ t \f$ values in the interval `[min_sect, max_sect]` are returned.
    * \deprecated Newer methods should be based purely on nearest point projections.
    */
-  virtual std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_precision = true) = 0;
+  virtual std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_precision = true,
+                                            double min_sect = -huge, double max_sect = huge) = 0;
   //! \brief Returns true if the geometry intersects axis-aligned cube with center `center` and edge length `size`.
   virtual bool intersects_cube(Mat<3> center, double size) = 0;
   /*! \brief Returns a list of any geometry edges that require mesh edges to be snapped to them.
@@ -82,7 +87,8 @@ class Compound_geom : public Surface_geom {
   public:
   Compound_geom(std::vector<std::shared_ptr<Surface_geom>>);
   Nearest_point<dyn> nearest_point(Mat<> point, double max_distance = huge, double distance_guess = huge) override;
-  std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_precision = true) override;
+  std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_precision = true,
+                                    double min_sect = -huge, double max_sect = huge) override;
   bool intersects_cube(Mat<3> center, double size) override;
   next::Sequence<const Geom_edge&> edges() override;
   next::Sequence<Mat<3>> points() override;
@@ -100,7 +106,8 @@ class Hypersphere : public Surface_geom {
   public:
   Hypersphere(Mat<> center, double radius);
   Nearest_point<dyn> nearest_point(Mat<> point, double max_distance = huge, double distance_guess = huge) override;
-  std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_precision = true) override;
+  std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_precision = true,
+                                    double min_sect = -huge, double max_sect = huge) override;
   //! \attention This implementation can have false positives.
   bool intersects_cube(Mat<3> center, double size) override;
   private:

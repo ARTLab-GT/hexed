@@ -229,6 +229,8 @@ TEST_CASE("intersects") {
   REQUIRE(!hexed::math::intersects(b, point0, point1));
   point1[0] = 3.;
   REQUIRE(hexed::math::intersects(b, point0, point1));
+  REQUIRE(!hexed::math::intersects(b, point0, point1, 0., hexed::huge));
+  REQUIRE(hexed::math::intersects(b, point0, point1, -1., -1.));
 }
 
 TEST_CASE("chebyshev_step") {
