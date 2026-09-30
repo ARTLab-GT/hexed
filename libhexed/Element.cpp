@@ -211,7 +211,7 @@ Array<Int> Element::nominal_position() {return tree.value().coordinates();}
 double Element::wall_distance() const {
   double dist = 0;
   for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-    dist = std::max(dist, shape().vertex(i_vert).wall_distance);
+    dist = math::max(dist, shape().vertex(i_vert).wall_distance);
   }
   return dist;
 }

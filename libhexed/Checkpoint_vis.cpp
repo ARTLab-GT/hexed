@@ -295,6 +295,10 @@ void Checkpoint_vis::visualize_field(std::string format, std::string name, std::
           }
           elem.glue_shape(fake, corners);
         }
+        // set wall distance (which is unavailable) to NaN to prevent misinterpretation of zero values
+        for (int i_vert = 0; i_vert < elem.storage_params().n_vertices(); ++i_vert) {
+          elem.shape().vertex(i_vert).wall_distance = std::nan("");
+        }
 
         // load the numeric state for this element
         {
@@ -495,6 +499,10 @@ void Checkpoint_vis::visualize_surface(std::string format, std::string name, std
         }
       }
       elem.glue_shape(fake, corners);
+      // set wall distance (which is unavailable) to NaN to prevent misinterpretation of zero values
+      for (int i_vert = 0; i_vert < elem.storage_params().n_vertices(); ++i_vert) {
+        elem.shape().vertex(i_vert).wall_distance = std::nan("");
+      }
       elem.set_jacobian(*_basis);
 
       hsize_t state_dims[3] {1, hsize_t(n_var_numeric), hsize_t(nq)};
@@ -645,6 +653,10 @@ void Checkpoint_vis::visualize_contour(std::string format, std::string name, std
             for (int s : {0, 1}) for (int d = 0; d < nd; ++d) cc[s].push_back(hdf5_utils::read<double>(corners, i_cat, nd*s + d));
             e.glue_shape(fake, cc);
           }
+          // set wall distance (which is unavailable) to NaN to prevent misinterpretation of zero values
+          for (int i_vert = 0; i_vert < e.storage_params().n_vertices(); ++i_vert) {
+            e.shape().vertex(i_vert).wall_distance = std::nan("");
+          }
         }
         hsize_t mdims[3] {1, hsize_t(nvn), hsize_t(nq)}, off[3] {hsize_t(i_elem), 0, 0}, stride[3] {1, 1, 1};
         hid_t ms = H5Screate_simple(3, mdims, nullptr); hid_t ds = H5Dget_space(sdset);
@@ -711,6 +723,7 @@ void Checkpoint_vis::_update_latest(std::string format, std::string wd, std::str
 }
 
 void Checkpoint_vis::visualize(std::string suffix) {
+  suffix = "_" + suffix;
   std::string wd;
   if (auto w = _namespace->lookup<std::string>("working_dir")) wd = *w;
   int n_sample = 10;
