@@ -900,7 +900,7 @@ bool Solver::update_art_visc_smoothness() {
         #endif
         for (Int i_con = 0; i_con < (Int)bc_cons.size(); ++i_con) {
           int bc_sn = bc_cons[i_con].boundary_condition();
-          acc_mesh->boundary_condition(bc_sn).apply_advection(bc_cons[i_con]);
+          acc_mesh->boundary_condition(bc_sn).apply_advection(bc_cons[i_con], i_offset);
         }
         #if HEXED_OBSESSIVE_TIMING
         sw_adv["boundary conditions"].pause();
@@ -929,6 +929,17 @@ bool Solver::update_art_visc_smoothness() {
     double* state = elements[i_elem].state();
     double* wall_dist = elements[i_elem].qpoint_wall_dist();
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) forcing[i_qpoint] = 0;
+    bool sharp_face [6] {};
+    for (int i_face = 0; i_face < 2*nd; ++i_face) {
+      auto& face = elements[i_elem].face(i_face);
+      if (face.neighbor_connection()) {
+        auto& opposite = face.neighbor_connection()->opposite_face(face);
+        if (opposite.boundary_connection()) {
+          auto& bc = acc_mesh->boundary_condition(opposite.boundary_connection()->boundary_condition());
+          sharp_face[i_face] = sharp_face[i_face] || !bc.smooth();
+        }
+      }
+    }
     for (int i_offset : {0, 1}) {
       for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
         double proj = 0;
@@ -942,6 +953,10 @@ bool Solver::update_art_visc_smoothness() {
       double l = shock_width(wall_dist[i_qpoint]);
       double speed_sq = 2*state[(nd + 1)*nq + i_qpoint]/state[nd*nq + i_qpoint];
       forcing[i_qpoint] = l*std::sqrt(forcing[i_qpoint]*std::abs(speed_sq))*state[nd*nq + i_qpoint];
+      for (int i_face = 0; i_face < 2*nd; ++i_face) if (sharp_face[i_face]) {
+        double node = basis.node(math::row_coordinate(nd, rs, i_face/2, i_qpoint));
+        forcing[i_qpoint] *= i_face%2 ? 1 - node : node;
+      }
     }
   } // Cauchy-Kovalevskaya-style derivative estimate complete!
 
@@ -1743,73 +1758,55 @@ bool Solver::fix_nonphysical() {
   int total_iter = _namespace->get<int>("total_iteration");
   if (world_rank() == 0) {
     printers::warn.print(true, false, "Warning: ");
-    printers::warn("Nonphysical flow state detected (solver iteration ", total_iter, "). Attempting to fix...\n");
+    printers::warn("Nonphysical flow state detected (solver iteration ", total_iter, "). Attempting to repair...\n");
   }
-  bool need_vis = false;
+  bool need_write = false;
   std::string wd = _namespace->get<std::string>("working_dir");
   std::string vis_expr = _namespace->get<std::string>("vis_field_vars");
   if (_namespace->get<int>("vis_field")) {
     stopwatch["fix nonphysical"].pause();
-    if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
-      need_vis = true;
-      visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter), vis_expr);
-      double tol = 1e-10*_namespace->get<double>("freestream_density");
-      visualize_contour("vtkhdf", str_cat(wd, "nonphysical_zero_density_iter", total_iter), "density", vis_expr, tol);
-      tol = 1e-10*_namespace->get<double>("freestream_energy");
-      visualize_contour("vtkhdf", str_cat(wd, "nonphysical_zero_energy_iter", total_iter), "energy", vis_expr, tol);
-      _last_fix_vis_iter = total_iter;
-      if (world_rank() == 0) printers::info("\n");
+    if (total_iter > _last_fix_write_iter + _namespace->get<int>("vis_freq")) {
+      need_write = true;
+      std::string file_name = str_cat(wd, "nonphysical_iter", total_iter, "before_after0");
+      if (world_rank() == 0) printers::info("    Saving state to `", file_name, ".*`...");
+      write_state(file_name);
+      acc_mesh->write(file_name);
+      _last_fix_write_iter = total_iter;
+      if (world_rank() == 0) printers::info(" done\n");
     }
     stopwatch["fix nonphysical"].start();
   }
   compute_write_face(_kernel_mesh());
   int n_inner = 10;
   for (int iter = 0, n_iters = std::numeric_limits<int>::max(); iter < n_iters; iter += n_inner) {
-    HEXED_ASSERT(iter < 100'000, format_str("failed to fix nonphysical state in %i iterations", iter),
+    HEXED_ASSERT(iter < 1000, str_cat("Failed to fix nonphysical state in ", iter, " iterations."),
                  assert::Numerical_exception)
     if (iter && is_physical()) n_iters = std::min(n_iters, 2*iter);
     else n_iters = std::numeric_limits<int>::max(); // need this again in case the flow was physical before
     if (world_rank() == 0) printers::warn("    nonphysical iteration ", iter, "\n");
     smear(n_inner);
   }
-  if (total_iter > _last_fix_vis_iter + _namespace->get<int>("vis_freq")) {
-    visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter, "_after"), vis_expr);
-    _last_fix_vis_iter = total_iter;
+  if (need_write) {
+    std::string file_name = str_cat(wd, "nonphysical_iter", total_iter, "before_after1");
+    if (world_rank() == 0) printers::info("    Saving state to `", file_name, ".*`...");
+    write_state(file_name);
+    acc_mesh->write(file_name);
+    if (world_rank() == 0) printers::info(" done\n");
   }
   _namespace->assign<int>("last_fix_nonphysical_iter", total_iter);
-  if (need_vis) {
-    visualize_field("vtkhdf", str_cat(wd, "nonphysical_iter", total_iter, "_after"), vis_expr);
-  }
-  if (world_rank() == 0) printers::warn("done\n");
+  if (world_rank() == 0) printers::warn("Successfully repaired nonphysical state.\n");
   return true;
 }
 
 void Solver::smear(int n_iter) {
-  int offset0 = Storage_params::residual_cache_offset(params.n_var, params.row_size)*params.n_qpoint();
-  auto& elems = acc_mesh->elements();
   double max_safety = _namespace->get<double>("fix_nonphysical_max_safety");
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for
-  #endif
-  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    int offset1 = offset0 + (2 + elems[i_elem].deformed())*params.n_dof();
-    double* data = elems[i_elem].state();
-    std::memcpy(data + offset0, data + offset1, params.n_dof()*sizeof(double));
-    #if !HEXED_SMEAR_USE_JACOBIAN
-    double max_cfl = -2/basis.min_eig_diffusion()*max_safety/params.n_dim;
-    double* tss = elems[i_elem].time_step_scale();
-    for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) tss[i_qpoint] = max_cfl;
-    #endif
-  }
   Kernel_options opts {
     .stopwatch = stopwatch["fix nonphysical"],
     .dt = 1.,
     .i_stage = 0,
   };
   compute_write_face_fix_nonphysical(_kernel_mesh());
-  #if HEXED_SMEAR_USE_JACOBIAN
   max_dt_fix_nonphysical(_kernel_mesh(), opts, max_safety, max_safety, true);
-  #endif
   for (int i_iter = 0; i_iter < n_iter; ++i_iter) {
     apply_state_smear_bcs();
     compute_fix_nonphysical(_kernel_mesh(), opts, [this](){apply_flux_smear_bcs();}, 0., 0.);

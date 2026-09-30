@@ -36,7 +36,7 @@ class Solver {
   Transport_model visc;
   Transport_model therm_cond;
   Turbulence_model turb;
-  int _last_fix_vis_iter = std::numeric_limits<int>::min();
+  int _last_fix_write_iter = std::numeric_limits<int>::min();
   std::shared_ptr<Namespace> _namespace;
   std::vector<std::unique_ptr<Accessible_mesh::Masked_mesh>> _preti_masks;
   int _preti_level;

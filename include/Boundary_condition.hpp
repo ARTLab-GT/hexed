@@ -27,7 +27,7 @@ class Flow_bc {
   //! \details Be default, sets all fluxes to 0, but can be overriden.
   virtual void apply_flux_smear(Boundary_connection&);
   //! applies boundary condition to linear advection equation used to compute nonsmoothness indicator
-  virtual void apply_advection(Boundary_connection&);
+  virtual void apply_advection(Boundary_connection&, int i_offset);
   virtual void apply_diffusion(Boundary_connection&);
   virtual void flux_diffusion(Boundary_connection&);
   virtual void apply_adjoint(Boundary_connection&);
@@ -89,6 +89,7 @@ class Pressure_outflow : public Flow_bc {
   inline Pressure_outflow(double pressure, Turbulence_model turb) : _pres{pressure}, _turb{turb} {}
   void apply_state(Boundary_connection&) override;
   void apply_flux(Boundary_connection&) override;
+  void apply_advection(Boundary_connection&, int i_offset) override;
   bool smooth() const override {return false;}
   private:
   double _pres;
@@ -103,7 +104,7 @@ class Nonpenetration : public Flow_bc {
   void apply_flux(Boundary_connection&) override;
   void apply_state_smear(Boundary_connection&) override;
   void apply_flux_smear(Boundary_connection&) override;
-  void apply_advection(Boundary_connection&) override;
+  void apply_advection(Boundary_connection&, int i_offset) override;
   bool smooth() const override {return true;}
 };
 
@@ -168,7 +169,7 @@ class No_slip : public Flow_bc {
   public:
   No_slip(std::shared_ptr<Thermal_bc>, double heat_rat,
           Transport_model viscosity, Turbulence_model, double heat_flux_coercion = 2.);
-  void apply_advection(Boundary_connection&) override;
+  void apply_advection(Boundary_connection&, int i_offset) override;
   //! \note `apply_state` must be called before `apply_flux` to prime `state_cache`
   void apply_state(Boundary_connection&) override;
   void apply_flux(Boundary_connection&) override;
@@ -185,7 +186,7 @@ class Copy : public Flow_bc {
   public:
   void apply_state(Boundary_connection&) override;
   void apply_flux(Boundary_connection&) override;
-  void apply_advection(Boundary_connection&) override;
+  void apply_advection(Boundary_connection&, int i_offset) override;
   bool smooth() const override {return true;}
 };
 
