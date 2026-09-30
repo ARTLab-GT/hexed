@@ -56,7 +56,8 @@ std::vector<std::string> find_checkpoints(const std::string& directory) {
 }
 
 // Visualizes a single checkpoint given its directory and input base name.
-void visualize_one(hexed::Input& input, const std::string& dir, const std::string& input_base) {
+void visualize_one(hexed::Input& input, const std::string& dir, const std::string& input_base,
+                   const std::string& load_after) {
   std::string vis_base = output_base(dir, input_base);
   if (hexed::world_rank() == 0) {
     hexed::printers::info(hexed::str_cat("Visualizing checkpoint `", dir, input_base, "` as `", vis_base, "`...\n"));
@@ -66,6 +67,7 @@ void visualize_one(hexed::Input& input, const std::string& dir, const std::strin
   input.subspace();
   std::string status_file = dir + input_base + ".status.hil";
   if (std::filesystem::exists(status_file)) input.inter.exec("$read {" + status_file + "}");
+  if (!load_after.empty()) input.inter.exec("$read {" + load_after + "}");
   // `Checkpoint_vis::visualize` reads `working_dir` from the namespace and writes files named
   // "field<vis_base>" into it, so point `working_dir` at this checkpoint's directory.
   input.inter.variables->assign<std::string>("working_dir", dir);
@@ -81,9 +83,28 @@ int main(int argc, char* argv[]) {
   #if HEXED_THREADED
   omp_set_num_threads(std::min(omp_get_max_threads(), hexed::config::n_threads));
   #endif
-  HEXED_ASSERT(argc == 2, "`hexed_visualize` accepts exactly one argument (a checkpoint prefix or a directory).",
+  HEXED_ASSERT(argc == 2 || argc == 3,
+               "`hexed_visualize` accepts a checkpoint prefix or directory and optional `--load_after=FILE.hil`.",
                hexed::assert::User_error);
-  std::string arg = argv[1];
+  std::string arg;
+  std::string load_after;
+  const std::string load_after_prefix = "--load_after=";
+  for (int i_arg = 1; i_arg < argc; ++i_arg) {
+    std::string value = argv[i_arg];
+    if (value.starts_with(load_after_prefix)) {
+      HEXED_ASSERT(load_after.empty(), "`--load_after` may only be specified once.", hexed::assert::User_error);
+      load_after = value.substr(load_after_prefix.size());
+      HEXED_ASSERT(!load_after.empty(), "`--load_after` requires a HIL file name.", hexed::assert::User_error);
+    } else {
+      HEXED_ASSERT(arg.empty(), "Specify exactly one checkpoint prefix or directory.", hexed::assert::User_error);
+      arg = value;
+    }
+  }
+  HEXED_ASSERT(!arg.empty(), "Specify a checkpoint prefix or directory.", hexed::assert::User_error);
+  if (!load_after.empty()) {
+    HEXED_ASSERT(std::filesystem::exists(load_after),
+                 hexed::str_cat("Load-after script `", load_after, "` not found."), hexed::assert::User_error);
+  }
 
   try {
     // Load the standard visualization parameters (`vis_field_vars`, `vis_vtkhdf`, etc.) the same way a
@@ -97,7 +118,7 @@ int main(int argc, char* argv[]) {
       std::vector<std::string> bases = find_checkpoints(dir);
       HEXED_ASSERT(!bases.empty(), hexed::str_cat("No checkpoints found in directory `", dir, "`."),
                    hexed::assert::User_error);
-      for (const std::string& base : bases) visualize_one(input, dir, base);
+      for (const std::string& base : bases) visualize_one(input, dir, base, load_after);
     } else {
       // treat the argument as a checkpoint file prefix
       HEXED_ASSERT(std::filesystem::exists(arg + tree_suffix),
@@ -106,7 +127,7 @@ int main(int argc, char* argv[]) {
                    hexed::assert::User_error);
       std::string dir, base;
       split_prefix(arg, dir, base);
-      visualize_one(input, dir, base);
+      visualize_one(input, dir, base, load_after);
     }
     if (hexed::world_rank() == 0) hexed::printers::info("done\n");
   } catch (const std::exception& e) {
