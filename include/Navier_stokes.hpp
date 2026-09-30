@@ -26,7 +26,7 @@ class Navier_stokes {
     const double _stke_amb;
     const double _std_amb;
     public:
-    static constexpr bool use_jacobian = true;
+    static constexpr bool limit_aspect_ratio = false;
     static constexpr bool has_diffusion = visc;
     static constexpr bool has_convection = true;
     static constexpr bool has_gradient = true;

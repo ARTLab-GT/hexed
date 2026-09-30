@@ -16,7 +16,7 @@ class Fix_nonphysical {
   template <int n_dim, int row_size>
   class Pde {
     public:
-    static constexpr bool use_jacobian = false;
+    static constexpr bool limit_aspect_ratio = true;
     static constexpr bool has_diffusion = true;
     static constexpr bool has_convection = false;
     static constexpr bool has_gradient = has_diffusion;

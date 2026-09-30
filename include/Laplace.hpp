@@ -11,7 +11,7 @@ class Laplace {
   int _read_offset;
   int _write_offset;
   public:
-  static constexpr bool use_jacobian = true;
+  static constexpr bool limit_aspect_ratio = false;
   static constexpr bool has_diffusion = true;
   static constexpr bool has_convection = false;
   static constexpr bool has_gradient = has_diffusion;
