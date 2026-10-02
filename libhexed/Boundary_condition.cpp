@@ -309,13 +309,9 @@ void No_slip::apply_state(Boundary_connection& con) {
     ghost_state(nd + 1)[i_qpoint] = ghost_energy;
     if (_turb == k_omega) {
       ghost_state(nd + 2)[i_qpoint] = -inside_state(nd + 2)[i_qpoint]; // set turbulent kinetic energy to 0
-      // set dissipation based on wall roughness
-      double dyn_visc = _viscosity.coefficient(std::sqrt(std::abs(energy*(_heat_rat - 1.)
-                                                         /(mass*constants::specific_gas_air))));
-      double roughness = presc(nd)[i_qpoint];
-      double omega_wall = 4e4*dyn_visc/(mass*roughness*roughness);
+      // set turbulent dissipation to precomputed value
       double inside_diss = inside_state(params.n_dim + 3)[i_qpoint];
-      ghost_state(nd + 3)[i_qpoint] = 2*math::limit_abs(std::log(omega_wall)*mass - inside_diss, 5*mass) + inside_diss;
+      ghost_state(nd + 3)[i_qpoint] = 2*presc(nd)[i_qpoint] - inside_diss;
     }
   }
   // prime `state_cache` with average state for use in emissivity BC
@@ -398,7 +394,9 @@ void No_slip::set_prescribed(Interpreter& inter, Boundary_connection& con) {
         double dyn_visc = _viscosity.coefficient(std::sqrt(temperature));
         double friction_veloc = std::sqrt(stress/density);
         double inv_length = (friction_veloc*density)/dyn_visc;
-        data(nd)[i_qpoint] = 1./std::pow(1./math::pow(max_rough, 4) + math::pow(inv_length/max_plus, 4), .25);
+        double roughness = 1./std::pow(1./math::pow(max_rough, 4) + math::pow(inv_length/max_plus, 4), .25);
+        double omega_wall = 4e4*dyn_visc/(density*roughness*roughness);
+        data(nd)[i_qpoint] = std::log(omega_wall)*density;
       }
     } else {
       data(nd) = inter.variables->get<double>("hexed_surface_roughness");
