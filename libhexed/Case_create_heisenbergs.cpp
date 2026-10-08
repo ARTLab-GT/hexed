@@ -437,6 +437,7 @@ void hexed::Case::_create_heisenbergs() {
     }
     _solver().compute_residual(false);
     _input.inter.variables->assign<int>("n_elements", result.n_elements);
+    _input.inter.variables->assign<int>("last_adapt_iter", iter);
     if (world_rank() == 0) printers::info(" done. Mesh now has ", result.n_elements, " elements.\n");
     _solver().update_preti_iters();
     _solver().print_preti_iters();
@@ -447,18 +448,29 @@ void hexed::Case::_create_heisenbergs() {
   _create_heisenberg<std::string>("adapt_shock", true, [this]() {
     if (world_rank() == 0) printers::info("Performing quick-response adaptation (artificial viscosity-based)...");
     double shock_refinement_floor = _vard("shock_refinement_floor");
-    double spectral_tol = _vard("spectral_tol")*_vard("hexed_tol_factor")*_vard("general_tolerance");
     const Basis& basis = _solver().get_basis();
     _solver().compute_spectral_uncertainty();
-    auto refine_if = [shock_refinement_floor, spectral_tol, &basis, this]
-                     (Element& elem, int i_dim) {
+    int n_dim = _vari("n_dim");
+    double refine_tol = _vard("spectral_tol")*_vard("general_tolerance");
+    double unref_tol = refine_tol/math::pow(2, _vari("row_size") - 1);
+    auto refine_if = [&] (Element& elem, int i_dim) {
       bool result = elem.has_shock;
       double shock_width = _solver().shock_width(elem.wall_distance());
       result = result && elem.mean_shape(basis)[i_dim] > shock_refinement_floor*shock_width;
+      for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+        result = result && elem.spectral_uncert()[i_dim] > refine_tol;
+      }
       return result;
     };
-    auto result = _solver().mesh().plan_adaptation(refine_if, [](Element& elem, int){return !elem.has_shock;},
-                                                   false, false);
+    auto unref_if = [&](Element& elem, int i_dim) {
+      bool result = !elem.has_shock;
+      for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
+        // refinement flickering is fine for shock refinement
+        result = result || elem.spectral_uncert()[i_dim] < unref_tol;
+      }
+      return result;
+    };
+    auto result = _solver().mesh().plan_adaptation(refine_if, unref_if, false, false);
     if (result.changed) {
       _solver().mesh().execute_adaptation();
       _solver().calc_jacobian();

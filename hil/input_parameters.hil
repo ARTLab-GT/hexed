@@ -262,7 +262,7 @@ max_wall_reynolds = 1e2
 (before any solver iterations or AMR)"}
 max_sharp_spacing = huge
 {"Same as \ref max_sharp_spacing, but expressed in terms of the element Reynolds number instead of absolute size."}
-max_sharp_reynolds = 1e4
+max_sharp_reynolds = 1e3
 {"Minimum absolute shock capturing width at the wall."}
 wall_shock_width = 0.
 {"Minimum shock capturing width at the wall expressed as a Reynolds number."}
