@@ -58,7 +58,7 @@ void Solver::_synch_timing() {
 }
 
 double Solver::_max_roughness() {
-  double relative = _namespace->get<double>("max_roughness_relative")*_namespace->get<double>("reference_length");
+  double relative = _namespace->get<double>("max_roughness_reynolds")/_namespace->get<double>("reynolds_per_length");
   return std::min(_namespace->get<double>("max_roughness_absolute"), relative);
 }
 
