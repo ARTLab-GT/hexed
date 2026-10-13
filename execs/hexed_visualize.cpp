@@ -62,11 +62,18 @@ void visualize_one(hexed::Input& input, const std::string& dir, const std::strin
   if (hexed::world_rank() == 0) {
     hexed::printers::info(hexed::str_cat("Visualizing checkpoint `", dir, input_base, "` as `", vis_base, "`...\n"));
   }
-  // Isolate checkpoint-specific settings, then restore its status if available. The status file
-  // contains runtime-derived freestream and transport values used by the standard surface expression.
   input.subspace();
+  // Load the status file if available. If it is not, try to load whatever the latest status file is.
   std::string status_file = dir + input_base + ".status.hil";
-  if (std::filesystem::exists(status_file)) input.inter.exec("$read {" + status_file + "}");
+  std::string latest_status_file = dir + "latest.status.hil";
+  if (std::filesystem::exists(status_file)) {
+    input.inter.exec("$read {" + status_file + "}");
+  } else if (std::filesystem::exists(latest_status_file)) {
+    input.inter.exec("$read {" + latest_status_file + "}");
+  } else {
+    HEXED_THROW(hexed::str_cat("No status file. Neither `", status_file, "` nor `", latest_status_file, "` exists."),
+                hexed::assert::User_error)
+  }
   if (!load_after.empty()) input.inter.exec("$read {" + load_after + "}");
   // `Checkpoint_vis::visualize` reads `working_dir` from the namespace and writes files named
   // "field<vis_base>" into it, so point `working_dir` at this checkpoint's directory.
