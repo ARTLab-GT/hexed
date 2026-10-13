@@ -34,7 +34,7 @@ constexpr int n_threads = {[options["n_threads"]]};
 #define HEXED_USE_TECPLOT {[int(options["use_tecio"])]}
 #define HEXED_USE_NLOPT 0
 #define HEXED_OBSESSIVE_TIMING {[int(options["obsessive_timing"])]}
-constexpr int debug_variables = 1;
+constexpr int debug_variables = 0;
 #define HEXED_VIS_MESH_OPT 0
 #define HEXED_ENABLE_BACKTRACE {[int(options["enable_backtrace"])]}
 

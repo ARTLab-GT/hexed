@@ -14,5 +14,4 @@ reynolds = 5e6
 monitor_vars = {drag_coef = drag_coef; lift_coef = lift_coef;}
 
 $set_ramping
-ramping_final_safety = 0.2
 $simulate

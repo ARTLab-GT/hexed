@@ -1701,30 +1701,26 @@ void Solver::compute_lts_constraints() {
   _namespace->assign("min_lts_dc_ratio", min_ratio);
 }
 
-bool Solver::is_physical() {
+Solver::Is_physical_result Solver::is_physical() {
   Stopwatch_tree::Starter starter(stopwatch["fix nonphysical"]["check"]);
-  double energy_ratio = 1;
-  double diss_diff = 1e3;
   auto& km = _preti_masks[_preti_level]->kernel_mesh;
   auto& elems = acc_mesh->elements();
   const int nd = params.n_dim;
   const int nq = params.n_qpoint();
   const int nfq = params.n_face_qpoint();
-  int is_phys = true;
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for reduction(&&:is_phys)
-  #endif
+  Is_physical_result result;
+  // note: comparisons below must ensure that NaNs are propagated into the result
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     auto& elem = elems[i_elem];
     double* data = elem.state();
-    bool elem_is_phys = true;
     double diss_extreme [2] {huge/2, -huge};
     double max_density = 0;
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
-      elem_is_phys = elem_is_phys && data[nd*nq + i_qpoint] > 0. && data[(nd + 1)*nq + i_qpoint] > 0.;
+      result.min_mass = math::min(result.min_mass, data[nd*nq + i_qpoint]);
+      result.min_energy = math::min(result.min_energy, data[(nd + 1)*nq + i_qpoint]);
       if (turb == k_omega) {
-        elem_is_phys = elem_is_phys && std::abs(data[(nd + 2)*nq + i_qpoint])
-                                       < energy_ratio*data[(nd + 1)*nq + i_qpoint];
+        double energy_ratio = std::abs(data[(nd + 2)*nq + i_qpoint])/data[(nd + 1)*nq + i_qpoint];
+        result.max_energy_ratio = math::max(result.max_energy_ratio, energy_ratio);
         max_density = math::max(max_density, data[nd*nq + i_qpoint]);
         for (int minmax : {0, 1}) {
           diss_extreme[minmax] = math::extreme(minmax, diss_extreme[minmax], data[(nd + 3)*nq + i_qpoint]);
@@ -1734,10 +1730,11 @@ bool Solver::is_physical() {
     for (int i_face = 0; i_face < 2*nd; ++i_face) {
       double* data = elem.face(i_face, false);
       for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
-        elem_is_phys = elem_is_phys && data[nd*nfq + i_qpoint] > 0. && data[(nd + 1)*nfq + i_qpoint] > 0.;
+        result.min_mass = math::min(result.min_mass, data[nd*nfq + i_qpoint]);
+        result.min_energy = math::min(result.min_energy, data[(nd + 1)*nfq + i_qpoint]);
         if (turb == k_omega) {
-          elem_is_phys = elem_is_phys && std::abs(data[(nd + 2)*nfq + i_qpoint])
-                                         < energy_ratio*data[(nd + 1)*nfq + i_qpoint];
+          double energy_ratio = std::abs(data[(nd + 2)*nfq + i_qpoint])/data[(nd + 1)*nfq + i_qpoint];
+          result.max_energy_ratio = math::max(result.max_energy_ratio, energy_ratio);
           max_density = math::max(max_density, data[nd*nfq + i_qpoint]);
           for (int minmax : {0, 1}) {
             diss_extreme[minmax] = math::extreme(minmax, diss_extreme[minmax], data[(nd + 3)*nfq + i_qpoint]);
@@ -1745,37 +1742,41 @@ bool Solver::is_physical() {
         }
       }
     }
-    is_phys = is_phys && elem_is_phys && diss_extreme[1] < diss_extreme[0] + diss_diff*max_density;
+    result.max_diss_diff = math::max(result.max_diss_diff, diss_extreme[1] - diss_extreme[0]);
   }
-  #if !HEXED_USE_MPI
-  #pragma omp parallel for reduction(&&:is_phys)
-  #endif
   for (auto& vec : km.face_refinements) {
     for (Kernel_face_refinement ref : vec) {
       for (int i_fine : {0, 1}) {
         double* data = ref.fine[i_fine][0];
         for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
-          is_phys = is_phys && data[nd*nfq + i_qpoint] > 0. && data[(nd + 1)*nfq + i_qpoint] > 0.;
+          result.min_mass = math::min(result.min_mass, data[nd*nfq + i_qpoint]);
+          result.min_energy = math::min(result.min_energy, data[(nd + 1)*nfq + i_qpoint]);
           if (turb == k_omega) {
-            is_phys = is_phys && std::abs(data[(nd + 2)*nfq + i_qpoint])
-                                 < energy_ratio*data[(nd + 1)*nfq + i_qpoint];
+            double energy_ratio = std::abs(data[(nd + 2)*nfq + i_qpoint])/data[(nd + 1)*nfq + i_qpoint];
+            result.max_energy_ratio = math::max(result.max_energy_ratio, energy_ratio);
           }
         }
       }
     }
   }
+  result.min_mass = math::replace_nan(result.min_mass, -huge);
+  result.min_energy = math::replace_nan(result.min_energy, -huge);
+  result.max_energy_ratio = math::replace_nan(result.max_energy_ratio, huge);
+  result.max_diss_diff = math::replace_nan(result.max_diss_diff, huge);
   #if HEXED_USE_MPI
-  int send_buf = is_phys;
-  MPI_Allreduce(&send_buf, &is_phys, 1, MPI_INT, MPI_LAND, MPI_COMM_WORLD);
+  double send_buf [4] {result.min_mass, result.min_energy, -result.max_energy_ratio, -result.max_diss_diff};
+  double recv_buf [4] {};
+  MPI_Allreduce(send_buf, recv_buf, 4, MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+  result = {recv_buf[0], recv_buf[1], -recv_buf[2], -recv_buf[3]};
   #endif
   stopwatch["fix nonphysical"]["check"].work_units_completed += elems.size();
-  return is_phys;
+  return result;
 }
 
 bool Solver::fix_nonphysical() {
   if (!fix_nonphys) return false;
   Stopwatch_tree::Starter starter(stopwatch["fix nonphysical"]);
-  if (is_physical()) return false;
+  if (is_physical().is_physical()) return false;
   int total_iter = _namespace->get<int>("total_iteration");
   if (world_rank() == 0) {
     printers::warn.print(true, false, "Warning: ");
@@ -1797,17 +1798,25 @@ bool Solver::fix_nonphysical() {
     }
     stopwatch["fix nonphysical"].start();
   }
+  if (world_rank() == 0) {
+    std::string message = "    Iteration, min density, min energy";
+    if (turb == k_omega) message += ", max TKE/energy, log max omega ratio";
+    printers::warn(message, "\n");
+  }
   compute_write_face(_kernel_mesh());
   int n_inner = 10;
-  //visualize_field("default", wd + "before_fix_nonphysical", _namespace->get<std::string>("vis_field_vars"));
   for (int iter = 0, n_iters = std::numeric_limits<int>::max(); iter < n_iters; iter += n_inner) {
     if (iter >= 10'000) {
-      //visualize_field("default", wd + "failed_fix_nonphysical", _namespace->get<std::string>("vis_field_vars"));
       HEXED_THROW(str_cat("Failed to fix nonphysical state in ", iter, " iterations."), assert::Numerical_exception)
     }
-    if (iter && is_physical()) n_iters = std::min(n_iters, 2*iter);
+    auto is_phys = is_physical();
+    if (iter && is_phys.is_physical()) n_iters = std::min(n_iters, 2*iter);
     else n_iters = std::numeric_limits<int>::max(); // need this again in case the flow was physical before
-    if (world_rank() == 0) printers::warn("    nonphysical iteration ", iter, "\n");
+    if (world_rank() == 0) {
+      std::string message = str_cat(format_str("    %5i ", iter), " ", is_phys.min_mass, " ", is_phys.min_energy);
+      if (turb == k_omega) message += str_cat(" ", is_phys.max_energy_ratio, " ", is_phys.max_diss_diff);
+      printers::warn(message, "\n");
+    }
     smear(n_inner);
   }
   if (need_write) {

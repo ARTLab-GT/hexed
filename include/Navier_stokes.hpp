@@ -211,8 +211,6 @@ class Navier_stokes {
               prod_per_k += turb_stress_per_k(i, j)*veloc_grad(i, j);
             }
           }
-          debug_variables(0) = mass*stke/omega_hat;
-          debug_vars_set = true;
           prod_per_k = std::min(prod_per_k, 20.*mass*turb_diss);
           Mat<n_dim> grad_k = gradient(i_turb_kin_ener, all).transpose();
           Mat<n_dim> grad_omega = gradient(i_turb_diss, all).transpose();

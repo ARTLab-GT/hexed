@@ -589,6 +589,11 @@ class Spatial {
           if constexpr (Pde::needs_size) {
             for (int i_dim = 0; i_dim < n_dim; ++i_dim) comp.nominal_size(i_dim) = nominal_shape[i_dim];
           }
+          if constexpr (config::debug_variables) {
+            for (int i_var = 0; i_var < config::debug_variables; ++i_var) {
+              comp.debug_variables(i_var) = debug_variables[i_var*n_qpoint + i_qpoint];
+            }
+          }
           if constexpr (Pde::has_convection) {
             comp.compute_flux_conv();
             for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
