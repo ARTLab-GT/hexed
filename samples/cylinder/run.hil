@@ -1,13 +1,12 @@
 n_dim = 2
 reference_length = 0.02
-domain_center0 = -4*reference_length
-domain_center1 = 4*reference_length
-domain_size = 8*reference_length
+domain_center0 = -8*reference_length
+domain_center1 = 8*reference_length
+domain_size = 16*reference_length
 extremal_bc01 = {pressure_outflow}
 extremal_bc11 = {nonpenetration}
 extremal_bc10 = {nonpenetration}
 shell {python3 make_geom.py}
-geom0 = {auto.csv}
 
 freestream_mach = 8.1
 freestream_pressure = 370.6
@@ -17,7 +16,10 @@ viscosity_model = air_viscosity
 conductivity_model = air_const_prandtl_conductivity
 monitor_vars = {heating_rate = heating_rate;}
 capture_shocks = true
-spectral_tol = spectral_tol/10
+spectral_tol = 1e-3
 vis_field_vars = vis_field_vars + art_visc_internal_expr
 
+shock_refinement_floor = 3.
+max_surf_elem_size = {huge}
+working_dir = {hexed_out_quarter2}
 $simulate
