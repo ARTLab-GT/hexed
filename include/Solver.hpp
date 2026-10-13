@@ -185,8 +185,18 @@ class Solver {
    * Result is written to `min_lts_dc_ratio` in the HIL namespace.
    */
   void compute_lts_constraints();
+
+  struct Is_physical_result {
+    double min_mass = huge;
+    double min_energy = huge;
+    double max_energy_ratio = 0;
+    double max_diss_diff = 0;
+    inline bool is_physical() const {
+      return min_mass > 0 && min_energy >= 0 && max_energy_ratio < 1 && max_diss_diff < 1e3;
+    }
+  };
   //! \brief check whether flowfield is physically admissible (e.g. density and energy are positive)
-  bool is_physical();
+  Is_physical_result is_physical();
   //! \brief updates the aritificial viscosity coefficient based on smoothness of the flow variables
   //! \returns `true` iff the computed artificial viscosity is finite everywhere.
   bool update_art_visc_smoothness();

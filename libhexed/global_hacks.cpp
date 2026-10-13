@@ -1,5 +1,5 @@
-#ifdef HEXED_USE_GLOBAL_HACKS
 #include <hexed/global_hacks.hpp>
+#ifdef HEXED_USE_GLOBAL_HACKS
 
 namespace hexed::global_hacks {
 

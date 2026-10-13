@@ -499,7 +499,7 @@ As long as \ref max_roughness_plus is set to a reasonable value,
 `max_roughness_relative` will generally only be an active constraint when the skin friction vanishes
 (which is important to avoid singularities at stagnation/separation points when \ref local_roughness = \ref true).
 "}
-max_roughness_relative = 1e-3
+max_roughness_reynolds = 1e3
 
 {"
 The maximum allowable value of \f$ k_s^+ \f$ in adaptive determination of \ref surface_roughness .
