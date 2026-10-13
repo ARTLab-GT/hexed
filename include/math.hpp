@@ -20,6 +20,10 @@ inline double smooth_limit_abs(double value, double limit) {
   return std::isfinite(value) ? limit*std::tanh(value/limit) : 0.;
 }
 
+constexpr double replace_nan(double value, double replace_with) {
+  return std::isnan(value) ? replace_with : value;
+}
+
 //! \brief Specifies relative and absolute tolerances for comparing a value to truth data.
 struct Tolerance {
   double rel = 0.; //!< \brief %Tolerance relative to the magnitude of the truth value
