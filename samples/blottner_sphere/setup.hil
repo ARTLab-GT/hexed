@@ -26,7 +26,7 @@ monitor_vars = {heating_rate = heating_rate;}
 contour0 = {pos0 + 1e-8}
 contour1 = {pos1 - pos2}
 
-working_dir = {hexed_out_setup2}
+working_dir = {hexed_out_setup3}
 vis_field_vars = vis_field_vars + {uncertainy = uncertainty; snapping_problem = snapping_problem;}
 
 $setup

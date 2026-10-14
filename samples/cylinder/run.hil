@@ -7,6 +7,7 @@ extremal_bc01 = {pressure_outflow}
 extremal_bc11 = {nonpenetration}
 extremal_bc10 = {nonpenetration}
 shell {python3 make_geom.py}
+geom0 = {auto.csv}
 
 freestream_mach = 8.1
 freestream_pressure = 370.6
@@ -19,7 +20,5 @@ capture_shocks = true
 spectral_tol = 1e-3
 vis_field_vars = vis_field_vars + art_visc_internal_expr
 
-shock_refinement_floor = 3.
-max_surf_elem_size = {huge}
-working_dir = {hexed_out_quarter2}
+working_dir = {hexed_out}
 $simulate
