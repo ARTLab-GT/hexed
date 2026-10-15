@@ -16,7 +16,6 @@ namespace hexed {
  * - `$HOME/.local`
  */
 class Path {
-  std::filesystem::path _home;
   std::vector<std::filesystem::path> _paths;
 
   public:
