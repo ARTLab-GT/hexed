@@ -50,7 +50,7 @@ std::shared_ptr<Surface_geom> Case::_make_geom() {
       break;
     }
     HEXED_ASSERT(std::filesystem::exists(geom.value()),
-                 format_str(1000, "geometry file `%s` not found", geom->c_str()), assert::User_error)
+                 str_cat("Geometry file `", geom.value(), "` not found."), assert::User_error)
     if (world_rank() == 0) printers::info("  reading geometry file `", geom.value(), "`...");
     std::string ext = file_extension(geom.value());
     std::string without_ext(geom->begin(), geom->end() - ext.size() - 1);
