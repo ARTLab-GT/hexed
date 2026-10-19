@@ -38,9 +38,9 @@ bool is_eol(char c) {
 
 Iges_parser::Iges_parser(std::string file_name) : _param_delim{0}, _record_delim{0}, _entries(5), _line_map(5) {
   HEXED_ASSERT(std::filesystem::exists(file_name),
-               format_str(1000, "`%s` is not an existing file", file_name.c_str()));
+               format_str(1000, "`%s` is not an existing file", file_name.c_str()))
   std::string ext = file_extension(file_name);
-  HEXED_ASSERT(ext == "igs" || ext == "iges", "can only read IGES files");
+  HEXED_ASSERT(ext == "igs" || ext == "iges", "can only read IGES files")
   std::ifstream file(file_name, std::iostream::binary);
   std::vector<std::string> ent;
   std::string field;
@@ -52,7 +52,8 @@ Iges_parser::Iges_parser(std::string file_name) : _param_delim{0}, _record_delim
     {'T', terminate},
   };
   while (!file.eof()) {
-    HEXED_ASSERT(!file.fail() && !file.bad(), format_str(200, "error reading characters from IGES file: %lli %lli", (Int)file.get(), (Int)file.peek()));
+    HEXED_ASSERT(!file.fail() && !file.bad(),
+                 str_cat("Error reading characters from IGES file: ", (Int)file.get(), " ", (Int)file.peek()))
     char line [81];
     Int i_char = 0;
     do line[i_char] = file.get();
@@ -63,7 +64,7 @@ Iges_parser::Iges_parser(std::string file_name) : _param_delim{0}, _record_delim
       HEXED_ASSERT(i_char == 80, "line is shorter than 80 characters");
       HEXED_ASSERT(line[72] != 'C' && line[72] != 'B', "Only uncompressed ASCII IGES format is supported",
                    assert::Not_implemented_error)
-      HEXED_ASSERT(_section_chars.count(line[72]), format_str(100, "section character '%c' not recognized", line[72]));
+      HEXED_ASSERT(_section_chars.count(line[72]), str_cat("Section character '", line[72], "' not recognized"))
       Section_id sec = _section_chars[line[72]];
       _line_map[sec].push_back(_entries[sec].size());
       if (sec == start) {
@@ -76,7 +77,7 @@ Iges_parser::Iges_parser(std::string file_name) : _param_delim{0}, _record_delim
               _param_delim = ',';
               ++i;
             } else {
-              HEXED_ASSERT(line[0] == '1' && line[1] == 'H', "failed to identify parameter delimiter");
+              HEXED_ASSERT(line[0] == '1' && line[1] == 'H', "failed to identify parameter delimiter")
               _param_delim = line[i + 2];
               i += 4;
             }
@@ -87,14 +88,14 @@ Iges_parser::Iges_parser(std::string file_name) : _param_delim{0}, _record_delim
               _record_delim = ';';
               ++i;
             } else {
-              HEXED_ASSERT(line[i] == '1' && line[i + 1] == 'H', "failed to identify record delimiter");
+              HEXED_ASSERT(line[i] == '1' && line[i + 1] == 'H', "failed to identify record delimiter")
               _record_delim = line[i + 2];
-              HEXED_ASSERT(line[i + 3] == _param_delim, "no parameter delimiter after record delimiter specification");
+              HEXED_ASSERT(line[i + 3] == _param_delim, "no parameter delimiter after record delimiter specification")
               i += 4;
             }
             ent.emplace_back(1, _record_delim);
           }
-        } else HEXED_ASSERT(_param_delim && _record_delim, "parameter section before delimiter specification");
+        } else HEXED_ASSERT(_param_delim && _record_delim, "parameter section before delimiter specification")
         int h_count = 0;
         for (; i < 64 + 8*(sec == global); ++i) {
           if ((line[i] == _param_delim || line[i] == _record_delim) && !h_count) {

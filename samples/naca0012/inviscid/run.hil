@@ -2,7 +2,6 @@ n_dim = 2
 row_size = 6
 reference_length = 1.
 monitor_vars = {lift_coef = lift_coef;}
-shell {python3 ../make_geom.py}
 geom0 = {auto.csv}
 altitude = 0.
 freestream_mach = 0.3

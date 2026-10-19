@@ -5,7 +5,12 @@
 namespace hexed {
 
 Path::Path(path subdir)
-: _home{std::getenv("HOME")}, _paths{"/", "/local", "/usr", "/usr/local", _home, _home/".local"} {
+: _paths{"/", "/local", "/usr", "/usr/local"} {
+  const char* home = std::getenv("HOME");
+  if (home) {
+    _paths.emplace_back(home);
+    _paths.emplace_back(_paths.back()/".local");
+  }
   for (path& p : _paths) p /= subdir;
 }
 

@@ -19,10 +19,10 @@ for i in range(len(dir_names)):
         vd.point_data["angle"] = 180 - np.atan2(vd.point_data["position1"], vd.point_data["position0"])*180/np.pi
         #vd.plot("angle", "heat_flux", axes[0], color=f"tab:{colors[i]}")
         vd.plot("angle", "heat_flux", axes[0], color=colormaps["plasma"](j/len(iters)))
-        vd.plot("angle", "wall_spacing", axes[1], color=f"tab:{colors[i]}")
+        vd.plot("angle", "pressure", axes[1], color=colormaps["plasma"](j/len(iters)))
         #vd.plot("angle", "temperature", color=f"tab:{["blue", "orange"][i]}")
 axes[0].set_ylabel(r"Heat flux, W/m$^2$")
-axes[1].set_ylabel(r"Wall spacing, m")
+axes[1].set_ylabel(r"Pressure, Pa")
 axes[0].set_ylim(0, 2e5)
 #plt.ylabel(r"Temperature, K")
 for ax in axes:
