@@ -251,7 +251,7 @@ void hexed::Case::_create_heisenbergs() {
     };
     auto refine_isotropic = [&](std::string short_name, std::string long_name, bool bbox, bool newline) {
       if (_vari(str_cat("hexed_", short_name, "_refinement_done"))) return;
-      std::vector<std::string> crit_names {"_refine_if", "_unrefine_if"};
+      std::vector<std::string> crit_names {"_refine_if", "_coarsen_if"};
       std::vector<std::function<bool(Element&)>> crits;
       for (std::string crit : crit_names) {
         crits.emplace_back([this, crit, short_name](Element& elem) {
@@ -338,7 +338,7 @@ void hexed::Case::_create_heisenbergs() {
       for (int i_ref = _vari("hexed_meshing_sweep"), changed = 1;
            i_ref < _vari("max_final_refine_iters") && changed;) {
         if (world_rank() == 0) printers::info("Final refinement sweep ", i_ref, "... ");
-        crits = {_ref_crit("final_refine_if"), _ref_crit("final_unrefine_if")};
+        crits = {_ref_crit("final_refine_if"), _ref_crit("final_coarsen_if")};
         auto result = _solver().mesh().plan_adaptation(crits[0], crits[1], true, false);
         if (result.changed) {
           _solver().mesh().execute_adaptation();
@@ -381,57 +381,32 @@ void hexed::Case::_create_heisenbergs() {
   "*/
   _create_heisenberg<std::string>("adapt", true, [this]() {
     int iter = _vari("iteration");
-    bool allow_ref = _vari("allow_refinement");
-    if (iter < _vari("adapt_start_iter") || iter > _vari("adapt_stop_iter")
-        || (_vari("last_refine_iter") == 0 && !allow_ref)) return "";
     if (world_rank() == 0) {
-      printers::info("Performing uncertainty-based mesh adaptation (");
-      if (allow_ref) {
-        printers::info.print(true, false, "refinement allowed");
+      printers::info("Adapting mesh (");
+      if (_vari("resolution_refinement_allowed")) {
+        printers::info.print(true, false, "resolution refinement allowed");
         _input.inter.variables->assign("next_refine_residual",
                                        _vard("normalized_residual")*_vard("adapt_residual_factor"));
         _input.inter.variables->assign("last_refine_iter", iter);
       } else {
-        printers::info("only coarsening allowed");
+        printers::info("resolution refinement not allowed");
       }
       printers::info(")...");
     }
     _solver().compute_spectral_uncertainty();
-    double tol_factor = 1;
-    Mesh::Adaptation_result result;
-    if (allow_ref) {
-      while (true) {
-        _input.inter.variables->assign("hexed_tol_factor", tol_factor);
-        result = _solver().mesh().plan_adaptation(_ref_crit("adapt_refine_if"), _ref_crit("adapt_unrefine_if"),
-                                                  true, false);
-        if (tol_factor*_vard("general_tolerance")*std::min(_vard("spectral_tol"), _vard("flux_tol")) > 1e3) {
-          printers::warn.print(true, false,
-                               "\n  Only coarsening because excessive refinement could not be avoided "
-                               "without excessive tolerance.");
-          result = _solver().mesh().plan_adaptation([](Element&, int){return false;},
-                                                    _ref_crit("adapt_unrefine_if"), true, false);
-          break;
-        }
-        if (result.n_elements < _vard("max_n_elements")) {
-          break;
-        } else {
-          tol_factor *= 1.2;
-          printers::warn.print(true, false,
-                               "\n  Temporarily increasing refinement tolerance to "
-                               + to_string(tol_factor*_vard("general_tolerance"))
-                               + " to satisfy refinement constraints.");
-        }
-      }
-    } else {
-      result = _solver().mesh().plan_adaptation([](Element&, int){return false;}, _ref_crit("adapt_unrefine_if"),
-                                                true, false);
-    }
-    _input.inter.variables->assign("hexed_tol_factor", tol_factor);
+    auto result = _solver().mesh().plan_adaptation(_ref_crit("adapt_refine_if"), _ref_crit("adapt_coarsen_if"),
+                                                   true, false);
     if (result.changed) {
+      if (result.n_elements > _vard("max_n_elements")) {
+        printers::warn(true, false, "Warning:");
+        printers::warn(" refinement would exceed `max_n_elements`! Only coarsening instead.");
+        auto dummy_crit = [](Element&, int i_dim){return false;};
+        result = _solver().mesh().plan_adaptation(dummy_crit, _ref_crit("adapt_coarsen_if"), true, false);
+      }
       _solver().mesh().execute_adaptation();
     }
     _solver().calc_jacobian();
-    if (allow_ref) {
+    if (_vari("resolution_refinement_allowed")) {
       _input.inter.variables->assign<int>("n_refined", result.n_refine);
       if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
     }
@@ -442,44 +417,6 @@ void hexed::Case::_create_heisenbergs() {
     _solver().update_preti_iters();
     _solver().print_preti_iters();
     _input.synch_variables();
-    return "";
-  });
-
-  _create_heisenberg<std::string>("adapt_shock", true, [this]() {
-    if (world_rank() == 0) printers::info("Performing quick-response adaptation (artificial viscosity-based)...");
-    double shock_refinement_floor = _vard("shock_refinement_floor");
-    const Basis& basis = _solver().get_basis();
-    _solver().compute_spectral_uncertainty();
-    int n_dim = _vari("n_dim");
-    double refine_tol = _vard("spectral_tol")*_vard("general_tolerance");
-    double unref_tol = refine_tol/math::pow(2, _vari("row_size") - 1);
-    auto refine_if = [&] (Element& elem, int i_dim) {
-      bool result = elem.has_shock;
-      double shock_width = _solver().shock_width(elem.wall_distance());
-      result = result && elem.mean_shape(basis)[i_dim] > shock_refinement_floor*shock_width;
-      for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-        result = result && elem.spectral_uncert()[i_dim] > refine_tol;
-      }
-      return result;
-    };
-    auto unref_if = [&](Element& elem, int i_dim) {
-      bool result = !elem.has_shock;
-      for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
-        // refinement flickering is fine for shock refinement
-        result = result || elem.spectral_uncert()[i_dim] < unref_tol;
-      }
-      return result;
-    };
-    auto result = _solver().mesh().plan_adaptation(refine_if, unref_if, false, false);
-    if (result.changed) {
-      _solver().mesh().execute_adaptation();
-      _solver().calc_jacobian();
-    }
-    _solver().compute_residual(false);
-    _solver().update_preti_iters();
-    _solver().print_preti_iters();
-    _input.inter.variables->assign<int>("n_elements", result.n_elements);
-    if (world_rank() == 0) printers::info("done. ", result.n_elements, " elements\n");
     return "";
   });
 

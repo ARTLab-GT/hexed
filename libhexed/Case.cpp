@@ -138,7 +138,8 @@ void Case::_update_monitors() {
   sub.exec(_vars("monitor_vars"));
   double norm_res = _vard("normalized_residual");
   _log_residual_hist.add_sample(iter, std::log(norm_res));
-  bool allow_ref = iter > _vari("refine_start_iter");
+  bool allow_ref = iter > std::min(_vari("refine_start_iter"), _vari("adapt_start_iter"))
+                   && iter < _vari("adapt_stop_iter");
   if (_vari("automate_adapt_schedule")) {
     bool sufficient_drop = norm_res < _vard("next_refine_residual");
     double rst = _vard("residual_stagnation_tol");
@@ -146,7 +147,8 @@ void Case::_update_monitors() {
     bool converged = _vari("monitors_converged");
     allow_ref = allow_ref && (sufficient_drop || stagnated || converged);
   }
-  _input.inter.variables->assign<int>("allow_refinement", allow_ref);
+  _input.inter.variables->assign<int>("resolution_refinement_allowed", allow_ref);
+  _input.inter.variables->assign<int>("resolution_coarsening_allowed", true);
   for (Int i_monitor = -1; i_monitor < Int(_monitor_vars.size()); ++i_monitor) {
     auto& monitor = i_monitor >= 0 ? _monitors[i_monitor] : _log_residual_hist;
     std::string var_name = "log_normalized_residual";

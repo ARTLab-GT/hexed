@@ -305,9 +305,6 @@ adapt_iter = {
         case0 = {}
         case1 = {adapt}
         $$({case} + ($adapt_if))
-        case0 = {}
-        case1 = {adapt_shock}
-        $$({case} + (capture_shocks & iteration > print_freq & iteration%shock_adapt_freq < print_freq & iteration >= shock_adapt_start))
     }
     $$({case} + !!amr)
 }
@@ -326,17 +323,13 @@ setup_io = {
 
 set_ramping = {
     ramped = false
-    final_shock_adapt_freq = shock_adapt_freq
     max_safety = ramping_initial_safety
-    shock_adapt_freq = round(final_shock_adapt_freq*ramping_final_safety/max_safety)
     iterate = iterate + {
         case0 = {}
         case1 = {
             max_safety = max_safety*ramp_factor
-            shock_adapt_freq = round(final_shock_adapt_freq*ramping_final_safety/max_safety)
             case1 = {
                 max_safety = ramping_final_safety
-                shock_adapt_freq = final_shock_adapt_freq
                 ramped = true
                 print {Time step ramping complete. }
             }
