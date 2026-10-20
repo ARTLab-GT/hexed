@@ -224,7 +224,7 @@ Elements will be refined along a given dimension if, for any flow variable,
 the magnitude of the highest-order polynomial mode exceeds `spectral_tol` multiplied by the difference between
 the maximum and minimum values of that variable in the entire flowfield.
 "}
-spectral_tol = 1e-4
+spectral_tol = 3e-4
 
 {"
 Tolerance on the flux convergence for AMR criteria.
