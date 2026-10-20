@@ -345,8 +345,18 @@ void No_slip::apply_flux(Boundary_connection& con) {
   ghost_flux(params.n_dim + 2, end) = inside_flux(params.n_dim + 2, end);
 }
 
-void No_slip::apply_state_smear(Boundary_connection& con) {apply_state(con);}
-void No_slip::apply_flux_smear(Boundary_connection& con) {apply_flux(con);}
+void No_slip::apply_state_smear(Boundary_connection& con) {
+  // invert momentum and leave everything else untouched
+  Array<double> ghost_state = con.ghost().flow_state()(0);
+  ghost_state = con.inside().flow_state()(0);
+  ghost_state(0, con.ghost().storage_params().n_dim) *= -1;
+}
+void No_slip::apply_flux_smear(Boundary_connection& con) {
+  // invert everything except momentum
+  Array<double> ghost_flux = con.ghost().flow_state()(1);
+  ghost_flux = con.inside().flow_state()(1);
+  ghost_flux(con.ghost().storage_params().n_dim, end) *= -1;
+}
 
 void No_slip::apply_advection(Boundary_connection& con, int i_offset) {
   auto params = con.ghost().storage_params();
