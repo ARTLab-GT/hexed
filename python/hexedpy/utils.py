@@ -182,17 +182,18 @@ class History_plot:
         exists = [os.path.exists(f) for f in file_names]
         assert sum(exists) < 2, "Both serial and parallel outputs present."
         if sum(exists) < 1: return
-        with open(file_names[exists[1]], "rb") as output_file:
-            time = int(output_file.readline().decode("utf-8").split("(")[-1].split(" ")[0])
-            if time > self._time:
-                if self._time > 0:
-                    self._data = self._data.loc[[], :]
-                    self._set_lims()
-                self._time = time
-                self._file_position = 0
-            output_file.seek(self._file_position)
-            self._lines += [line.decode("utf-8") for line in output_file.readlines()]
-            self._file_position = output_file.tell()
+        with open(self._directory + "log_rank0.txt", "rb") as log_file:
+            start_time = int(log_file.readline().decode("utf-8").split("(")[-1].split(" ")[0])
+            with open(file_names[exists[1]], "rb") as output_file:
+                if start_time > self._time:
+                    if self._time > 0:
+                        self._data = self._data.loc[[], :]
+                        self._set_lims()
+                    self._time = start_time
+                    self._file_position = 0
+                output_file.seek(self._file_position)
+                self._lines += [line.decode("utf-8") for line in output_file.readlines()]
+                self._file_position = output_file.tell()
 
     def __init__(self, directory = "hexed_out", interval = 2.):
         r"""! \brief creates and shows an animated history plot

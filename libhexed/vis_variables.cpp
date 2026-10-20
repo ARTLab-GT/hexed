@@ -32,6 +32,7 @@ void element(Namespace& space, Element& elem) {
   Array<double> bbox({2, 3});
   bbox(0) = huge;
   bbox(1) = -huge;
+  double sum_wd = 0;
   for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
     Mat<3> pos = elem.shape().vertex(i_vert).point({});
     for (int minmax : {0, 1}) {
@@ -39,7 +40,9 @@ void element(Namespace& space, Element& elem) {
         bbox(minmax)[i_dim] = math::extreme(minmax, bbox(minmax)[i_dim], pos(i_dim));
       }
     }
+    sum_wd += elem.shape().vertex(i_vert).wall_distance;
   }
+  space.assign("average_wd", sum_wd/params.n_vertices());
   for (int i_dim = 0; i_dim < 3; ++i_dim) {
     space.assign(str_cat("center", i_dim), center(i_dim));
     for (int minmax : {0, 1}) {
