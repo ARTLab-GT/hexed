@@ -161,11 +161,6 @@ class Thermal_equilibrium : public Thermal_bc {
  * or the internal energy about a given value.
  */
 class No_slip : public Flow_bc {
-  double _coercion;
-  std::shared_ptr<Thermal_bc> _thermal;
-  Transport_model _viscosity;
-  Turbulence_model _turb;
-  double _heat_rat;
   public:
   No_slip(std::shared_ptr<Thermal_bc>, double heat_rat,
           Transport_model viscosity, Turbulence_model, double heat_flux_coercion = 2.);
@@ -178,6 +173,14 @@ class No_slip : public Flow_bc {
   inline int n_prescribed(int n_dim) const override {return n_dim + 1;}
   void set_prescribed(Interpreter&, Boundary_connection&) override;
   bool smooth() const override {return true;}
+  private:
+  void _apply_state(Boundary_connection&, bool real_turbulence);
+  void _apply_flux(Boundary_connection&, bool real_turbulence);
+  double _coercion;
+  std::shared_ptr<Thermal_bc> _thermal;
+  Transport_model _viscosity;
+  Turbulence_model _turb;
+  double _heat_rat;
 };
 
 //! \brief Mostly used for testing, but you can maybe get away with it for supersonic outlets.
