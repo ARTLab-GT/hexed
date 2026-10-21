@@ -1804,9 +1804,9 @@ bool Solver::fix_nonphysical() {
     printers::warn(message, "\n");
   }
   compute_write_face(_kernel_mesh());
-  int n_inner = 10;
+  int n_inner = 100;
   for (int iter = 0, n_iters = std::numeric_limits<int>::max(); iter < n_iters; iter += n_inner) {
-    if (iter >= 10'000) {
+    if (iter >= 100'000) {
       HEXED_THROW(str_cat("Failed to fix nonphysical state in ", iter, " iterations."), assert::Numerical_exception)
     }
     auto is_phys = is_physical();
