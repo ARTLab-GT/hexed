@@ -147,8 +147,7 @@ void Case::_update_monitors() {
     bool converged = _vari("monitors_converged");
     allow_ref = allow_ref && (sufficient_drop || stagnated || converged);
   }
-  _input.inter.variables->assign<int>("resolution_refinement_allowed", allow_ref);
-  _input.inter.variables->assign<int>("resolution_coarsening_allowed", true);
+  _input.inter.variables->assign<int>("hexed_resolution_refinement_allowed", allow_ref);
   for (Int i_monitor = -1; i_monitor < Int(_monitor_vars.size()); ++i_monitor) {
     auto& monitor = i_monitor >= 0 ? _monitors[i_monitor] : _log_residual_hist;
     std::string var_name = "log_normalized_residual";

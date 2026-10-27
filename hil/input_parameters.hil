@@ -603,11 +603,10 @@ final_coarsen_if = {(!has_wall & (ref_level > init_ref_level))}
 {"Maximum allowed ratio of element size to shock capturing width allowed in an element with a shock"}
 shock_size_ratio = 1.5
 
-adapt_refine_if = {($resolution_refine_if) | ($shock_refine_if)}
-adapt_coarsen_if = {($resolution_coarsen_if) & ($shock_coarsen_if)}
+adapt_refine_if = {((hexed_resolution_refinement_allowed | ($shock_refine_if)) & ($resolution_refine_if))}
+adapt_coarsen_if = {($resolution_coarsen_if)}
 resolution_refine_if = {(
-    resolution_refinement_allowed
-    & !has_sharp_extremal_bc
+    !has_sharp_extremal_bc
     & $({mean_shape} + i_dim) > ($min_elem_size)*($size_tolerance)
     & (viscosity_model == {} | $({mean_shape} + i_dim)*reynolds_per_length > 2*min_cell_reynolds*$size_tolerance)
     & (
@@ -616,20 +615,18 @@ resolution_refine_if = {(
     )
 )}
 resolution_coarsen_if = {(
-    resolution_coarsening_allowed
-    & $({aniso_ref_level} + i_dim) > init_ref_level
+    $({aniso_ref_level} + i_dim) > init_ref_level
     & $({spectral_uncertainty} + i_dim) < spectral_tol*general_tolerance*.5^(row_size - 1)
     & !(has_wall & i_dim == wall_dimension & flux_uncertainty > flux_tol*general_tolerance*.5^(row_size - 2))
 )}
 shock_width_expr = {(average_wd*shock_width_growth*shock_width_growth_far*(shock_width_far_dist + average_wd)/(average_wd*shock_width_growth + shock_width_growth_far*(shock_width_far_dist + average_wd)))}
 shock_refine_if = {(has_shock & $({mean_shape} + i_dim) > shock_size_ratio*($shock_width_expr))}
-shock_coarsen_if = {(!has_shock)}
 
 {"The minimum ratio of the element size to the shock capturing width in \ref shock_adapt_freq "shock refinement"."}
 shock_refinement_floor = 1.5
 {"For the purpose of shock refinement, elements will be considered to have shocks if their artificial viscosity forcing
 exceeds `shock_refinement_threshold` times the local shock capturing width times the local flow speed."}
-shock_refinement_threshold = 3e-2
+shock_refinement_threshold = 1e-2
 
 adapt_residual_factor = .5
 residual_stagnation_tol = 1e-2

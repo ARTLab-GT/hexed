@@ -383,13 +383,13 @@ void hexed::Case::_create_heisenbergs() {
     int iter = _vari("iteration");
     if (world_rank() == 0) {
       printers::info("Adapting mesh (");
-      if (_vari("resolution_refinement_allowed")) {
-        printers::info.print(true, false, "resolution refinement allowed");
+      if (_vari("hexed_resolution_refinement_allowed")) {
+        printers::info.print(true, false, "refinement allowed everywhere");
         _input.inter.variables->assign("next_refine_residual",
                                        _vard("normalized_residual")*_vard("adapt_residual_factor"));
         _input.inter.variables->assign("last_refine_iter", iter);
       } else {
-        printers::info("resolution refinement not allowed");
+        printers::info("refinement only allowed at shocks");
       }
       printers::info(")...");
     }
@@ -406,7 +406,7 @@ void hexed::Case::_create_heisenbergs() {
       _solver().mesh().execute_adaptation();
     }
     _solver().calc_jacobian();
-    if (_vari("resolution_refinement_allowed")) {
+    if (_vari("hexed_resolution_refinement_allowed")) {
       _input.inter.variables->assign<int>("n_refined", result.n_refine);
       if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
     }
