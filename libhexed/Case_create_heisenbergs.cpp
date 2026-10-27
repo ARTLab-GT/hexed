@@ -156,9 +156,12 @@ void hexed::Case::_create_heisenbergs() {
         _input.inter.variables->assign("reynolds_per_length", rpl);
         double min_shock_width = _vard("min_wall_shock_width_reynolds")/rpl;
         _input.inter.variables->assign("wall_shock_width", std::max(_vard("wall_shock_width"), min_shock_width));
+        _input.inter.variables->assign("combined_mws",
+                                       std::min(_vard("max_wall_spacing"), _vard("max_wall_reynolds")/rpl));
       } else {
         _input.inter.variables->assign("reynolds_per_length", huge);
         _input.inter.variables->assign("reynolds", huge);
+        _input.inter.variables->assign("combined_mws", _vard("max_wall_spacing"));
       }
       double stke = 0.;
       double turb_diss = 0.;
