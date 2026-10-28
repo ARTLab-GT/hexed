@@ -974,21 +974,15 @@ bool Solver::update_art_visc_smoothness() {
                              *_namespace->get<double>("freestream" + std::to_string(nd)));
   double resid = 0;
   Mat<> qpoint_weights = math::pow_outer(basis.node_weights(), nd);
-  double thresh = _namespace->get<double>("shock_refinement_threshold");
   int is_ok = true;
   #if !HEXED_USE_MPI
   #pragma omp parallel for reduction(+:resid) reduction(&:is_ok)
   #endif
   for (int i_elem = 0; i_elem < elements.size(); ++i_elem) {
-    double* state = elements[i_elem].state();
     double* av = elements[i_elem].bulk_av_coef();
     double* forcing = elements[i_elem].art_visc_forcing();
     double* wall_dist = elements[i_elem].qpoint_wall_dist();
     double volume = math::pow(elements[i_elem].nominal_size(), nd);
-    double avg_av = 0;
-    double compare = 0;
-    double max_mach_sq = 0;
-    double min_int_ener = huge;
     for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
       double l = shock_width(wall_dist[i_qpoint]);
       double f = mult*forcing[i_qpoint];
@@ -996,28 +990,16 @@ bool Solver::update_art_visc_smoothness() {
       resid += math::pow(av[i_qpoint] - new_av, 2)*qpoint_weights(i_qpoint)*volume;
       av[i_qpoint] = new_av < 1e3*us_max ? new_av : l*us_max;
       is_ok = is_ok && new_av < 1e3*us_max;
-      avg_av += av[i_qpoint]*qpoint_weights(i_qpoint);
-      double scale = std::sqrt(2*state[nd*nq + i_qpoint]*state[(nd + 1)*nq + i_qpoint]);
-      double mmtm_sq = 0;
-      for (int i_dim = 0; i_dim < nd; ++i_dim) {
-        mmtm_sq += state[i_dim*nq + i_qpoint]*state[i_dim*nq + i_qpoint];
-      }
-      compare = std::max(compare, l*std::sqrt(mmtm_sq + .01*scale));
-      double veloc_sq = mmtm_sq/math::pow(state[nd*nq + i_qpoint], 2);
-      const double heat_rat = 1.4;
-      double int_ener = state[(nd + 1)*nq + i_qpoint]/state[nd*nq + i_qpoint] - .5*veloc_sq;
-      min_int_ener = std::isfinite(int_ener) ? std::min(min_int_ener, int_ener) : -1.;
-      double mach_sq = veloc_sq/(heat_rat*(heat_rat - 1.)*int_ener);
-      max_mach_sq = std::isfinite(mach_sq) ? std::max(mach_sq, max_mach_sq) : max_mach_sq;
     }
-    //elements[i_elem].has_shock = (min_int_ener > 0) ? (avg_av > thresh*compare && max_mach_sq > .9) : true;
   }
   _namespace->assign("art_visc_residual", std::sqrt(resid));
   // update the face state
   compute_write_face(_kernel_mesh());
   #if HEXED_USE_MPI
-  int send_buf = is_ok;
-  MPI_Allreduce(&send_buf, &is_ok, 1, MPI_INT, MPI_LAND, MPI_COMM_WORLD);
+  int ok_buf = is_ok;
+  MPI_Allreduce(&ok_buf, &is_ok, 1, MPI_INT, MPI_LAND, MPI_COMM_WORLD);
+  double resid_buf = resid;
+  MPI_Allreduce(&resid_buf, &resid, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   #endif
   return is_ok;
 }
