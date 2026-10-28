@@ -77,14 +77,6 @@ To accomplish this, set \ref adaptive_roughness to \ref false and \ref surface_r
 "}
 roughness_per_spacing = sqrt(4e4*0.0708/60.)
 
-{"\variable allow_refinement
-Created by the solver to indicate whether AMR sweeps are currently allowed to perform refinement.
-If \ref false, then they are only allowed to coarsen.
-This avoids a vicious cycle where transient noise in the flow field causes the mesh to be locally refined,
-which slows down convergence and increases the probability that the noise will persist on the next AMR sweep.
-This is determined automatically based on the residual history.
-"}
-
 {"The current iteration number."}
 iteration = 0
 
@@ -104,7 +96,6 @@ has_geometry = false
 {"The number of elements currently in the mesh (including all MPI ranks)"}
 n_elements = 0
 
-allow_refinement = false
 extremal_bc_is_smooth00 = 0
 extremal_bc_is_smooth01 = 0
 extremal_bc_is_smooth10 = 0

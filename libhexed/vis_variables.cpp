@@ -59,7 +59,7 @@ void element(Namespace& space, Element& elem) {
     space.assign("flux_uncertainty", elem.flux_uncert);
     space.assign<int>(str_cat("sharp", i_dim), elem.is_sharp(i_dim));
     space.assign(str_cat("mean_shape", i_dim), i_dim < params.n_dim ? mean_shape[i_dim] : 0.);
-    space.assign(str_cat("floor", i_dim), i_dim < params.n_dim ? elem.refinement_floor()[i_dim] : 0);
+    space.assign(str_cat("resolution_drl", i_dim), i_dim < params.n_dim ? elem.resolution_drl()[i_dim] : 0);
   }
   space.assign("max_bulk_art_visc", Array<double>({params.n_qpoint()}, elem.bulk_av_coef()).extreme(1));
   space.assign<int>("has_shock", elem.has_shock);

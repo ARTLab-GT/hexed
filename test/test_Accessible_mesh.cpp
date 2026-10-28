@@ -125,7 +125,7 @@ TEST_CASE("mesh I/O") {
       mesh.set_geometry(geom);
       mesh.set_surface(std::make_shared<hexed::Nonpenetration>(), hexed::Mat<2>{0.101, 0.201});
       mesh.plan_adaptation([](hexed::Element& elem, int i_dim){return elem.has_wall();},
-                           [](hexed::Element&, int){return false;}, true, false);
+                           [](hexed::Element&, int){return false;}, false);
       mesh.execute_adaptation();
       REQUIRE(mesh.categorized_elements(0).size() == 6);
       REQUIRE(mesh.categorized_elements(1).size() == 13);

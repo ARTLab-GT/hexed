@@ -773,6 +773,9 @@ void Solver::initialize(std::string(expr)) {
     if (_time_scheme != explicit_unsteady) {
       Array<double>({params.n_var, nq}, elem.stage(2 + elem.deformed())) = state;
     }
+    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+      elem.resolution_drl()[i_dim] = elem.tree->anisotropic_refinement_level()[i_dim];
+    }
   }
   init_art_visc();
   if (is_implicit(_time_scheme)) _init_stage_storage(0);
@@ -1651,6 +1654,28 @@ void Solver::compute_spectral_uncertainty() {
     }
     stopwatch["residual computation"].work_units_completed += elems.size();
     stopwatch["uncertainty estimation"].start();
+  }
+  std::string crit_names [2] {"coarsen", "refine"};
+  bool allow_ref = _namespace->get<int>("hexed_resolution_refinement_allowed");
+  Interpreter inter = _interpreter();
+  #if !HEXED_USE_MPI
+  #pragma omp parallel for
+  #endif
+  for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+    Element& elem = elems[i_elem];
+    Array<int> drl = elem.resolution_drl();
+    Array<int> arl = elem.tree->anisotropic_refinement_level();
+    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+      auto sub = inter.make_sub();
+      vis_variables::element(*sub.variables, elem);
+      sub.variables->assign("i_dim", i_dim);
+      for (int i_coarsen_refine = 0; i_coarsen_refine < 1 + allow_ref; ++i_coarsen_refine) {
+        sub.exec(str_cat("return = ($resolution_", crit_names[i_coarsen_refine], "_if)"));
+        if (sub.variables->get<int>("return")) {
+          drl[i_dim] = math::extreme(i_coarsen_refine, drl[i_dim], arl[i_dim] + math::sign(i_coarsen_refine));
+        }
+      }
+    }
   }
   stopwatch["uncertainty estimation"].work_units_completed += elems.size();
 }

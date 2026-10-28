@@ -205,7 +205,7 @@ double Element::nominal_size() const {return tree.value().nominal_size();}
 double Element::nominal_shape(int i_dim) const {return tree.value().nominal_shape()[i_dim];}
 double Element::nominal_volume() const {return tree.value().nominal_shape().prod();}
 int Element::refinement_level() {return tree.value().refinement_level();}
-Array<int> Element::refinement_floor() {return _refinement_data();}
+Array<int> Element::resolution_drl() {return _refinement_data();}
 Array<Int> Element::nominal_position() {return tree.value().coordinates();}
 
 double Element::wall_distance() const {
