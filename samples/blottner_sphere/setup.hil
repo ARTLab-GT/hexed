@@ -23,8 +23,8 @@ thermal_bc = {temperature = wall_temperature}
 
 capture_shocks = true
 monitor_vars = {heating_rate = heating_rate;}
-contour0 = {pos0 + 1e-8}
-contour1 = {pos1 - pos2}
+contour0 = {pos1 - pos2}
+vis_field = false
 
 working_dir = {hexed_out_setup3_full}
 
