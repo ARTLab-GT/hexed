@@ -156,9 +156,12 @@ void hexed::Case::_create_heisenbergs() {
         _input.inter.variables->assign("reynolds_per_length", rpl);
         double min_shock_width = _vard("min_wall_shock_width_reynolds")/rpl;
         _input.inter.variables->assign("wall_shock_width", std::max(_vard("wall_shock_width"), min_shock_width));
+        _input.inter.variables->assign("combined_mws",
+                                       std::min(_vard("max_wall_spacing"), _vard("max_wall_reynolds")/rpl));
       } else {
         _input.inter.variables->assign("reynolds_per_length", huge);
         _input.inter.variables->assign("reynolds", huge);
+        _input.inter.variables->assign("combined_mws", _vard("max_wall_spacing"));
       }
       double stke = 0.;
       double turb_diss = 0.;
@@ -322,7 +325,7 @@ void hexed::Case::_create_heisenbergs() {
     };
     if (_vari("n_dim") == 3) {
       if (world_rank() == 0) printers::info("Smoothing refinement sweep... ");
-      auto result = _solver().mesh().plan_adaptation(crits[0], crits[1], true, false);
+      auto result = _solver().mesh().plan_adaptation(crits[0], crits[1], false);
       if (result.changed) {
         _solver().mesh().execute_adaptation();
         _solver().calc_jacobian();
@@ -339,7 +342,7 @@ void hexed::Case::_create_heisenbergs() {
            i_ref < _vari("max_final_refine_iters") && changed;) {
         if (world_rank() == 0) printers::info("Final refinement sweep ", i_ref, "... ");
         crits = {_ref_crit("final_refine_if"), _ref_crit("final_coarsen_if")};
-        auto result = _solver().mesh().plan_adaptation(crits[0], crits[1], true, false);
+        auto result = _solver().mesh().plan_adaptation(crits[0], crits[1], false);
         if (result.changed) {
           _solver().mesh().execute_adaptation();
           _solver().calc_jacobian();
@@ -381,32 +384,34 @@ void hexed::Case::_create_heisenbergs() {
   "*/
   _create_heisenberg<std::string>("adapt", true, [this]() {
     int iter = _vari("iteration");
+    bool allow_ref = _vari("hexed_resolution_refinement_allowed");
     if (world_rank() == 0) {
       printers::info("Adapting mesh (");
-      if (_vari("resolution_refinement_allowed")) {
-        printers::info.print(true, false, "resolution refinement allowed");
+      if (allow_ref) {
+        printers::info.print(true, false, "refinement allowed everywhere");
         _input.inter.variables->assign("next_refine_residual",
                                        _vard("normalized_residual")*_vard("adapt_residual_factor"));
         _input.inter.variables->assign("last_refine_iter", iter);
       } else {
-        printers::info("resolution refinement not allowed");
+        printers::info("refinement only allowed at shocks");
       }
       printers::info(")...");
     }
     _solver().compute_spectral_uncertainty();
+    _input.inter.variables->assign<int>("hexed_resolution_refinement_allowed", false);
     auto result = _solver().mesh().plan_adaptation(_ref_crit("adapt_refine_if"), _ref_crit("adapt_coarsen_if"),
-                                                   true, false);
+                                                   false);
     if (result.changed) {
       if (result.n_elements > _vard("max_n_elements")) {
         printers::warn(true, false, "Warning:");
         printers::warn(" refinement would exceed `max_n_elements`! Only coarsening instead.");
         auto dummy_crit = [](Element&, int i_dim){return false;};
-        result = _solver().mesh().plan_adaptation(dummy_crit, _ref_crit("adapt_coarsen_if"), true, false);
+        result = _solver().mesh().plan_adaptation(dummy_crit, _ref_crit("adapt_coarsen_if"), false);
       }
       _solver().mesh().execute_adaptation();
     }
     _solver().calc_jacobian();
-    if (_vari("resolution_refinement_allowed")) {
+    if (allow_ref) {
       _input.inter.variables->assign<int>("n_refined", result.n_refine);
       if (_vari("capture_shocks")) _solver().update_wall_dist(_vari("wall_dist_iters_update"));
     }
@@ -626,7 +631,6 @@ void hexed::Case::_create_heisenbergs() {
   _create_heisenberg<std::string>("compute_residuals", true, [this]() {
     _solver().compute_residual(false);
     if (!_vari("steady") && _vari("implicit")) _solver().compute_residual(true);
-    if (_vari("iteration") > 0) _solver().compute_spectral_uncertainty();
     return "";
   });
 

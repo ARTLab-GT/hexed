@@ -2529,7 +2529,7 @@ void Accessible_mesh::purge() {
 
 Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Element&, int)> refine_criterion,
                                                          std::function<bool(Element&, int)> unrefine_criterion,
-                                                         bool set_floor, bool force_smooth) {
+                                                         bool force_smooth) {
   Stopwatch_tree::Starter starter(_stopwatch["adapt"]["plan"]);
   ++_stopwatch["adapt"].work_units_completed;
   ++_stopwatch["adapt"]["plan"].work_units_completed;
@@ -2552,7 +2552,7 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
     }
     auto arl = elem.tree->anisotropic_refinement_level();
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-      if (unrefine_criterion(elem, i_dim) && !any_ref && (set_floor || arl[i_dim] > elem.refinement_floor()[i_dim])) {
+      if (unrefine_criterion(elem, i_dim) && !any_ref) {
         elem.tree->set_desired_refinement(i_dim, -1);
       }
     }
@@ -2655,14 +2655,6 @@ Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Elem
       p += des_ref;
       int arl = info->ref_level()[i_dim];
       new_inv_sz += std::pow(2., arl + des_ref);
-      if (set_floor) {
-        int& floor = elems[i_elem].refinement_floor()[i_dim];
-        if (des_ref > 0) {
-          floor = arl + des_ref;
-        } else {
-          floor = std::min(floor, arl + des_ref);
-        }
-      }
     }
     if (p < 0) n_coarsen += 1 - math::pow(2., p); // lose this element and add one shared with 2^p siblings
     if (p > 0) n_refine += math::pow(2., p) - 1; // add 2^p elements and lose this one
@@ -2723,7 +2715,7 @@ void Accessible_mesh::execute_adaptation() {
       if (new_elem->record != 3 || elem.record != 2) {
         new_elem->record = 3;
         elem.record = 2;
-        new_elem->refinement_floor() = elem.refinement_floor();
+        new_elem->resolution_drl() = elem.resolution_drl();
         new_elem->has_shock = new_elem->has_shock || elem.has_shock;
         new_elem->adjoint() += elem.adjoint()*math::pow(.5, n_unref);
         Array<double> state = elem.numeric_state().copy();
@@ -3022,7 +3014,7 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
   Int n_after = elems.size();
   #pragma omp parallel for
   for (int i_elem = 0; i_elem < n_after; ++i_elem) {
-    elems[i_elem].refinement_floor() = elems[i_elem].tree->anisotropic_refinement_level();
+    elems[i_elem].resolution_drl() = elems[i_elem].tree->anisotropic_refinement_level();
     elems[i_elem].has_surface = false;
     if (surf_geom.use_count()) {
       Tree* t = elems[i_elem].tree.get();
@@ -3173,7 +3165,7 @@ void Accessible_mesh::write(std::string name) {
       auto& elem = elem_view[i_elem];
       hdf5_utils::write(elem_dset, i_elem, 0, elem.tree->total_index());
       for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-        hdf5_utils::write<Int>(elem_dset, i_elem, 1 + i_dim, elem.refinement_floor()[i_dim]);
+        hdf5_utils::write<Int>(elem_dset, i_elem, 1 + i_dim, elem.resolution_drl()[i_dim]);
       }
       if (is_def) {
         std::array<std::vector<double>, 2> corners;
@@ -3327,7 +3319,7 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
         elem.create_shape(_blocks);
         elem.record = 0;
         for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-          elem.refinement_floor()[i_dim] = hdf5_utils::read<Int>(elem_dset, i_elem, 1 + i_dim);
+          elem.resolution_drl()[i_dim] = hdf5_utils::read<Int>(elem_dset, i_elem, 1 + i_dim);
         }
         if (is_def) {
           Int fake_shape = hdf5_utils::read<Int>(elem_dset, i_elem, 1 + params.n_dim);
@@ -3604,7 +3596,7 @@ void Accessible_mesh::balance_load(int n_target_procs) {
           elem.record = 0;
         } else {
           Array<int> data_light({params.n_dim + 4});
-          data_light(0, params.n_dim) = elem.refinement_floor();
+          data_light(0, params.n_dim) = elem.resolution_drl();
           data_light[params.n_dim] = elem.deformed();
           data_light[params.n_dim + 1] = elem.mask();
           data_light[params.n_dim + 2] = elem.active_shape().boundary_face();
@@ -3692,7 +3684,7 @@ void Accessible_mesh::balance_load(int n_target_procs) {
         Element& elem = _add_element(elem_tree, data_light[params.n_dim]);
         elem.set_mask(data_light[params.n_dim + 1]);
         elem.record = 0;
-        elem.refinement_floor() = data_light(0, params.n_dim);
+        elem.resolution_drl() = data_light(0, params.n_dim);
         elem.has_shock = data_light[params.n_dim + 3];
         MPI_Recv(elem.state(), elem.data_size(), MPI_DOUBLE, send_rank, tag::send_elem, MPI_COMM_WORLD,
                  MPI_STATUS_IGNORE);

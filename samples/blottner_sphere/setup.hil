@@ -3,6 +3,7 @@ reference_length = .0635
 reference_area = pi*reference_length^2
 domain_size = 40*reference_length
 domain_center0 = -20*reference_length
+domain_center1 =  20*reference_length
 domain_center2 =  20*reference_length
 flood_fill_start0 = -17.*reference_length
 flood_fill_start1 =  17.*reference_length
@@ -10,7 +11,7 @@ flood_fill_start2 =  17.*reference_length
 extremal_bc20 = {nonpenetration}
 extremal_bc10 = {nonpenetration}
 extremal_bc01 = {pressure_outflow}
-geom0 = {half.iges}
+geom0 = {quarter.iges}
 
 freestream_temperature = 136.1*rankine
 viscosity_model = air_viscosity
@@ -22,9 +23,9 @@ thermal_bc = {temperature = wall_temperature}
 
 capture_shocks = true
 monitor_vars = {heating_rate = heating_rate;}
-contour0 = {pos0 + 1e-8}
-contour1 = {pos1 - pos2}
+contour0 = {pos1 - pos2}
+vis_field = false
 
-working_dir = {hexed_out_setup_half}
+working_dir = {hexed_out_setup3_full}
 
 $setup

@@ -285,68 +285,19 @@ double Thermal_equilibrium::ghost_heat_flux(Mat<> scalar_state, double) {
 }
 
 void No_slip::apply_state(Boundary_connection& con) {
-  auto params = con.ghost().storage_params();
-  const int nfq = params.n_qpoint()/params.row_size;
-  Array<double> ghost_state = con.ghost().flow_state()(0);
-  Array<double> inside_state = con.inside().flow_state()(0);
-  Array<double> state_cache = con.state_cache();
-  Array<double> presc = con.prescribed_data();
-  int nd = params.n_dim;
-  // set ghost state
-  // momentum
-  for (int i_dim = 0; i_dim < nd; ++i_dim) {
-    ghost_state(i_dim) = 2.*presc(i_dim)*inside_state(nd) - inside_state(i_dim);
-  }
-  // density
-  ghost_state(nd) = inside_state(nd);
-  // energy
-  for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
-    double mass = std::abs(inside_state(nd)[i_qpoint]);
-    double energy = inside_state(nd + 1)[i_qpoint];
-    double ghost_energy = std::max(0., _thermal->ghost_energy(Mat<2>{mass, energy}));
-    if (ghost_energy < energy) ghost_energy *= ghost_energy/energy;
-    else ghost_energy += ghost_energy - energy;
-    ghost_state(nd + 1)[i_qpoint] = ghost_energy;
-    if (_turb == k_omega) {
-      ghost_state(nd + 2)[i_qpoint] = -inside_state(nd + 2)[i_qpoint]; // set turbulent kinetic energy to 0
-      // set turbulent dissipation to precomputed value
-      double inside_diss = inside_state(params.n_dim + 3)[i_qpoint];
-      ghost_state(nd + 3)[i_qpoint] = 2*presc(nd)[i_qpoint] - inside_diss;
-    }
-  }
-  // prime `state_cache` with average state for use in emissivity BC
-  state_cache = (ghost_state + inside_state)/2.;
+  _apply_state(con, true);
 }
 
 void No_slip::apply_flux(Boundary_connection& con) {
-  auto params = con.ghost().storage_params();
-  const int nfq = params.n_qpoint()/params.row_size;
-  Array<double> ghost_flux = con.ghost().flow_state()(1);
-  Array<double> inside_flux = con.inside().flow_state()(1);
-  Array<double> normal = con.normal();
-  Array<double> state_cache = con.state_cache();
-  // set momentum and mass flux (pretty straightforward)
-  ghost_flux(0, params.n_dim) = inside_flux(0, params.n_dim);
-  ghost_flux(params.n_dim) = -inside_flux(params.n_dim);
-  // set energy flux depending on thermal boundary condition
-  for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
-    double nrml = 0;
-    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-      nrml += normal(i_dim)[i_qpoint]*normal(i_dim)[i_qpoint];
-    }
-    nrml = std::sqrt(nrml);
-    int flux_sign = 2*con.inside().sign() - 1;
-    double inside_ener = inside_flux(params.n_dim + 1)[i_qpoint];
-    Mat<2> scalar_state = state_cache(params.n_dim, params.n_dim + 2).column(i_qpoint).vector();
-    double ghost_heat = _thermal->ghost_heat_flux(scalar_state, inside_ener*flux_sign/nrml);
-    ghost_flux(params.n_dim + 1)[i_qpoint] = _coercion*(nrml*flux_sign*ghost_heat - inside_ener) + inside_ener;
-  }
-  // set turbulence variables
-  ghost_flux(params.n_dim + 2, end) = inside_flux(params.n_dim + 2, end);
+  _apply_flux(con, true);
 }
 
-void No_slip::apply_state_smear(Boundary_connection& con) {apply_state(con);}
-void No_slip::apply_flux_smear(Boundary_connection& con) {apply_flux(con);}
+void No_slip::apply_state_smear(Boundary_connection& con) {
+  _apply_state(con, false);
+}
+void No_slip::apply_flux_smear(Boundary_connection& con) {
+  _apply_flux(con, false);
+}
 
 void No_slip::apply_advection(Boundary_connection& con, int i_offset) {
   auto params = con.ghost().storage_params();
@@ -402,6 +353,72 @@ void No_slip::set_prescribed(Interpreter& inter, Boundary_connection& con) {
       data(nd) = inter.variables->get<double>("hexed_surface_roughness");
     }
   }
+}
+
+void No_slip::_apply_state(Boundary_connection& con, bool real_turbulence) {
+  auto params = con.ghost().storage_params();
+  const int nfq = params.n_qpoint()/params.row_size;
+  Array<double> ghost_state = con.ghost().flow_state()(0);
+  Array<double> inside_state = con.inside().flow_state()(0);
+  Array<double> state_cache = con.state_cache();
+  Array<double> presc = con.prescribed_data();
+  int nd = params.n_dim;
+  // set ghost state
+  // momentum
+  for (int i_dim = 0; i_dim < nd; ++i_dim) {
+    ghost_state(i_dim) = 2.*presc(i_dim)*inside_state(nd) - inside_state(i_dim);
+  }
+  // density
+  ghost_state(nd) = inside_state(nd);
+  // energy/turbulence
+  for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
+    double mass = std::abs(inside_state(nd)[i_qpoint]);
+    double energy = inside_state(nd + 1)[i_qpoint];
+    double ghost_energy = std::max(0., _thermal->ghost_energy(Mat<2>{mass, energy}));
+    if (ghost_energy < energy) ghost_energy *= ghost_energy/energy;
+    else ghost_energy += ghost_energy - energy;
+    ghost_state(nd + 1)[i_qpoint] = ghost_energy;
+    if (_turb == k_omega) {
+      if (real_turbulence) {
+        ghost_state(nd + 2)[i_qpoint] = -inside_state(nd + 2)[i_qpoint]; // set turbulent kinetic energy to 0
+        // set turbulent dissipation to precomputed value
+        double inside_diss = inside_state(params.n_dim + 3)[i_qpoint];
+        ghost_state(nd + 3)[i_qpoint] = 2*presc(nd)[i_qpoint] - inside_diss;
+      } else {
+        // don't constrain turbulent variables
+        ghost_state(nd + 2, end) = inside_state(nd + 2, end);
+      }
+    }
+  }
+  // prime `state_cache` with average state for use in emissivity BC
+  state_cache = (ghost_state + inside_state)/2.;
+}
+
+void No_slip::_apply_flux(Boundary_connection& con, bool real_turbulence) {
+  auto params = con.ghost().storage_params();
+  const int nfq = params.n_qpoint()/params.row_size;
+  Array<double> ghost_flux = con.ghost().flow_state()(1);
+  Array<double> inside_flux = con.inside().flow_state()(1);
+  Array<double> normal = con.normal();
+  Array<double> state_cache = con.state_cache();
+  // set momentum and mass flux (pretty straightforward)
+  ghost_flux(0, params.n_dim) = inside_flux(0, params.n_dim);
+  ghost_flux(params.n_dim) = -inside_flux(params.n_dim);
+  // set energy flux depending on thermal boundary condition
+  for (int i_qpoint = 0; i_qpoint < nfq; ++i_qpoint) {
+    double nrml = 0;
+    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+      nrml += normal(i_dim)[i_qpoint]*normal(i_dim)[i_qpoint];
+    }
+    nrml = std::sqrt(nrml);
+    int flux_sign = 2*con.inside().sign() - 1;
+    double inside_ener = inside_flux(params.n_dim + 1)[i_qpoint];
+    Mat<2> scalar_state = state_cache(params.n_dim, params.n_dim + 2).column(i_qpoint).vector();
+    double ghost_heat = _thermal->ghost_heat_flux(scalar_state, inside_ener*flux_sign/nrml);
+    ghost_flux(params.n_dim + 1)[i_qpoint] = _coercion*(nrml*flux_sign*ghost_heat - inside_ener) + inside_ener;
+  }
+  // Set turbulence variables (if not `real_turbulence`, set flux to 0. Otherwise don't constrain.
+  ghost_flux(params.n_dim + 2, end) = double(math::sign(real_turbulence))*inside_flux(params.n_dim + 2, end);
 }
 
 void Copy::apply_state(Boundary_connection& con) {

@@ -77,7 +77,7 @@ class Element : public Kernel_element, public Mortal {
   double nominal_shape(int i_dim) const override;
   double nominal_volume() const;
   int refinement_level();
-  Array<int> refinement_floor();
+  Array<int> resolution_drl();
   Array<Int> nominal_position();
   double wall_distance() const; //!< \brief The distance from the farthest vertex to the wall.
   int wall_dimension();

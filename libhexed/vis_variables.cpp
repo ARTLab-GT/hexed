@@ -33,6 +33,7 @@ void element(Namespace& space, Element& elem) {
   bbox(0) = huge;
   bbox(1) = -huge;
   double sum_wd = 0;
+  double min_wd = huge;
   for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
     Mat<3> pos = elem.shape().vertex(i_vert).point({});
     for (int minmax : {0, 1}) {
@@ -40,9 +41,12 @@ void element(Namespace& space, Element& elem) {
         bbox(minmax)[i_dim] = math::extreme(minmax, bbox(minmax)[i_dim], pos(i_dim));
       }
     }
-    sum_wd += elem.shape().vertex(i_vert).wall_distance;
+    double wall_dist = elem.shape().vertex(i_vert).wall_distance;
+    sum_wd += wall_dist;
+    min_wd = std::min(min_wd, wall_dist);
   }
   space.assign("average_wd", sum_wd/params.n_vertices());
+  space.assign("nearest_vert", min_wd);
   for (int i_dim = 0; i_dim < 3; ++i_dim) {
     space.assign(str_cat("center", i_dim), center(i_dim));
     for (int minmax : {0, 1}) {
@@ -55,7 +59,7 @@ void element(Namespace& space, Element& elem) {
     space.assign("flux_uncertainty", elem.flux_uncert);
     space.assign<int>(str_cat("sharp", i_dim), elem.is_sharp(i_dim));
     space.assign(str_cat("mean_shape", i_dim), i_dim < params.n_dim ? mean_shape[i_dim] : 0.);
-    space.assign(str_cat("floor", i_dim), i_dim < params.n_dim ? elem.refinement_floor()[i_dim] : 0);
+    space.assign(str_cat("resolution_drl", i_dim), i_dim < params.n_dim ? elem.resolution_drl()[i_dim] : 0);
   }
   space.assign("max_bulk_art_visc", Array<double>({params.n_qpoint()}, elem.bulk_av_coef()).extreme(1));
   space.assign<int>("has_shock", elem.has_shock);
