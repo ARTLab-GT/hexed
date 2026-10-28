@@ -18,5 +18,5 @@ conductivity_model = air_const_prandtl_conductivity
 monitor_vars = {heating_rate = heating_rate;}
 capture_shocks = true
 
-working_dir = {hexed_out}
+vis_field_vars = vis_field_vars + {has_shock = has_shock;}
 $simulate

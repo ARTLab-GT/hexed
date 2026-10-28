@@ -1010,7 +1010,7 @@ bool Solver::update_art_visc_smoothness() {
       double mach_sq = veloc_sq/(heat_rat*(heat_rat - 1.)*int_ener);
       max_mach_sq = std::isfinite(mach_sq) ? std::max(mach_sq, max_mach_sq) : max_mach_sq;
     }
-    elements[i_elem].has_shock = (min_int_ener > 0) ? (avg_av > thresh*compare && max_mach_sq > .9) : true;
+    //elements[i_elem].has_shock = (min_int_ener > 0) ? (avg_av > thresh*compare && max_mach_sq > .9) : true;
   }
   _namespace->assign("art_visc_residual", std::sqrt(resid));
   // update the face state
@@ -1550,6 +1550,8 @@ void Solver::compute_spectral_uncertainty() {
   stopwatch["uncertainty estimation"]["smoothness"].start();
   Mat<dyn, dyn> orth = basis.orthogonal(params.row_size - 1).transpose()*basis.node_weights().asDiagonal();
   Mat<> weights = math::pow_outer(basis.node_weights(), params.n_dim - 1);
+  Mat<dyn, dyn> diff_mat = basis.diff_mat();
+  Mat<dyn, dyn> avg_diff = basis.node_weights().transpose()*basis.diff_mat();
   #if !HEXED_USE_MPI
   #pragma omp parallel for
   #endif
@@ -1565,6 +1567,41 @@ void Solver::compute_spectral_uncertainty() {
         double& elem_uncert = elem.spectral_uncert()[i_dim];
         elem_uncert = std::max(elem_uncert, std::sqrt(proj.dot(proj.cwiseProduct(weights)))/normalize);
       }
+    }
+    // detect shocks
+    Mat<> shock_direction(params.n_dim);
+    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+      shock_direction(i_dim) = math::dimension_matvec(avg_diff, state(params.n_dim).vector(), i_dim).dot(weights);
+    }
+    shock_direction.normalize();
+    Array<double> normal_mach({params.n_qpoint()});
+    double* ref_level_normals = elem.reference_level_normals();
+    for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) {
+      Mat<> momentum = state(0, params.n_dim).column(i_qpoint).vector();
+      double density = state(params.n_dim)[i_qpoint];
+      double energy = state(params.n_dim + 1)[i_qpoint] - .5*momentum.squaredNorm()/density;
+      const double heat_rat = 1.4;
+      Mat<dyn, dyn> rln(params.n_dim, params.n_dim);
+      if (elem.deformed()) {
+        for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+          for (int j_dim = 0; j_dim < params.n_dim; ++j_dim) {
+            rln(i_dim, j_dim) = ref_level_normals[(i_dim*params.n_dim + j_dim)*params.n_qpoint() + i_qpoint];
+          }
+        }
+      } else {
+        rln.setIdentity();
+      }
+      // determinant factor doesn't matter because of normalization
+      Mat<> shock_dir = (rln.transpose()*shock_direction).normalized();
+      normal_mach[i_qpoint] = momentum.dot(shock_dir)/std::sqrt(density*heat_rat*(heat_rat - 1)*energy);
+    }
+    Array<double> mach_grad = Array<double>::make_uniform({params.n_qpoint()}, 0.);
+    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+      mach_grad.vector() += math::dimension_matvec(diff_mat, normal_mach.vector(), i_dim)*shock_direction(i_dim);
+    }
+    elem.has_shock = false;
+    for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) {
+      elem.has_shock = elem.has_shock || mach_grad[i_qpoint] < -2*std::abs(normal_mach[i_qpoint] - 1.);
     }
   }
   stopwatch["uncertainty estimation"]["smoothness"].pause();
