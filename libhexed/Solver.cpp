@@ -75,6 +75,16 @@ std::vector<std::string> Solver::_state_var_names() {
   return state_vars;
 }
 
+Navier_stokes_options Solver::_get_ns_opts() {
+  bool use_sust = _namespace->get<int>("use_sustaining_terms");
+  return {
+    .visc = visc,
+    .therm_cond = therm_cond,
+    .spec_turb_kin_ener_ambient = use_sust*_namespace->get<double>("freestream_specific_turbulent_kinetic_energy"),
+    .spec_turb_diss_ambient = use_sust*_namespace->get<double>("freestream_specific_turbulent_dissipation"),
+  };
+}
+
 double max_fun(double x, double y) {return std::max(x, y);}
 double min_fun(double x, double y) {return std::min(x, y);}
 
@@ -282,7 +292,7 @@ bool Solver::use_ldg() {
   return visc.is_viscous || therm_cond.is_viscous || use_art_visc;
 }
 
-double Solver::max_dt(double msc, double msd, double stke_amb, double std_amb, Stopwatch_tree& sw) {
+double Solver::max_dt(double msc, double msd, Navier_stokes_options ns_opts, Stopwatch_tree& sw) {
   Kernel_options opts {
     .stopwatch = sw,
     .dt = 0,
@@ -291,14 +301,14 @@ double Solver::max_dt(double msc, double msd, double stke_amb, double std_amb, S
   bool local_time = _time_scheme != explicit_unsteady;
   local_time = local_time && !_namespace->get<int>("force_global_time");
   if (use_ldg()) {
-    return max_dt_navier_stokes(_kernel_mesh(), opts, msc, msd, local_time, visc, therm_cond, stke_amb, std_amb);
+    return max_dt_navier_stokes(_kernel_mesh(), opts, msc, msd, local_time, ns_opts);
   } else {
-    return max_dt_euler(_kernel_mesh(), opts, msc, msd, local_time);
+    return max_dt_euler(_kernel_mesh(), opts, msc, msd, local_time, ns_opts);
   }
 }
 
 void Solver::_init_face_state() {
-  compute_write_face(_kernel_mesh());
+  compute_write_face(_kernel_mesh(), _get_ns_opts());
   auto bc_cons {acc_mesh->boundary_connections()};
   #if !HEXED_USE_MPI
   #pragma omp parallel for
@@ -871,7 +881,7 @@ bool Solver::update_art_visc_smoothness() {
   // enforce CFL condition
   auto& sw_adv = stopwatch["artificial viscosity equations"]["advection"];
   sw_adv.start();
-  compute_write_face(_kernel_mesh());
+  compute_write_face(_kernel_mesh(), _get_ns_opts());
   double adv_safety = _namespace->get<double>("av_advect_max_safety");
   Kernel_options opts {
     .stopwatch = stopwatch["artificial viscosity equations"]["advection"],
@@ -997,7 +1007,7 @@ bool Solver::update_art_visc_smoothness() {
   }
   _namespace->assign("art_visc_residual", std::sqrt(resid));
   // update the face state
-  compute_write_face(_kernel_mesh());
+  compute_write_face(_kernel_mesh(), _get_ns_opts());
   #if HEXED_USE_MPI
   int ok_buf = is_ok;
   MPI_Allreduce(&ok_buf, &is_ok, 1, MPI_INT, MPI_LAND, MPI_COMM_WORLD);
@@ -1170,13 +1180,11 @@ void Solver::set_uncert_surface_rep(int bc_sn) {
 }
 
 void Solver::_update_recursive(int preti_level, double safety) {
-  bool use_sust = _namespace->get<int>("use_sustaining_terms");
-  double stke_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
-  double std_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_dissipation");
+  auto ns_opts = _get_ns_opts();
   if (preti_level + 1 < (int)_preti_masks.size()) _update_recursive(preti_level + 1, safety);
   if (_preti_masks[preti_level]->repeat) {
     Kernel_mesh& km = _preti_masks[preti_level]->kernel_mesh;
-    double safety_dt = max_dt(safety, safety, stke_amb, std_amb, stopwatch["flow equations"]);
+    double safety_dt = max_dt(safety, safety, ns_opts, stopwatch["flow equations"]);
     double dt = std::min(safety_dt, _namespace->get<double>("max_time_step"));
     HEXED_ASSERT(!std::isnan(dt), "time step is NaN", assert::Numerical_exception);
     bool fixed = false;
@@ -1192,9 +1200,9 @@ void Solver::_update_recursive(int preti_level, double safety) {
       };
       apply_state_bcs();
       if (use_ldg() && !i) {
-        compute_navier_stokes(km, opts, [this](){apply_flux_bcs();}, visc, therm_cond, stke_amb, std_amb);
+        compute_navier_stokes(km, opts, [this](){apply_flux_bcs();}, ns_opts);
       } else {
-        compute_euler(km, opts);
+        compute_euler(km, opts, ns_opts);
       }
       // note that function call must come first to ensure it is evaluated despite short-circuiting
       stopwatch["flow equations"].pause();
@@ -1221,9 +1229,7 @@ void Solver::update() {
   #endif
   double safety = _namespace->get<double>("max_safety");
   double cheby_safety = _namespace->get<double>("cheby_safety");
-  bool use_sust = _namespace->get<int>("use_sustaining_terms");
-  double stke_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
-  double std_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_dissipation");
+  auto ns_opts = _get_ns_opts();
   std::vector<double> normalization(params.n_var);
   double mmtm = _namespace->get<double>("freestream_speed")*_namespace->get<double>("freestream_density");
   for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) normalization[i_dim] = 1e-2*mmtm;
@@ -1285,7 +1291,7 @@ void Solver::update() {
       // run chebyshev iterations
       for (int i_cheby = 0; i_cheby < n_cheby; ++i_cheby) {
         double cheby_step = math::chebyshev_step(n_cheby, i_cheby, cheby_safety);
-        double safety_dt = max_dt(safety/max_cheby, safety, stke_amb, std_amb, stopwatch["flow equations"]);
+        double safety_dt = max_dt(safety/max_cheby, safety, ns_opts, stopwatch["flow equations"]);
         double dt = std::min(safety_dt, max_time_step)*cheby_step;
         total_dt += dt;
         // compute inviscid update
@@ -1298,9 +1304,9 @@ void Solver::update() {
           };
           apply_state_bcs();
           if (use_ldg() && !i) {
-            compute_navier_stokes(km, opts, [this](){apply_flux_bcs();}, visc, therm_cond, stke_amb, std_amb);
+            compute_navier_stokes(km, opts, [this](){apply_flux_bcs();}, ns_opts);
           } else {
-            compute_euler(km, opts);
+            compute_euler(km, opts, ns_opts);
           }
         }
       }
@@ -1342,7 +1348,7 @@ void Solver::update() {
         int send_buf = changed;
         MPI_Allreduce(&send_buf, &changed, 1,  MPI_INT, MPI_LOR, MPI_COMM_WORLD);
         #endif
-        if (changed) compute_write_face(km);
+        if (changed) compute_write_face(km, ns_opts);
       }
       stopwatch["flow equations"].pause();
       fix_nonphysical();
@@ -1366,9 +1372,6 @@ void Solver::update() {
 
 void Solver::compute_residual(bool unsteady_implicit) {
   Stopwatch_tree::Starter starter(stopwatch["residual computation"]);
-  bool use_sust = _namespace->get<int>("use_sustaining_terms");
-  double stke_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
-  double std_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_dissipation");
   Kernel_options opts {
     .stopwatch = stopwatch["residual computation"],
     .dt = 1.,
@@ -1382,12 +1385,13 @@ void Solver::compute_residual(bool unsteady_implicit) {
     if (_time_scheme == crank_nicolson) opts.implicit_opts.time_step *= .5;
     if (_time_scheme == dirk2) opts.implicit_opts.time_step *= dirk2_gamma;
   }
-  max_dt(1., 1., stke_amb, std_amb, stopwatch["residual computation"]);
+  auto ns_opts = _get_ns_opts();
+  max_dt(1., 1., ns_opts, stopwatch["residual computation"]);
   apply_state_bcs();
   if (use_ldg()) {
-    compute_navier_stokes(_kernel_mesh(), opts, [this](){apply_flux_bcs();}, visc, therm_cond, stke_amb, std_amb);
+    compute_navier_stokes(_kernel_mesh(), opts, [this](){apply_flux_bcs();}, ns_opts);
   } else {
-    compute_euler(_kernel_mesh(), opts);
+    compute_euler(_kernel_mesh(), opts, _get_ns_opts());
   }
   auto& elems = acc_mesh->elements();
   int nv = params.n_var;
@@ -1502,12 +1506,8 @@ void Solver::print_preti_iters() {
   printers::info(line0 + "\n" + line1 + "\n" + line2 + "\n" + line3 + "\n");
 }
 
-
 void Solver::compute_spectral_uncertainty() {
   Stopwatch_tree::Starter starter(stopwatch["uncertainty estimation"]);
-  bool use_sust = _namespace->get<int>("use_sustaining_terms");
-  double stke_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
-  double std_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_dissipation");
   std::vector<int> vars;
   for (int i_var = 0; i_var < params.n_dim + 2; ++i_var) vars.push_back(i_var);
   int nv = vars.size();
@@ -1639,7 +1639,7 @@ void Solver::compute_spectral_uncertainty() {
       .compute_residual = true,
     };
     apply_state_bcs();
-    compute_navier_stokes(_kernel_mesh(), opts, bc_fun, visc, therm_cond, stke_amb, std_amb);
+    compute_navier_stokes(_kernel_mesh(), opts, bc_fun, _get_ns_opts());
     #if HEXED_USE_MPI
     double send_buf = total_sq_flux;
     MPI_Allreduce(&send_buf, &total_sq_flux, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
@@ -1717,14 +1717,11 @@ void Solver::compute_lts_constraints() {
   int n_cheby = _namespace->get<int>("n_cheby_bl");
   double cheby_safety = _namespace->get<double>("cheby_safety");
   double max_cheby = math::chebyshev_step(n_cheby, n_cheby - 1, cheby_safety);
-  bool use_sust = _namespace->get<int>("use_sustaining_terms");
-  double stke_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
-  double std_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_dissipation");
   // write local time steps for convection and diffusion to the mass and energy of the reference state.
   // Reference state is used for storage because `Element::time_step_scale` only has space for one scalar
   for (int i_term = 0; i_term < 2; ++i_term) {
     double safeties [] {1., huge};
-    max_dt(safeties[i_term]/max_cheby, safeties[!i_term], stke_amb, std_amb, stopwatch["residual computation"]);
+    max_dt(safeties[i_term]/max_cheby, safeties[!i_term], _get_ns_opts(), stopwatch["residual computation"]);
     #if !HEXED_USE_MPI
     #pragma omp parallel for
     #endif
@@ -1847,7 +1844,7 @@ bool Solver::fix_nonphysical() {
     if (turb == k_omega) message += ", max TKE/energy, log max omega ratio";
     printers::warn(message, "\n");
   }
-  compute_write_face(_kernel_mesh());
+  compute_write_face(_kernel_mesh(), _get_ns_opts());
   int n_inner = 100;
   for (int iter = 0, n_iters = std::numeric_limits<int>::max(); iter < n_iters; iter += n_inner) {
     if (iter >= 100'000) {
@@ -1888,7 +1885,7 @@ void Solver::smear(int n_iter) {
     apply_state_smear_bcs();
     compute_fix_nonphysical(_kernel_mesh(), opts, [this](){apply_flux_smear_bcs();}, 0., 0.);
   }
-  compute_write_face(_kernel_mesh());
+  compute_write_face(_kernel_mesh(), _get_ns_opts());
   stopwatch["fix nonphysical"].work_units_completed += n_iter*acc_mesh->elements().size();
 }
 
@@ -1999,7 +1996,7 @@ void Solver::bounds_surface(std::string expr, int bc_sn, int n_sample = 20) {
   Int n_var = var_names.size();
   Mat<> weights = math::pow_outer(basis.node_weights(), params.n_dim - 1);
   // write the state to the faces so that the BCs can access it
-  compute_write_face(_kernel_mesh());
+  compute_write_face(_kernel_mesh(), _get_ns_opts());
   // compute the integral
   Array<double> bounds({2, n_var});
   for (int i_var = 0; i_var < n_var; ++i_var) {
@@ -2093,7 +2090,7 @@ void Solver::integrate_surface(std::string expr, int bc_sn) {
   std::vector<std::string> var_names = evaluator.var_names();
   Mat<> weights = math::pow_outer(basis.node_weights(), params.n_dim - 1);
   // write the state to the faces so that the BCs can access it
-  compute_write_face(_kernel_mesh());
+  compute_write_face(_kernel_mesh(), _get_ns_opts());
   // compute the integral
   Mat<dyn, dyn> integral = Mat<dyn, dyn>::Zero(var_names.size(), 1);
   #if !HEXED_USE_MPI
@@ -2249,14 +2246,11 @@ void Solver::visualize_contour(std::string format, std::string name, std::string
 void Solver::vis_lts_constraints(std::string format, std::string name, int n_sample) {
   auto& elems = acc_mesh->elements();
   int nq = params.n_qpoint();
-  bool use_sust = _namespace->get<int>("use_sustaining_terms");
-  double stke_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_kinetic_energy");
-  double std_amb = use_sust*_namespace->get<double>("freestream_specific_turbulent_dissipation");
   // write local time steps for convection and diffusion to the mass and energy of the reference state.
   // Reference state is used for storage because `Element::time_step_scale` only has space for one scalar
   for (int i_term = 0; i_term < 2; ++i_term) {
     double safeties [] {1., huge};
-    max_dt(safeties[i_term], safeties[!i_term], stke_amb, std_amb, stopwatch["residual computation"]);
+    max_dt(safeties[i_term], safeties[!i_term], _get_ns_opts(), stopwatch["residual computation"]);
     #if !HEXED_USE_MPI
     #pragma omp parallel for
     #endif

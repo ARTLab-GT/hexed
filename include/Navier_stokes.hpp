@@ -4,7 +4,7 @@
 #include "math.hpp"
 #include "Storage_params.hpp"
 #include "constants.hpp"
-#include "Transport_model.hpp"
+#include "Kernel_options.hpp"
 
 namespace hexed {
 
@@ -23,8 +23,7 @@ class Navier_stokes {
   template <int n_dim, int row_size>
   class Pde {
     const int _n_var;
-    const double _stke_amb;
-    const double _std_amb;
+    const Navier_stokes_options _opts;
     public:
     static constexpr bool limit_aspect_ratio = false;
     static constexpr bool has_diffusion = visc;
@@ -51,12 +50,8 @@ class Navier_stokes {
     static constexpr double c_lim = 7./8.;
     static constexpr double turb_prandtl = .9;
 
-    Transport_model dyn_visc;
-    Transport_model therm_cond;
-
-    Pde(int n_var, Transport_model dynamic_visc = inviscid, Transport_model thermal_cond = inviscid,
-        double stke_amb = 0., double std_amb = 0.)
-    : _n_var{n_var}, dyn_visc{dynamic_visc}, therm_cond{thermal_cond}, _stke_amb{stke_amb}, _std_amb{std_amb}
+    Pde(int n_var, Navier_stokes_options opts)
+    : _n_var{n_var}, _opts{opts}
     {}
 
     Mat<n_extrap> fetch_extrap(int stride, const double* data) const {
@@ -150,8 +145,8 @@ class Navier_stokes {
           stke = std::abs(state(i_turb_kin_ener)/mass);
         }
         sqrt_temp = std::sqrt(std::max(int_ener/mass, 0.)/spec_heat_v);
-        dyn_visc_coef = _eq.dyn_visc.coefficient(sqrt_temp);
-        therm_cond_coef = _eq.therm_cond.coefficient(sqrt_temp);
+        dyn_visc_coef = _eq._opts.visc.coefficient(sqrt_temp);
+        therm_cond_coef = _eq._opts.therm_cond.coefficient(sqrt_temp);
         energy_cond = therm_cond_coef/spec_heat_v;
       }
 
@@ -218,10 +213,11 @@ class Navier_stokes {
           double grad_k_omega_source = std::max(sigma_do*mass/turb_diss*grad_dot, 0.);
           double grad_omega_source = (dyn_visc_coef + sigma*mass*stke/turb_diss)
                                      *grad_omega.squaredNorm();
-          source(i_turb_kin_ener) = prod_per_k*stke
-                                    + beta_s*(mass*_eq._std_amb*_eq._stke_amb - turb_diss*state(i_turb_kin_ener));
+          double stke_amb = _eq._opts.spec_turb_kin_ener_ambient;
+          double std_amb = _eq._opts.spec_turb_diss_ambient;
+          source(i_turb_kin_ener) = prod_per_k*stke + beta_s*(mass*std_amb*stke_amb - turb_diss*state(i_turb_kin_ener));
           source(i_turb_diss) = alpha*prod_per_k + grad_omega_source + grad_k_omega_source
-                                + beta*mass*(_eq._std_amb*_eq._std_amb/turb_diss - turb_diss);
+                                + beta*mass*(std_amb*std_amb/turb_diss - turb_diss);
           source(i_energy) = -source(i_turb_kin_ener);
         }
 
@@ -265,7 +261,7 @@ class Navier_stokes {
         decay = 0;
         // note: beta <= beta_s
         if constexpr (turb == k_omega) {
-          decay = 2*beta_s*turb_diss + beta_s*math::pow(_eq._std_amb/turb_diss, 2);
+          decay = 2*beta_s*turb_diss + beta_s*math::pow(_eq._opts.spec_turb_diss_ambient/turb_diss, 2);
         }
       }
     };
