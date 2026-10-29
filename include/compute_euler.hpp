@@ -6,7 +6,7 @@
 
 namespace hexed {
 
-void compute_euler(Kernel_mesh&, Kernel_options);
+void compute_euler(Kernel_mesh&, Kernel_options, Navier_stokes_options);
 
 }
 #endif

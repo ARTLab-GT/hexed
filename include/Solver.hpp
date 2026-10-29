@@ -65,7 +65,7 @@ class Solver {
   void diffuse_art_visc(double diff_time);
   void fta(double dt, int i_stage);
   bool use_ldg();
-  double max_dt(double max_safety_conv, double max_safety_diff, double stke_amb, double std_amb, Stopwatch_tree&);
+  double max_dt(double max_safety_conv, double max_safety_diff, Navier_stokes_options, Stopwatch_tree&);
   void _init_face_state();
   Interpreter _interpreter();
   void _init_stage_storage(int stage);
@@ -73,6 +73,7 @@ class Solver {
   Int _effective_preti_iters(int level);
   double _max_roughness();
   std::vector<std::string> _state_var_names();
+  Navier_stokes_options _get_ns_opts();
 
   public:
 
