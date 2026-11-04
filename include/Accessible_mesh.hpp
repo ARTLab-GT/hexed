@@ -102,6 +102,7 @@ class Accessible_mesh : public Mesh {
   void _fit_surface();
   std::function<Mat<3>(Mat<3>)> _make_snap_function(next::Vertex*);
   void _optimize();
+  void _clean_up_refinement();
 
   public:
   //! \brief how far must the center of an element be from the geometry relative to the nominal size
