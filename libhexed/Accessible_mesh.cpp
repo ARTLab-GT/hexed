@@ -1393,6 +1393,11 @@ void Accessible_mesh::_optimize() {
 }
 
 void Accessible_mesh::_clean_up_refinement() {
+  #pragma omp parallel for
+  for (auto& vert : _blocks.verts()) {
+    vert.set_pos(vert.nominal_position());
+  }
+  _reset_for_vis();
   visualize("default", "clean_up0", 0., true);
   while (smooth_refinement()) {}
   // incremental flood fill
@@ -1451,12 +1456,15 @@ void Accessible_mesh::_clean_up_refinement() {
   }
   _container.update_indices();
   connect_new();
+  _reset_for_vis();
+  visualize("default", "clean_up1", 1., true);
   delete_bad_extrusions();
   deform();
   purge();
   _container.update_indices();
   connect_new();
-  visualize("default", "clean_up1", 1., true);
+  _reset_for_vis();
+  visualize("default", "clean_up2", 2., true);
 }
 
 Storage_params incr_res_cache(Storage_params params) {
@@ -2265,37 +2273,39 @@ void Accessible_mesh::refine_by_record(bool is_deformed, int start, int end) {
 
 // does this tree element need to be refined to satisfy ref level smoothness
 bool Accessible_mesh::needs_refine(Tree* t) {
-  bool exposed [6] {};
+  std::vector<int> max_exist_rl(2*params.n_dim, -1);
   if (t->info().needs_refine(false).extreme(1)) return true;
+  auto info = t->info();
+  int rl = t->refinement_level();
+  int status = t->get_status();
   for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
-    auto info = t->info();
-    auto neighbors = info.find_neighbors(i_face);
-    if (neighbors.empty()) continue;
-    int rl = t->refinement_level();
-    int status = t->get_status();
-    // if there is a face neighbor with ref level more than 1 greater, need to refine
-    auto too_fine = [rl](Tree::Info i) {
-      return i->ref_level().extreme(0) > rl + 1;
-    };
-    if (std::any_of(neighbors.begin(), neighbors.end(), too_fine)) return true;
-    auto ex = [](Tree::Info tree){return exists(tree.address());};
-    if (exists(t)) {
-      exposed[i_face] = !std::all_of(neighbors.begin(), neighbors.end(), ex);
-      if (status != 0 && neighbors[0]->status() == 0 && neighbors[0]->ref_level().extreme(1) > rl) return true;
-      // also check the diagonal neighbors since they could be extrusion neighbors
-      for (int j_face = 0; j_face < 2*(i_face/2); ++j_face) {
-        auto d = compute_direction(params.n_dim, i_face);
-        d[j_face/2] = math::sign(j_face%2);
-        auto diag_neighbors = info.find_neighbors(d);
-        // again, if ref level difference > 1, refine
-        if (std::any_of(diag_neighbors.begin(), diag_neighbors.end(), too_fine)) return true;
-        if (params.n_dim == 3) for (int k_face = 0; k_face < j_face/2; ++k_face) {
-          Array<int> d1 = d.copy();
-          d1[k_face/2] = math::sign(k_face%2);
-          Tree::Info n = info.find_neighbor(d1);
-          if (n) if (too_fine(n)) return true;
-        }
+    for (Tree::Info neighbor : info.find_neighbors(i_face)) if (neighbor) {
+      int neighb_rl = neighbor->ref_level().extreme(0);
+      bool allowed_diff = status == 0 || neighbor->status() != 0;
+      if (neighb_rl > rl + allowed_diff) return true;
+      if (exists(neighbor.address())) max_exist_rl[i_face] = neighb_rl;
+    }
+    for (int j_face = 0; j_face < 2*(i_face/2); ++j_face) {
+      auto d = compute_direction(params.n_dim, i_face);
+      d[j_face/2] = math::sign(j_face%2);
+      for (Tree::Info neighbor : info.find_neighbors(d)) if (neighbor) {
+        bool allowed_diff = std::min(max_exist_rl[i_face], max_exist_rl[j_face]) <= rl
+                            || !exists(t) || exists(neighbor.address());
+        if (neighbor->ref_level().extreme(0) > rl + allowed_diff) return true;
       }
+      for (int k_face = 0; k_face < j_face/2; ++k_face) { // only executes in 3D
+        Array<int> d1 = d.copy();
+        d1[k_face/2] = math::sign(k_face%2);
+        Tree::Info neighbor = info.find_neighbor(d1);
+        bool allowed_diff = math::min(max_exist_rl[i_face], max_exist_rl[j_face], max_exist_rl[k_face]) <= rl
+                            || status == 0 || neighbor->status() != 0;
+        if (neighbor) if (neighbor->ref_level().extreme(0) > rl + allowed_diff) return true;
+      }
+    }
+  }
+  if (!exists(t)) {
+    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) for (int face_sign : {0, 1}) {
+      if (max_exist_rl[2*i_dim + face_sign] > rl && max_exist_rl[2*i_dim + !face_sign] >= 0) return true;
     }
   }
   // otherwise, we're good
@@ -2418,6 +2428,7 @@ void Accessible_mesh::delete_bad_extrusions() {
       if (elem.record == 3) elem.record = 2;
     }
     ++i_sweep;
+    visualize("default", str_cat("delete_sweep", i_sweep), i_sweep, true);
   } while (changed);
   auto verts = _blocks.verts();
   for (auto& vert : verts) vert.record.clear();
@@ -2954,12 +2965,15 @@ bool Accessible_mesh::update(std::function<bool(Element&)> refine_criterion,
         action_needed = true;
         Mat<3> center = elem.active_shape().vertex_center();
         for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-          Mat<3> p = .9*elem.active_shape().vertex(i_vert).point({}) + .1*center;
-          Tree* t = _tree->find_leaf(p);
-          if (t) {
-            t->needs_refine = true;
-            t->snapping_problem = t->snapping_problem || elem.active_shape().snapping_problem;
-            min_rl = std::min(min_rl, t->refinement_level());
+          auto& vert = elem.active_shape().vertex(i_vert);
+          if (vert.is_surface() || !(elem.active_shape().boundary_face() >= 0)) {
+            Mat<3> p = .9*vert.point({}) + .1*center;
+            Tree* t = _tree->find_leaf(p);
+            if (t) {
+              t->needs_refine = true;
+              t->snapping_problem = t->snapping_problem || elem.active_shape().snapping_problem;
+              min_rl = std::min(min_rl, t->refinement_level());
+            }
           }
         }
       }
