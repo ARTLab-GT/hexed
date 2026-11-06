@@ -70,8 +70,8 @@ class Mesh {
    * The flood fill and extrusion are also updated.
    * \returns `true` if the mesh was changed, else `false`
    */
-  virtual bool update(std::function<bool(Element&)> refine_criterion = criteria::always,
-                      std::function<bool(Element&)> unrefine_criterion = criteria::never) = 0;
+  virtual bool update(std::function<bool(Element&, int i_vertex)> refine_criterion,
+                      std::function<bool(Element&, int i_vertex)> unrefine_criterion) = 0;
   //! \brief Sets the extremal and surface boundary conditions for a supporting process.
   //! \details Boundary condition vector must have size `2*n_dim + 1`.
   virtual void set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>>) = 0;

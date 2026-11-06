@@ -320,6 +320,8 @@ class Boundary_block : public Block {
   //! After calling `set_points(p)`, `points()` and `p` should be equal.
   //! The `points` provided as the argument must have the same shape as `points()`.
   virtual void set_points(Array<double> points) = 0;
+  //! \brief `true` if `snapping_problem` is true for this block or any of its component blocks
+  virtual bool any_snapping_problem() const = 0;
 
   bool snapping_problem;
 
@@ -376,6 +378,7 @@ class Edge : public Boundary_block {
   Edge* glued_to() {return _glued_to.get();}
   inline const Edge* glued_to() const {return _glued_to.get();}
   int glued_half() const;
+  bool any_snapping_problem() const override;
 
   Int snapped_edge;
 
@@ -415,6 +418,7 @@ class Surface_face : public Boundary_block {
   //! \brief sets `interior()` to interpolate the edges via the Serendipity basis functions.
   void reset() override;
   void set_points(Array<double> points) override;
+  bool any_snapping_problem() const override;
 
   private:
   Mat<3> _point(const std::vector<int>&, Int recursion_depth = 0) const override;

@@ -401,6 +401,7 @@ void Vertex::init_improve() {
   _orig_pos = p;
   HEXED_ASSERT(std::isfinite(_get_pos().squaredNorm()), "Position is not finite.")
   _last_improve_iters = 0;
+  _last_snap_failed = false;
 }
 
 const double min_step_sz = 1e-4;
@@ -490,8 +491,8 @@ void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options 
   auto state = _compute_state(smooth_opts, true, false, false, 0.);
   _orig_obj = state.objective;
   _last_snap_failed = false;
-  _improve_failed = _last_snap_failed;
-  _step_sz = !_last_snap_failed;
+  _improve_failed = false;
+  _step_sz = 1.;
   _last_improve_iters = 0;
 }
 
@@ -786,6 +787,10 @@ int Edge::glued_half() const {
   return _half;
 }
 
+bool Edge::any_snapping_problem() const {
+  return snapping_problem || _verts[0]->snapping_problem || _verts[1]->snapping_problem;
+}
+
 Mat<3> Surface_face::_point(const std::vector<int>& coords, Int recursion_depth) const {
   // if the point is on the boundary of the node array, forward to one of the edges
   for (int i_dim = 0; i_dim < 2; ++i_dim) {
@@ -869,6 +874,11 @@ void Surface_face::set_points(Array<double> pts) {
       _interior(i_row - 1)(j_row - 1) = pts.column(j_row).column(i_row);
     }
   }
+}
+
+bool Surface_face::any_snapping_problem() const {
+  auto pred = [](const Edge& e){return e.any_snapping_problem();};
+  return snapping_problem || std::any_of(_edges.begin(), _edges.end(), pred);
 }
 
 Mat<3> Element_shape::_vertex_point(const std::vector<double>& coords, Int recursion_depth) const {

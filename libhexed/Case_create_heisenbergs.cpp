@@ -254,14 +254,25 @@ void hexed::Case::_create_heisenbergs() {
     };
     auto refine_isotropic = [&](std::string short_name, std::string long_name, bool bbox, bool newline) {
       if (_vari(str_cat("hexed_", short_name, "_refinement_done"))) return;
+      int n_dim = _vari("n_dim");
       std::vector<std::string> crit_names {"_refine_if", "_coarsen_if"};
-      std::vector<std::function<bool(Element&)>> crits;
+      std::vector<std::function<bool(Element&, int)>> crits;
       for (std::string crit : crit_names) {
-        crits.emplace_back([this, crit, short_name](Element& elem) {
+        crits.emplace_back([this, crit, short_name, n_dim](Element& elem, int i_vertex) {
           auto sub = _input.inter.make_sub();
           vis_variables::element(*sub.variables, elem);
+          auto& vert = elem.active_shape().vertex(i_vertex);
+          bool snapping_problem = vert.snapping_problem;
+          for (auto& edge : vert.edges()) snapping_problem = snapping_problem || edge.snapping_problem;
+          if (vert.is_surface()) {
+            snapping_problem = snapping_problem || elem.active_shape().boundary_block()->snapping_problem;
+          } else {
+            sub.variables->assign("uncertainty", 0.);
+          }
+          sub.variables->assign<int>("snapping_problem", snapping_problem);
           sub.exec("return = $" + short_name + crit);
-          return sub.variables->get<int>("return");
+          if (sub.variables->get<int>("return")) return true;
+          return false;
         });
       }
       for (int i_ref = _vari("hexed_meshing_sweep"), changed = 1;
