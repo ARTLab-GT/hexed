@@ -320,6 +320,19 @@ bool Accessible_mesh::_dijkstra(std::array<next::Vertex*, 2> start_end,
   }
 }
 
+bool Accessible_mesh::_boundary_mismatch(Mat<3> point, next::Vertex& vert) {
+  double ns = vert.nominal_size();
+  for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+    for (int boundary_sign : {0, 1}) {
+      double boundary_coord = _tree->nominal_position()[i_dim] + boundary_sign*_tree->nominal_size();
+      bool point_on = std::abs(point(i_dim) - boundary_coord) < 1e-3*ns;
+      bool vert_on = std::abs(vert.dijkstra_point(i_dim) - boundary_coord) < 1e-3*ns;
+      if (point_on != vert_on) return true;
+    }
+  }
+  return false;
+}
+
 void Accessible_mesh::_fit_surface() {
   if (!_has_surface) return;
   Stopwatch_tree::Starter sw_fit(_stopwatch["update"]["fit surface"]);
@@ -374,7 +387,7 @@ void Accessible_mesh::_fit_surface() {
         double ns = vert.nominal_size();
         double d = (vert.dijkstra_point - point).squaredNorm();
         if (vert.snapped_edge >= 0) d *= 1e6;
-        if (d < std::min(ns, dist_sq)) {
+        if (d < std::min(ns, dist_sq) && !_boundary_mismatch(point, vert)) {
           // don't bother to account for possible intersection unless d is initially < dist_sq
           d += 1e8*(_de_intersect(vert, point) - point).squaredNorm();
           if (d < std::min(ns, dist_sq)) {
@@ -409,7 +422,8 @@ void Accessible_mesh::_fit_surface() {
         Mat<3> edge_point = geom_edge.point(nearest);
         vert.dijkstra_curve_dist_sq = (vert.dijkstra_point - edge_point).squaredNorm();
         if (vert.snapped_edge >= 0) vert.dijkstra_curve_dist_sq *= 1e6;
-        //vert.dijkstra_curve_dist_sq += 1e8*(_de_intersect(vert, edge_point) - edge_point).squaredNorm();
+        vert.dijkstra_curve_dist_sq += 1e8*(_de_intersect(vert, edge_point) - edge_point).squaredNorm();
+        if (_boundary_mismatch(edge_point, vert)) vert.dijkstra_curve_dist_sq = std::sqrt(huge);
         vert.dijkstra_arc_len = geom_edge.arc_length(nearest);
       }
       printers::log("fitting edge\n");
