@@ -1015,7 +1015,6 @@ void Accessible_mesh::_fit_surface() {
     #pragma omp parallel for
     for (auto& b : blocks) b.reset();
   }
-  visualize_deformed("default", "snapping_problems_opt0", 0.);
   Int n_failed = 0;
   {
     printers::info("    Post-edge-matching mesh optimization...\n");
@@ -1029,7 +1028,6 @@ void Accessible_mesh::_fit_surface() {
         ++n_failed;
       }
     }
-    visualize_deformed("default", "snapping_problems_opt1", 1.);
     if (n_failed) {
       printers::info("    Snap failure mitigation optimization...\n");
       _optimize();
@@ -1399,13 +1397,6 @@ void Accessible_mesh::_optimize() {
 }
 
 void Accessible_mesh::_clean_up_refinement() {
-  #pragma omp parallel for
-  for (auto& vert : _blocks.verts()) {
-    vert.set_pos(vert.nominal_position());
-  }
-  _reset_for_vis();
-  visualize("default", "clean_up0", 0., true);
-  _container.visualize("default", "clean_up_tree0");
   while (smooth_refinement()) {}
   // incremental flood fill
   for (bool changed = true; changed;) {
@@ -1457,12 +1448,7 @@ void Accessible_mesh::_clean_up_refinement() {
     }
   }
   _reset_for_vis();
-  visualize("default", "clean_up1", 1., true);
   purge();
-  #pragma omp parallel for
-  for (auto& vert : _blocks.verts()) {
-    vert.set_pos(vert.nominal_position());
-  }
   _container.update_indices();
   connect_new();
   delete_bad_extrusions();
@@ -1470,8 +1456,6 @@ void Accessible_mesh::_clean_up_refinement() {
   purge();
   _container.update_indices();
   connect_new();
-  _reset_for_vis();
-  visualize("default", "clean_up2", 2., true);
 }
 
 Storage_params incr_res_cache(Storage_params params) {
@@ -2343,7 +2327,6 @@ void Accessible_mesh::delete_bad_extrusions() {
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     if (elems[i_elem].has_shape()) elems[i_elem].active_shape().record = 0;
   }
-  int i_sweep = 0;
   do {
     changed = false;
     for (bool c = true; c;) {
@@ -2434,8 +2417,6 @@ void Accessible_mesh::delete_bad_extrusions() {
       auto& elem = elems[i_elem];
       if (elem.record == 3) elem.record = 2;
     }
-    ++i_sweep;
-    visualize("default", str_cat("delete_sweep", i_sweep), i_sweep, true);
   } while (changed);
   auto verts = _blocks.verts();
   for (auto& vert : verts) vert.record.clear();
@@ -2958,7 +2939,6 @@ bool Accessible_mesh::update(std::function<bool(Element&, int i_vert)> refine_cr
   HEXED_ASSERT(_tree, "need a tree to refine");
   Stopwatch_tree::Starter sw_update(_stopwatch["update"]);
   printers::log("start Accessible_mesh::update\n");
-  visualize_deformed("default", "snapping_problems");
   auto& elems = elements();
   Int n_before = elems.size();
   {
