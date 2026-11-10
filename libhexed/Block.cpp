@@ -788,7 +788,8 @@ int Edge::glued_half() const {
 }
 
 bool Edge::any_snapping_problem() const {
-  return snapping_problem || _verts[0]->snapping_problem || _verts[1]->snapping_problem;
+  bool sp = glued() ? _glued_to->any_snapping_problem() : false;
+  return sp || snapping_problem || _verts[0]->snapping_problem || _verts[1]->snapping_problem;
 }
 
 Mat<3> Surface_face::_point(const std::vector<int>& coords, Int recursion_depth) const {

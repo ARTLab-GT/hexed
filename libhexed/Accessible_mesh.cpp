@@ -1170,10 +1170,6 @@ void Accessible_mesh::_fit_surface() {
   // snap face interiors (if 3D) to surface
   #pragma omp parallel for
   for (auto& face : faces_3d) {
-    for (int i_edge = 0; i_edge < 4; ++i_edge) {
-      next::Edge* edge = &face.edge(i_edge);
-      if (edge->glued()) edge = edge->glued_to();
-    }
     plain_snap(face);
     if (!face.element()->quality(relaxed_options).feasible) {
       face.snapping_problem = true;
@@ -1186,12 +1182,7 @@ void Accessible_mesh::_fit_surface() {
     auto& elem = elem_view[i_elem];
     if (elem.active_shape().boundary_block()) {
       elem.active_shape().snapping_problem = elem.active_shape().snapping_problem
-                                             || elem.active_shape().boundary_block()->snapping_problem;
-    }
-    for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-      auto& vert = elem.active_shape().vertex(i_vert);
-      elem.active_shape().snapping_problem = elem.active_shape().snapping_problem
-                                             || vert.last_snap_failed() || vert.incompatible_snap;
+                                             || elem.active_shape().boundary_block()->any_snapping_problem();
     }
   }
   #pragma omp parallel for
