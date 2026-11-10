@@ -2954,7 +2954,6 @@ bool Accessible_mesh::update(std::function<bool(Element&, int i_vert)> refine_cr
   Stopwatch_tree::Starter sw_update(_stopwatch["update"]);
   printers::log("start Accessible_mesh::update\n");
   auto& elems = elements();
-  Int n_before = elems.size();
   {
     Stopwatch_tree::Starter sw_refine(_stopwatch["update"]["refinement"]);
     _container.traverse([](Tree& t){t.snapping_problem = false;});
@@ -3026,9 +3025,8 @@ bool Accessible_mesh::update(std::function<bool(Element&, int i_vert)> refine_cr
   _container.update_indices();
   _n_verts = _blocks.verts().size();
   _stopwatch["update"].work_units_completed += 1;
-  Int n_after = elems.size();
   #pragma omp parallel for
-  for (int i_elem = 0; i_elem < n_after; ++i_elem) {
+  for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     elems[i_elem].resolution_drl() = elems[i_elem].tree->anisotropic_refinement_level();
     elems[i_elem].has_surface = false;
     if (surf_geom.use_count()) {
@@ -3039,7 +3037,7 @@ bool Accessible_mesh::update(std::function<bool(Element&, int i_vert)> refine_cr
   }
   _container.check_tree_pointers();
   printers::log("end Accessible_mesh::update\n");
-  return n_after - n_before;
+  return true;
 }
 
 void update_pos(next::Vertex& vert, Mat<3> pos) {
