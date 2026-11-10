@@ -275,6 +275,7 @@ void hexed::Case::_create_heisenbergs() {
           return false;
         });
       }
+      if (_vari("hexed_meshing_sweep") && world_rank() == 0) _solver().mesh().set_uncert();
       for (int i_ref = _vari("hexed_meshing_sweep"), changed = 1;
            i_ref < _vari("max_" + short_name + "_refine_iters") && changed;) {
         if (world_rank() == 0) {

@@ -479,6 +479,8 @@ class Element_shape : public Block {
   inline void set_glued_corners(std::array<std::vector<double>, 2> corners) {_glued_corners = corners;}
   inline Surface_face* boundary_face_3d() {return _sf.get();}
   inline const Surface_face* boundary_face_3d() const {return _sf.get();}
+  inline Edge* boundary_edge_2d() {return _se.get();}
+  inline const Edge* boundary_edge_2d() const {return _se.get();}
   inline Boundary_block* boundary_block() {return _bf.get();}
   inline const Boundary_block* boundary_block() const {return _bf.get();}
   inline int boundary_face() const {return _i_bf;}
@@ -508,6 +510,7 @@ class Element_shape : public Block {
   int _i_bf;
   Reciprocal_ptr<Element_shape, Boundary_block> _bf;
   Reciprocal_list<Element_shape, Boundary_block> _boundary_edges;
+  Mortal_ptr<Edge> _se;
   Mortal_ptr<Surface_face> _sf;
   Reciprocal_list<Element_shape, Vertex> _glued_verts;
   Mortal_ptr<Element_shape> _glued_to;

@@ -1250,6 +1250,7 @@ Element_shape Mesh_blocks::create_element(Mat<3> pos, Mat<3> shape, int boundary
       int vert0 = sign*vstride(2, i_dim);
       _edges_2d.emplace_back(elem.vertex(vert0), elem.vertex(vert0 + vstride(2, !i_dim)), basis);
       _edges_2d.back().pair(elem._bf);
+      elem._se.set(&_edges_2d.back());
     } else if (n_dim == 3) { // if 3D, the `Boundary_block` is a `Surface_face`
       std::array<Vertex*, 4> verts;
       for (int i_vert = 0, j_vert = 0; i_vert < 8; ++i_vert) {

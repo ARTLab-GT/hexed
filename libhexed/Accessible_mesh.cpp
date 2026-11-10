@@ -3156,7 +3156,7 @@ void Accessible_mesh::write(std::string name) {
   std::string names [2] {"cartesian", "deformed"};
   hsize_t dims[2];
   Int n_shape = 0;
-  auto make_2d = [&](const char* name, hid_t dtype) -> hid_t {
+  auto make_2d = [this, &file](const char* name, hid_t dtype, hsize_t* dims) -> hid_t {
     hid_t dsp = H5Screate_simple(2, dims, nullptr);
     hid_t dset = H5Dcreate(file, name, dtype, dsp, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
     H5Sclose(dsp);
@@ -3164,7 +3164,7 @@ void Accessible_mesh::write(std::string name) {
   };
   dims[0] = _dereferenced_elems[1].size();
   dims[1] = 2*params.n_dim;
-  hid_t corner_dset = make_2d("elements/glued corners", hdf5_utils::type<double>());
+  hid_t corner_dset = make_2d("elements/glued corners", hdf5_utils::type<double>(), dims);
   auto& all_elems = elements();
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < all_elems.size(); ++i_elem) {
@@ -3175,7 +3175,7 @@ void Accessible_mesh::write(std::string name) {
     auto& elem_view = _dereferenced_elems[is_def];
     dims[0] = elem_view.size();
     dims[1] = 1 + params.n_dim + is_def;
-    hid_t elem_dset = make_2d(("elements/" + names[is_def]).c_str(), hdf5_utils::type<Int>());
+    hid_t elem_dset = make_2d(("elements/" + names[is_def]).c_str(), hdf5_utils::type<Int>(), dims);
     for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
       auto& elem = elem_view[i_elem];
       hdf5_utils::write(elem_dset, i_elem, 0, elem.tree->total_index());
@@ -3209,12 +3209,20 @@ void Accessible_mesh::write(std::string name) {
   H5Gclose(H5Gcreate(file, "shapes", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT));
   dims[0] = n_shape;
   dims[1] = 8 + params.n_vertices()*3;
-  hid_t order1_dset = make_2d("shapes/order1", hdf5_utils::type<double>());
+  hid_t order1_dset = make_2d("shapes/order1", hdf5_utils::type<double>(), dims);
   dims[1] = 2;
-  hid_t bf_dset = make_2d("shapes/boundary faces", hdf5_utils::type<Int>());
+  hid_t bf_dset = make_2d("shapes/boundary faces", hdf5_utils::type<Int>(), dims);
   dims[0] = params.n_dim == 3 ? _blocks.faces_3d().size() : _blocks.edges_2d().size();
   dims[1] = 3*params.n_face_qpoint();
-  hid_t bb_dset = make_2d("warping", hdf5_utils::type<double>());
+  hid_t bb_dset = make_2d("warping", hdf5_utils::type<double>(), dims);
+  if (params.n_dim == 3) {
+    dims[1] = 9;
+  } else if (params.n_dim == 2) {
+    dims[1] = 3;
+  } else {
+    dims[1] = 0;
+  }
+  hid_t snapping_problem_dset = make_2d("snapping_problems", hdf5_utils::type<int>(), dims);
   Int i_bb = 0;
   for (Int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
     auto& elem = _dereferenced_elems[1][i_elem];
@@ -3226,9 +3234,24 @@ void Accessible_mesh::write(std::string name) {
       Int j_bb = -1;
       if (i_bf != next::Mesh_blocks::no_face) {
         j_bb = i_bb++;
-        Array<double> points = elem.fake_shape()->boundary_block()->points();
+        next::Boundary_block* bblock = elem.fake_shape()->boundary_block();
+        Array<double> points = bblock->points();
         for (int i = 0; i < 3*params.n_face_qpoint(); ++i) {
           hdf5_utils::write(bb_dset, j_bb, i, points[i]);
+        }
+        auto verts = bblock->vertices();
+        for (int i_vert = 0; i_vert < (int)verts.size(); ++i_vert) {
+          hdf5_utils::write<int>(snapping_problem_dset, j_bb, i_vert, verts[i_vert]->snapping_problem);
+        }
+        if (params.n_dim == 3) {
+          next::Surface_face* bf_3d = elem.fake_shape()->boundary_face_3d();
+          for (int i_edge = 0; i_edge < 4; ++i_edge) {
+            hdf5_utils::write<int>(snapping_problem_dset, j_bb, 4 + i_edge, bf_3d->edge(i_edge).snapping_problem);
+          }
+          hdf5_utils::write<int>(snapping_problem_dset, j_bb, 8, bf_3d->snapping_problem);
+        } else if (params.n_dim == 2) {
+          int snapping_problem = elem.fake_shape()->boundary_edge_2d()->snapping_problem;
+          hdf5_utils::write<int>(snapping_problem_dset, j_bb, 2, snapping_problem);
         }
       }
       hdf5_utils::write(bf_dset, i_shape, 1, j_bb);
@@ -3248,6 +3271,7 @@ void Accessible_mesh::write(std::string name) {
   H5Dclose(order1_dset);
   H5Dclose(bf_dset);
   H5Dclose(bb_dset);
+  H5Dclose(snapping_problem_dset);
   H5Fclose(file);
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < all_elems.size(); ++i_elem) {
@@ -3288,6 +3312,7 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
       H5Sclose(sp);
     }
     hid_t bb_dset = H5Dopen(file, "warping", H5P_DEFAULT);
+    hid_t snapping_problem_dset = H5Dopen(file, "snapping_problems", H5P_DEFAULT);
     std::vector<std::shared_ptr<next::Element_shape>> shapes;
     for (Int i_shape = 0; i_shape < (Int)dims[0]; ++i_shape) {
       Int i_bf = hdf5_utils::read<Int>(bf_dset, i_shape, 0);
@@ -3315,6 +3340,19 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
           points[i] = hdf5_utils::read<double>(bb_dset, i_bb, i);
         }
         shape.boundary_block()->set_points(points);
+        auto verts = shape.boundary_block()->vertices();
+        for (int i_vert = 0; i_vert < (int)verts.size(); ++i_vert) {
+          verts[i_vert]->snapping_problem = hdf5_utils::read<int>(snapping_problem_dset, i_bb, i_vert);
+        }
+        if (params.n_dim == 3) {
+          next::Surface_face* bf_3d = shape.boundary_face_3d();
+          for (int i_edge = 0; i_edge < 4; ++i_edge) {
+            bf_3d->edge(i_edge).snapping_problem = hdf5_utils::read<int>(snapping_problem_dset, i_bb, 4 + i_edge);
+          }
+          bf_3d->snapping_problem = hdf5_utils::read<int>(snapping_problem_dset, i_bb, 8);
+        } else if (params.n_dim == 2) {
+          shape.boundary_edge_2d()->snapping_problem = hdf5_utils::read<int>(snapping_problem_dset, i_bb, 2);
+        }
       }
     }
     std::string names [2] {"cartesian", "deformed"};
@@ -3356,6 +3394,7 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
     H5Dclose(order1_dset);
     H5Dclose(bf_dset);
     H5Dclose(bb_dset);
+    H5Dclose(snapping_problem_dset);
     H5Fclose(file);
   }
   #if HEXED_USE_MPI
