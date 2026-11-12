@@ -109,7 +109,6 @@ Vertex::Vertex(Mat<3> pos, int row_size)
 , _target{Mat<3>::Zero()}
 , _orig_target{Mat<3>::Zero()}
 , _orig_dist{0.}
-, _target_dist{0.}
 , _step_sz{0.}
 , _improve_failed{false}
 , _improve_done{true}
@@ -441,16 +440,6 @@ void Vertex::compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_o
   _step = -ns*_last_grad.normalized();
 }
 
-void Vertex::compute_target_dist(Smooth_options smooth_opts) {
-  auto state = _compute_state(smooth_opts, true, false, true, 0.);
-  double max_dist = 0;
-  for (Vertex* n : neighbors()) {
-    max_dist = std::max(max_dist, n->_orig_dist);
-  }
-  _target_dist = max_dist - state.min_abs_spacing;
-}
-
-
 void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, std::function<Mat<3>(Mat<3>)> de_intersect,
                              Smooth_options smooth_opts) {
   HEXED_ASSERT(mobile(), "Only mobile vertices can be improved.")
@@ -458,15 +447,14 @@ void Vertex::compute_improve(std::function<Mat<3>(Mat<3>)> get_target, std::func
   ++_last_improve_iters;
   _pos = de_intersect(_orig_pos + _step_sz*_step);
   _target = get_target(_pos);
-  double target_dist = std::max(_orig_dist, _target_dist);
   double ns = nominal_size();
-  if (target_dist < 1e-6*ns) {
+  if (_orig_dist < 1e-6*ns) {
     _pos = _target;
   } else {
     Mat<3> diff = _target - _pos;
     double dist = diff.norm();
-    if (dist > target_dist) {
-      diff *= (dist - target_dist)/dist;
+    if (dist > _orig_dist) {
+      diff *= (dist - _orig_dist)/dist;
       _pos += diff;
     }
   }
@@ -495,26 +483,17 @@ const double surface_tol = 1e-6;
 
 void Vertex::init_snap(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options smooth_opts) {
   _orig_pos = _get_pos();
-  if (glued()) {
-    _orig_dist = 0;
-    for (Edge& edge : edges()) if (edge.glued()) {
-      for (int i_vert = 0; i_vert < 2; ++i_vert) {
-        _orig_dist = std::max(_orig_dist, edge.glued_to()->vertex(i_vert)._orig_dist);
-      }
-    }
-  } else {
-    _step = _target - _orig_pos;
-    _orig_dist = _step.norm();
-    HEXED_ASSERT(std::isfinite(_orig_dist),
-                 str_cat("Distance to target is not finite. Position = ", _orig_pos, "; Target = ", _target))
-    _improve_done = false;
-    auto state = _compute_state(smooth_opts, true, false, false, 0.);
-    _orig_obj = state.objective;
-    _last_snap_failed = false;
-    _improve_failed = false;
-    _step_sz = 1.;
-    _last_improve_iters = 0;
-  }
+  _step = _target - _orig_pos;
+  _orig_dist = _step.norm();
+  HEXED_ASSERT(std::isfinite(_orig_dist),
+               str_cat("Distance to target is not finite. Position = ", _orig_pos, "; Target = ", _target))
+  _improve_done = false;
+  auto state = _compute_state(smooth_opts, true, false, false, 0.);
+  _orig_obj = state.objective;
+  _last_snap_failed = false;
+  _improve_failed = false;
+  _step_sz = 1.;
+  _last_improve_iters = 0;
 }
 
 void Vertex::compute_snap() {
@@ -533,7 +512,11 @@ Vertex::Snap_result Vertex::check_snap(bool updated_neighbors, Smooth_options sm
   if (!_improve_failed && (!_improve_done || updated_neighbors)) {
     auto state = _compute_state(smooth_opts, true, false, !updated_neighbors, 0.);
     _improve_done = state.feasible && state.objective < std::min(10*_orig_obj, 1e10);
-    _improve_done = _improve_done && new_dist > _target_dist;
+    double max_dist = 0;
+    for (Vertex* n : neighbors()) {
+      max_dist = std::max(max_dist, n->_orig_dist);
+    }
+    _improve_done = _improve_done && max_dist - new_dist < state.min_abs_spacing;
     if (!_improve_done) {
       _step_sz /= 3;
       _last_snap_failed = true;

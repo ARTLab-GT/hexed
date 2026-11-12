@@ -1042,11 +1042,11 @@ void Accessible_mesh::_fit_surface() {
         ++n_failed;
       }
     }
-    //if (n_failed) {
-    //  printers::info("    Snap failure mitigation optimization...\n");
-    //  _optimize();
-    //  printers::info("    done\n");
-    //}
+    if (n_failed) {
+      printers::info("    Snap failure mitigation optimization...\n");
+      _optimize();
+      printers::info("    done\n");
+    }
   }
   if (n_failed) {
     printers::warn.print(true, false, "  Warning: ");
@@ -1252,23 +1252,18 @@ void Accessible_mesh::_optimize() {
   }
   std::vector<next::Vertex*> mobile_verts;
   std::vector<next::Vertex*> boundary_verts;
-  std::vector<next::Vertex*> glued_verts;
-  for (auto& vert : verts) {
-    if (vert.mobile()) {
-      mobile_verts.push_back(&vert);
-      if (std::any_of(vert.record.begin(), vert.record.end(), [](int i){return i > 0;})) {
-        boundary_verts.push_back(&vert);
-      }
+  for (auto& vert : verts) if (vert.mobile()) {
+    mobile_verts.push_back(&vert);
+    if (std::any_of(vert.record.begin(), vert.record.end(), [](int i){return i > 0;})) {
+      boundary_verts.push_back(&vert);
     }
-    if (vert.glued()) glued_verts.push_back(&vert);
   }
   // randomize the order of vertices to reduce the probability that one thread gets all the most expensive ones
   std::shuffle(mobile_verts.begin(), mobile_verts.end(), math::global_random_generator);
   std::shuffle(boundary_verts.begin(), boundary_verts.end(), math::global_random_generator);
-  std::shuffle(glued_verts.begin(), glued_verts.end(), math::global_random_generator);
   Int snaps_failed = mobile_verts.size();
   Int made_progress = 0;
-  double max_dist = 0;
+  double total_dist = 0;
   Stopwatch watch;
   watch.start();
   double last_time = 0;
@@ -1288,7 +1283,7 @@ void Accessible_mesh::_optimize() {
   }
   double starting_objective = objective;
   for (Int i_relax = 0, last_change_iter = 0, last_failed_iter = 0; i_relax < 1000; ++i_relax) {
-    double last_dist = max_dist;
+    double last_dist = total_dist;
     {
       Stopwatch_tree::Starter sw_relax(_stopwatch["update"]["fit surface"]["optimization"]["relaxation"]);
       #pragma omp parallel for
@@ -1298,10 +1293,6 @@ void Accessible_mesh::_optimize() {
       #pragma omp parallel for
       for (next::Vertex* vert : mobile_verts) {
         vert->compute_gradient(_make_snap_function(vert), _smooth_opts);
-      }
-      #pragma omp parallel for
-      for (next::Vertex* vert : mobile_verts) {
-        vert->compute_target_dist(_smooth_opts);
       }
       for (bool updated_neighbors : {false, true}) {
         for (bool done = false; !done;) {
@@ -1338,11 +1329,7 @@ void Accessible_mesh::_optimize() {
     for (next::Vertex* vert : boundary_verts) {
       vert->init_snap(_make_snap_function(vert), _smooth_opts);
     }
-    #pragma omp parallel for
-    for (next::Vertex* vert : glued_verts) {
-      vert->init_snap(_make_snap_function(vert), _smooth_opts);
-    }
-    double old_max_dist = max_dist;
+    double old_total_dist = total_dist;
     for (bool updated_neighbors : {false, true}) {
       for (bool done = false; !done;) {
         #pragma omp parallel for
@@ -1356,20 +1343,20 @@ void Accessible_mesh::_optimize() {
         done = true;
         snaps_failed = 0;
         made_progress = 0;
-        max_dist = 0;
-        #pragma omp parallel for reduction(&&:done) reduction(+:snaps_failed,made_progress) reduction(max:max_dist)
+        total_dist = 0;
+        #pragma omp parallel for reduction(&&:done) reduction(+:snaps_failed,made_progress,total_dist)
         for (next::Vertex* vert : boundary_verts) {
           auto result = vert->check_snap(updated_neighbors, _smooth_opts);
           done = done && result.done;
           snaps_failed += result.failed;
           made_progress += result.progress;
-          max_dist = std::max(max_dist, result.distance);
+          total_dist += result.distance;
         }
       }
     }
-    if (max_dist > old_max_dist*(1 + 1e-5) && i_relax) {
+    if (total_dist > old_total_dist*(1 + 1e-5) && i_relax) {
       printers::warn.print(true, false, "\nWarning: ");
-      printers::warn("max distance increased from ", old_max_dist, " to ", max_dist, "\n");
+      printers::warn("total distance increased from ", old_total_dist, " to ", total_dist, "\n");
     }
     double total_snap_iters = 0;
     int max_snap_iters = 0;
@@ -1395,7 +1382,7 @@ void Accessible_mesh::_optimize() {
       " Snaps failed = %li;"
       " Dist from surface = %.5e;"
       " Backtracking iters (avg|max) = %.3e|%i improve + %.3e|%i snap;"
-      , i_relax, objective, objective - starting_objective, snaps_failed, max_dist
+      , i_relax, objective, objective - starting_objective, snaps_failed, total_dist
       , total_improve_iters/mobile_verts.size(), max_improve_iters
       , total_snap_iters/boundary_verts.size(), max_snap_iters
     );
@@ -1403,7 +1390,7 @@ void Accessible_mesh::_optimize() {
       last_time += .1;
       printers::info.print(false, true, message);
     }
-    if (std::abs(last_dist - max_dist) > 1e-4*max_dist) last_change_iter = i_relax;
+    if (std::abs(last_dist - total_dist) > 1e-4*total_dist) last_change_iter = i_relax;
     if (snaps_failed != 0) last_failed_iter = i_relax;
     if (i_relax >= std::min(last_change_iter + 100, last_failed_iter + 50)) break;
   }

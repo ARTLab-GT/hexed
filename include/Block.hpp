@@ -160,7 +160,6 @@ class Vertex : public Block {
   void init_smoothing(std::function<Mat<3>(Mat<3>)> get_target);
   void init_improve();
   void compute_gradient(std::function<Mat<3>(Mat<3>)> get_target, Smooth_options);
-  void compute_target_dist(Smooth_options);
   void compute_improve(std::function<Mat<3>(Mat<3>)> get_target, std::function<Mat<3>(Mat<3>)> de_intersect,
                        Smooth_options);
   void force_continue_improve();
@@ -256,7 +255,6 @@ class Vertex : public Block {
   Mat<3> _orig_target;
   double _orig_obj;
   double _orig_dist;
-  double _target_dist;
   double _step_sz;
   bool _improve_failed;
   bool _improve_done;
