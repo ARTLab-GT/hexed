@@ -26,6 +26,6 @@ monitor_vars = {heating_rate = heating_rate;}
 contour0 = {pos1 - pos2}
 vis_field = false
 
-working_dir = {hexed_out_setup3_full}
+working_dir = {hexed_out_setup5_full}
 
 $setup
