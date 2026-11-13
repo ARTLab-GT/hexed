@@ -1,0 +1,29 @@
+n_dim = 3
+reference_length = .0635
+reference_area = pi*reference_length^2
+domain_size = 40*reference_length
+domain_center0 = -20*reference_length
+flood_fill_start0 = -17.*reference_length
+flood_fill_start1 =  17.*reference_length
+flood_fill_start2 =  17.*reference_length
+extremal_bc20 = {nonpenetration}
+extremal_bc10 = {nonpenetration}
+extremal_bc01 = {pressure_outflow}
+geom0 = {whole.iges}
+
+freestream_temperature = 136.1*rankine
+viscosity_model = air_viscosity
+conductivity_model = air_const_prandtl_conductivity
+freestream_mach = 5.
+reynolds = 1.8875e6
+wall_temperature = 1.308*freestream_temperature
+thermal_bc = {temperature = wall_temperature}
+
+capture_shocks = true
+monitor_vars = {heating_rate = heating_rate;}
+contour0 = {pos1 - pos2}
+vis_field = false
+
+working_dir = {hexed_out_whole_setup0_full}
+
+$setup
