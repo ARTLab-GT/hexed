@@ -2947,12 +2947,11 @@ bool Accessible_mesh::update(std::function<bool(Element&, int i_vert)> refine_cr
   auto& elems = elements();
   {
     Stopwatch_tree::Starter sw_refine(_stopwatch["update"]["refinement"]);
-    _container.traverse([](Tree& t){t.snapping_problem = false;});
+    _container.traverse([](Tree& t){t.snapping_problem = t.needs_refine = false;});
     // decide which elements to (un)refine
     bool action_needed = false;
-    int min_rl = std::numeric_limits<int>::max();
     // parallelize this part since `predicate` could be expensive
-    #pragma omp parallel for reduction(||:action_needed) reduction(min:min_rl)
+    #pragma omp parallel for reduction(||:action_needed)
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
       auto& elem = elems[i_elem];
       elem.record = 0;
@@ -2966,7 +2965,6 @@ bool Accessible_mesh::update(std::function<bool(Element&, int i_vert)> refine_cr
           if (t) {
             t->needs_refine = true;
             t->snapping_problem = t->snapping_problem || elem.active_shape().snapping_problem;
-            min_rl = std::min(min_rl, t->refinement_level());
           }
         }
       }
@@ -2975,10 +2973,26 @@ bool Accessible_mesh::update(std::function<bool(Element&, int i_vert)> refine_cr
       printers::log("end Accessible_mesh::update early\n");
       return false;
     }
-    auto limit_refine = [min_rl](Tree& t) {
-      t.needs_refine = t.needs_refine && t.refinement_level() == min_rl;
+    auto limit_refine = [this](Tree& t) {
+      if (!t.needs_refine) return;
+      for (int i_dir = 0; i_dir < math::pow(3, params.n_dim); ++i_dir) {
+        Array<int> direction({params.n_dim});
+        for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+          direction[i_dim] = math::row_coordinate(params.n_dim, 3, i_dim, i_dir) - 1;
+        }
+        if (direction.norm_squared() != 0) {
+          Tree::Info neighbor_info = t.info().find_neighbor(direction);
+          if (neighbor_info) {
+            Tree& neighbor = neighbor_info.address().local();
+            if (neighbor.get_status() == 0 && neighbor.refinement_level() < t.refinement_level()) {
+              neighbor.needs_refine = true;
+              t.needs_refine = false;
+            }
+          }
+        }
+      }
     };
-    _container.traverse(limit_refine);
+    _container.traverse([](Tree&){}, limit_refine);
     // delete extruded elements
     #pragma omp parallel for
     for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
