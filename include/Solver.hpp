@@ -232,7 +232,8 @@ class Solver {
   void visualize_surface(std::string format, std::string name, int bc_sn, std::string expression,
                          int n_sample = 10, bool wireframe = false);
   void visualize_contour(std::string format, std::string name, std::string contour_expression,
-                         std::string vis_expression, double const_tol = 1e-10, int n_sample = 10);
+                         std::string vis_expression, double const_tol = 1e-10, int n_sample = 10,
+                         std::string edge_name = "");
   /*! \brief visualize the local time step constraints imposed by convection and diffusion, respectively
    * \warning This function overwrites the reference state,
    * which will invalidate any residual evaluation until `update` is called again.

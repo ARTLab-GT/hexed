@@ -2190,7 +2190,7 @@ void Solver::visualize_surface(std::string format, std::string name, int bc_sn, 
 }
 
 void Solver::visualize_contour(std::string format, std::string name, std::string contour_expr,
-                               std::string vis_expr, double const_tol, int n_sample) {
+                               std::string vis_expr, double const_tol, int n_sample, std::string edge_name) {
   Stopwatch_tree::Starter sw_starter(stopwatch["visualization"]["contour"]);
   int nd = params.n_dim;
   HEXED_ASSERT(nd > 1, "cannot visualize surfaces in 1D");
@@ -2210,37 +2210,65 @@ void Solver::visualize_contour(std::string format, std::string name, std::string
   int i_contour = std::find(var_names.begin(), var_names.end(), "hexed_contour") - var_names.begin();
   // buffer all contour data first so we know the sizes before creating the Visualizer
   struct Contour_piece { Vis_data::Contour contour; Array<double> values; };
-  std::vector<Contour_piece> pieces;
-  Int total_verts = 0, total_elems = 0;
-  Int n_global_pieces = 0;
-  for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
-    Array<double> qpoints {evaluator.evaluate(elems[i_elem])};
-    Vis_data data(qpoints, basis);
-    auto contour = data.compute_contour(params.n_dim + i_contour, 0., n_sample/2, 4, const_tol);
+  std::vector<Contour_piece> pieces [2];
+  Int total_verts [2] {};
+  Int total_elems [2] {};
+  Int n_global_pieces [2] {};
+  auto add_contour = [&](Vis_data data, int i_var, int i)->bool {
+    auto contour = data.compute_contour(i_var, 0., n_sample/2, 4, const_tol);
     if (contour.elem_vert_inds.size()) {
       Array<double> values = data.sample(contour.vert_ref_coords);
-      total_verts += contour.vert_ref_coords.shape()[1];
-      total_elems += contour.elem_vert_inds.shape()[0];
-      pieces.push_back({std::move(contour), std::move(values)});
-      ++n_global_pieces;
+      total_verts[i] += contour.vert_ref_coords.shape()[1];
+      total_elems[i] += contour.elem_vert_inds.shape()[0];
+      pieces[i].push_back({std::move(contour), std::move(values)});
+      ++n_global_pieces[i];
+      return true;
+    }
+    return false;
+  };
+  for (Int i_elem = 0; i_elem < elems.size(); ++i_elem) {
+    Array<double> qpoints {evaluator.evaluate(elems[i_elem])};
+    Vis_data data(qpoints.copy(), basis);
+    bool added = add_contour(data, params.n_dim + i_contour, 0);
+    if (params.n_dim == 3 && added && edge_name.size()) {
+      for (int i_dim = 0; i_dim < 3; ++i_dim) {
+        for (int i_sign : {0, 1}) {
+          Array<double> face_qpoints({4, params.row_size, params.row_size});
+          for (int i_var = 0; i_var < 4; ++i_var) {
+            Mat<dyn, dyn> bound_mat = basis.boundary()(i_sign, all);
+            Array<double> interior = qpoints(i_var == 3 ? 3 + i_contour : i_var);
+            face_qpoints(i_var).vector() = math::dimension_matvec(bound_mat, interior.vector(), i_dim);
+          }
+          Vis_data face_data(face_qpoints, basis);
+          add_contour(face_data, 3, 1);
+        }
+      }
     }
   }
   #if HEXED_USE_MPI
   if (acc_mesh->is_distributed()) {
-    Int send_buf = n_global_pieces;
-    MPI_Allreduce(&send_buf, &n_global_pieces, 1, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
+    Int send_buf [2] {n_global_pieces[0], n_global_pieces[1]};
+    MPI_Allreduce(send_buf, n_global_pieces, 2, mpi_Int, MPI_SUM, MPI_COMM_WORLD);
   }
   #endif
-  if (n_global_pieces) {
+  if (n_global_pieces[0]) {
     auto visualizer = Visualizer::create(format, params.n_dim, params.n_dim - 1, name, var_names,
                                          _namespace->get<double>("flow_time"), Visualizer::block,
-                                         acc_mesh->is_distributed(), 0, 0, total_verts, total_elems);
-    for (auto& p : pieces) {
+                                         acc_mesh->is_distributed(), 0, 0, total_verts[0], total_elems[0]);
+    for (auto& p : pieces[0]) {
       visualizer->write_unstruct(p.contour.elem_vert_inds, p.values(0, params.n_dim), p.values(params.n_dim, end));
     }
   }
+  if (n_global_pieces[1]) {
+    auto visualizer = Visualizer::create(format, 3, 1, edge_name, {},
+                                         _namespace->get<double>("flow_time"), Visualizer::block,
+                                         acc_mesh->is_distributed(), 0, 0, total_verts[1], total_elems[1]);
+    for (auto& p : pieces[1]) {
+      visualizer->write_unstruct(p.contour.elem_vert_inds, p.values(0, params.n_dim), Array<double>({}));
+    }
+  }
   ++stopwatch["visualization"].work_units_completed;
-  stopwatch["visualization"]["contour"].work_units_completed += pieces.size();
+  stopwatch["visualization"]["contour"].work_units_completed += pieces[0].size();
 }
 
 void Solver::vis_lts_constraints(std::string format, std::string name, int n_sample) {
