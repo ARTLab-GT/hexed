@@ -212,7 +212,8 @@ void Input::visualize(std::string suffix) {
             auto tol = inter.variables->lookup<double>(name + "_tol");
             double const_tol = (tol ? *tol : 1e-10)*inter.variables->get<double>("general_tolerance");
             _solver->visualize_contour(format, file_name, inter.variables->get<std::string>(v),
-                                        inter.variables->get<std::string>("vis_contour_vars"), const_tol, n_sample);
+                                       inter.variables->get<std::string>("vis_contour_vars"), const_tol, n_sample,
+                                       wd + name + "_edges" + fmt_suffix);
           }
           if (format == "xdmf") {
             std::string latest = wd + name + "_latest1" + fmt_rank_str + ".xmf";
