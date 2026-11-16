@@ -214,7 +214,7 @@ class Tree : public Mortal {
     Array<int> needs_refine(bool only_elements);
     Reader* operator->() {return &_reader;}
     const Reader* operator->() const {return &_reader;}
-    void visualize(std::string format, std::string name); //!< \note not recursive
+    void visualize(std::string format, std::string name, double time = 0); //!< \note not recursive
 
     static Int fetches;
     static Int misses;

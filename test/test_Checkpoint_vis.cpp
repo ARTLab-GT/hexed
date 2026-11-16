@@ -90,7 +90,8 @@ TEST_CASE("Checkpoint_vis") {
     std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
     for (int i = 0; i < 2*n_dim; ++i) bcs.push_back(std::make_shared<hexed::Copy>());
     mesh.add_tree(bcs, 0.8, hexed::Mat<2>{0.1, 0.2});
-    mesh.update(); // one uniform refinement -> 4 elements
+    mesh.update([](hexed::Element&, int){return true;},
+                [](hexed::Element&, int){return false;}); // one uniform refinement -> 4 elements
     n_elem = mesh.elements().size();
     REQUIRE(n_elem == 4);
     mesh.write(name); // writes .tree.h5 and .mesh.h5

@@ -320,6 +320,8 @@ class Boundary_block : public Block {
   //! After calling `set_points(p)`, `points()` and `p` should be equal.
   //! The `points` provided as the argument must have the same shape as `points()`.
   virtual void set_points(Array<double> points) = 0;
+  //! \brief `true` if `snapping_problem` is true for this block or any of its component blocks
+  virtual bool any_snapping_problem() const = 0;
 
   bool snapping_problem;
 
@@ -376,6 +378,7 @@ class Edge : public Boundary_block {
   Edge* glued_to() {return _glued_to.get();}
   inline const Edge* glued_to() const {return _glued_to.get();}
   int glued_half() const;
+  bool any_snapping_problem() const override;
 
   Int snapped_edge;
 
@@ -415,6 +418,7 @@ class Surface_face : public Boundary_block {
   //! \brief sets `interior()` to interpolate the edges via the Serendipity basis functions.
   void reset() override;
   void set_points(Array<double> points) override;
+  bool any_snapping_problem() const override;
 
   private:
   Mat<3> _point(const std::vector<int>&, Int recursion_depth = 0) const override;
@@ -475,6 +479,8 @@ class Element_shape : public Block {
   inline void set_glued_corners(std::array<std::vector<double>, 2> corners) {_glued_corners = corners;}
   inline Surface_face* boundary_face_3d() {return _sf.get();}
   inline const Surface_face* boundary_face_3d() const {return _sf.get();}
+  inline Edge* boundary_edge_2d() {return _se.get();}
+  inline const Edge* boundary_edge_2d() const {return _se.get();}
   inline Boundary_block* boundary_block() {return _bf.get();}
   inline const Boundary_block* boundary_block() const {return _bf.get();}
   inline int boundary_face() const {return _i_bf;}
@@ -504,6 +510,7 @@ class Element_shape : public Block {
   int _i_bf;
   Reciprocal_ptr<Element_shape, Boundary_block> _bf;
   Reciprocal_list<Element_shape, Boundary_block> _boundary_edges;
+  Mortal_ptr<Edge> _se;
   Mortal_ptr<Surface_face> _sf;
   Reciprocal_list<Element_shape, Vertex> _glued_verts;
   Mortal_ptr<Element_shape> _glued_to;

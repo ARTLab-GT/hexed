@@ -99,9 +99,11 @@ class Accessible_mesh : public Mesh {
   bool _dijkstra(std::array<next::Vertex*, 2> start_end,
                  std::function<double(next::Vertex&, next::Vertex&, next::Edge&)> cost,
                  std::function<void(next::Vertex&)> snap, double max_dist);
+  bool _boundary_mismatch(Mat<3> point, next::Vertex&);
   void _fit_surface();
   std::function<Mat<3>(Mat<3>)> _make_snap_function(next::Vertex*);
   void _optimize();
+  void _clean_up_refinement();
 
   public:
   //! \brief how far must the center of an element be from the geometry relative to the nominal size
@@ -141,8 +143,8 @@ class Accessible_mesh : public Mesh {
                    Eigen::VectorXd flood_fill_start = Eigen::VectorXd::Zero(3)) override;
   void set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>> bcs) override;
   void set_uncert() override;
-  bool update(std::function<bool(Element&)> refine_criterion = criteria::always,
-              std::function<bool(Element&)> unrefine_criterion = criteria::never) override;
+  bool update(std::function<bool(Element&, int i_vertex)> refine_criterion,
+              std::function<bool(Element&, int i_vertex)> unrefine_criterion) override;
   Adaptation_result plan_adaptation(std::function<bool(Element&, int)> refine_criterion,
                                     std::function<bool(Element&, int)> unrefine_criterion,
                                     bool force_smooth) override;

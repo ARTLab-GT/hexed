@@ -457,9 +457,9 @@ Array<int> Tree::Info::needs_refine(bool only_elems) {
   return needs;
 }
 
-void Tree::Info::visualize(std::string format, std::string name) {
+void Tree::Info::visualize(std::string format, std::string name, double time) {
   int nd = n_dim();
-  auto vis = Visualizer::create(format, nd, nd, name, {}, 0., Visualizer::block, false, 1, 2, 0, 0);
+  auto vis = Visualizer::create(format, nd, nd, name, {}, time, Visualizer::block, false, 1, 2, 0, 0);
   std::vector<Int> shape(nd, 2);
   shape.insert(shape.begin(), nd);
   Array<double> pos(shape);
