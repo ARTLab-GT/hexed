@@ -62,6 +62,7 @@ void element(Namespace& space, Element& elem) {
   }
   space.assign("max_bulk_art_visc", Array<double>({params.n_qpoint()}, elem.bulk_av_coef()).extreme(1));
   space.assign<int>("has_shock", elem.has_shock);
+  space.assign<int>("has_no_shock", elem.has_no_shock);
   space.assign<int>("time_step_ratio_diffusion", elem.ts_ratio_diffusion);
   space.assign<int>("time_step_ratio_decay", elem.ts_ratio_decay);
   int has_sharp_boundary = 0;

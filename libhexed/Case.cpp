@@ -144,7 +144,7 @@ void Case::_update_monitors() {
     bool sufficient_drop = norm_res < _vard("next_refine_residual");
     double rst = _vard("residual_stagnation_tol");
     bool stagnated = _log_residual_hist.converged({.rel=rst}, {.rel=10*rst}, {.abs=huge});
-    bool converged = _vari("monitors_converged");
+    bool converged = _vari("monitors_converged") && _vari("last_refine_iter") < iter - 10*_vari("adapt_freq");
     allow_ref = allow_ref && (sufficient_drop || stagnated || converged);
   }
   _input.inter.variables->assign<int>("hexed_resolution_refinement_allowed", allow_ref);

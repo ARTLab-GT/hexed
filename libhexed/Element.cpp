@@ -25,6 +25,7 @@ Element::Element(Storage_params params_arg, Tree& t, bool is_def)
 , residual{0.}
 , flux_uncert{0.}
 , has_shock{false}
+, has_no_shock{false}
 , is_target{false}
 , has_surface{false}
 {

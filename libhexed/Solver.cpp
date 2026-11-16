@@ -1585,8 +1585,10 @@ void Solver::compute_spectral_uncertainty() {
       mach_grad.vector() += math::dimension_matvec(diff_mat, normal_mach.vector(), i_dim)*shock_direction(i_dim);
     }
     elem.has_shock = false;
+    elem.has_no_shock = false;
     for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) {
       elem.has_shock = elem.has_shock || mach_grad[i_qpoint] < -2*std::abs(normal_mach[i_qpoint] - 1.);
+      elem.has_no_shock = elem.has_no_shock && mach_grad[i_qpoint] > -std::abs(normal_mach[i_qpoint] - 1.);
     }
   }
   stopwatch["uncertainty estimation"]["smoothness"].pause();

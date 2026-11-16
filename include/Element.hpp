@@ -57,6 +57,7 @@ class Element : public Kernel_element, public Mortal {
   double flux_uncert;
   Lock lock; //!< \brief for any tasks where multiple threads might access an element simultaneously
   bool has_shock;
+  bool has_no_shock;
   bool is_target;
   bool has_surface;
 
