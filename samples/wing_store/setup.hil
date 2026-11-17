@@ -1,0 +1,19 @@
+n_dim = 3
+reference_length = .381
+reference_area = 1.
+domain_size = 20*reference_length
+domain_center1 = domain_size/2
+geom0 = {wing_store.IGS}
+min_geom_elem_size = {(3e-4*reference_length*($size_tolerance))}
+
+{not the real flight conditions}
+viscosity_model = air_viscosity
+conductivity_model = air_conductivity
+turbulence_model = {k-omega}
+freestream_temperature = 15 + zero_celsius
+freestream_mach = 0.3
+reynolds = 1e6
+
+vis_field = false
+working_dir = {hexed_outA0}
+$setup
