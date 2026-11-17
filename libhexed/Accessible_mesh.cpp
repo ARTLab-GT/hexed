@@ -204,27 +204,7 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos) {
         pos = geom_edge.point(vert.snapped_endpoint);
       }
     } else {
-      int i_dim = -1;
-      int sign = -1;
-      for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
-        if (vert.record[i_face]) {
-          i_dim = i_face/2;
-          sign = i_face%2;
-        }
-      }
-      if (params.n_dim == 3 && i_dim >= 0) {
-        auto edges = surf_geom->edges();
-        Nearest_point<3> nearest_on_edge(pos);
-        for (auto& edge : edges) {
-          Mat<3> nearest = edge.point(edge.arg_nearest_point(pos));
-          if (std::abs(nearest(i_dim) - (_tree->origin()(i_dim) + sign*_tree->nominal_size())) < 1e-6*ns) {
-            nearest_on_edge.merge(nearest);
-          }
-        }
-        if (!nearest_on_edge.empty()) pos = nearest_on_edge.point();
-      } else {
-        pos(seq) = surf_geom->nearest_point(pos(seq), huge, ns/2).point();
-      }
+      pos(seq) = surf_geom->nearest_point(pos(seq), huge, ns/2).point();
     }
     if (vert.snapping_problem) {
       pos = orig_pos + std::max(0., (pos - orig_pos).norm() - .1*ns)*(pos - orig_pos).normalized();
