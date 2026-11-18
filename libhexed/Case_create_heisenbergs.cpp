@@ -207,11 +207,13 @@ void hexed::Case::_create_heisenbergs() {
     for (int i_dim = 0; i_dim < n_dim; ++i_dim) {
       origin(i_dim) = _input.inter.variables->get<double>(str_cat("domain_center", i_dim)) - domain_size/2;
     }
+    auto bcs = _input.make_extremal_bcs();
+    bcs.push_back(_input.make_bc(_vars("surface_bc")));
     if (world_rank() == 0) {
-      _solver().mesh().add_tree(_input.make_extremal_bcs(), domain_size, origin);
+      _solver().mesh().add_tree(bcs, domain_size, origin);
       _input.inter.variables->assign<int>("n_elements", 1);
     } else {
-      _input.solver().mesh().set_supporting_bcs(_input.make_extremal_bcs());
+      _input.solver().mesh().set_supporting_bcs(bcs);
     }
     return "";
   });
@@ -302,26 +304,28 @@ void hexed::Case::_create_heisenbergs() {
       _input.inter.variables->assign("hexed_meshing_sweep", 0);
       if (world_rank() == 0) _input.inter.sub_exec("write_status");
     };
-    auto geom = _make_geom();
-    _solver().mesh().set_geometry(geom);
     refine_isotropic("init", "Initial", false, false);
-    if (geom.use_count() && !_vari("hexed_surface_fit_done")) {
-      if (world_rank() == 0) printers::info("Fitting geometry...\n");
-      _input.inter.variables->assign("has_geometry", 1);
-      _solver().mesh().set_surface(_input.make_bc(_vars("surface_bc")),
-                                   _get_vector("flood_fill_start", _vari("n_dim")));
-      _cheap_barrier();
-      if (world_rank() == 0) {
-        _solver().calc_jacobian();
-        _solver().mesh().set_uncert();
-        _input.inter.variables->assign("flow_time", 0.);
-        if (_vari("vis_initial_meshing")) _input.visualize("_init_geometry_fit");
-        printers::info("done. Mesh has ", _solver().mesh().n_elements(), " elements.\n  ");
+    if (_input.inter.variables->exists_recursive("geom0")) {
+      if (!_vari("hexed_surface_fit_done")) {
+        if (world_rank() == 0) {
+          auto geom = _make_geom();
+          printers::info("Fitting geometry...\n");
+          _input.inter.variables->assign("has_geometry", 1);
+          _solver().mesh().set_surface(geom, _get_vector("flood_fill_start", _vari("n_dim")));
+          _solver().calc_jacobian();
+          _solver().mesh().set_uncert();
+          _input.inter.variables->assign("flow_time", 0.);
+          if (_vari("vis_initial_meshing")) _input.visualize("_init_geometry_fit");
+          printers::info("done. Mesh has ", _solver().mesh().n_elements(), " elements.\n  ");
+        }
+        _input.inter.variables->assign("hexed_surface_fit_done", 1);
+        _cheap_barrier();
+        write();
+      } else if (world_rank() == 0 && !_vari("hexed_geom_refinement_done")) {
+        _solver().mesh().set_geom(_make_geom());
       }
-      _input.inter.variables->assign("hexed_surface_fit_done", 1);
-      write();
+      refine_isotropic("geom", "Geometry", true, true);
     }
-    refine_isotropic("geom", "Geometry", true, true);
     _cheap_barrier();
     {
       Stopwatch_tree::Starter(_input.stopwatch()["initial load balance"]);
@@ -476,10 +480,10 @@ void hexed::Case::_create_heisenbergs() {
    * The file name of the mesh file given by \ref input_data with `.mesh.h5` appended.
   "*/
   _create_heisenberg<std::string>("read_mesh", true, [this]() {
-    auto geom = _make_geom();
     if (world_rank() == 0) printers::info("Reading mesh...");
-    _solver().read_mesh(_vars("input_data"), _input.make_extremal_bcs(), geom,
-                        geom.use_count() ? _input.make_bc(_vars("surface_bc")) : nullptr);
+    auto bcs = _input.make_extremal_bcs();
+    bcs.push_back(_input.make_bc(_vars("surface_bc")));
+    _solver().read_mesh(_vars("input_data"), bcs);
     _solver().update_preti_iters();
     _solver().print_preti_iters();
     if (world_rank() == 0) printers::info(" done\n");

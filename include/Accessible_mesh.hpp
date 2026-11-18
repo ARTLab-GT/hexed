@@ -16,7 +16,7 @@ namespace hexed {
  * Also it shares far too much information with Solver.
  * Overall, the top level class structure needs to be redesigned.
  */
-class Accessible_mesh : public Mesh {
+class Accessible_mesh {
   Storage_params params;
   Storage_params _def_params; // storage params for deformed elements which need 1 extra stage
   int n_vert;
@@ -33,8 +33,6 @@ class Accessible_mesh : public Mesh {
   std::vector<Remote_face> _remote_faces;
   std::array<std::map<int/*rank*/, Remote_face_data>, 2/*connected, associated*/> _kernel_remote_face_data;
   std::vector<double> _remote_face_buffer;
-  std::shared_ptr<Surface_geom> surf_geom;
-  bool _has_surface;
   std::array<std::vector<Mortal_ptr<Neighbor_connection>>, 3> _extrude_cons;
   Tree::Container _container;
   Tree* _tree; // could be null! don't forget to check
@@ -50,6 +48,7 @@ class Accessible_mesh : public Mesh {
   double _edge_offset;
   int _n_offsets = 0;
   int _n_optimization = 0;
+  std::shared_ptr<Surface_geom> _surf_geom;
 
   // masked sequences
   template <typename view_t, typename storage_t>
@@ -106,6 +105,19 @@ class Accessible_mesh : public Mesh {
   void _clean_up_refinement();
 
   public:
+  struct Adaptation_result {
+    Int n_refine;
+    Int n_coarsen;
+    Int n_elements;
+    bool changed;
+    Adaptation_result& operator+=(Adaptation_result that) {
+      n_refine += that.n_refine;
+      n_coarsen += that.n_coarsen;
+      n_elements = that.n_elements;
+      changed = changed | that.changed;
+      return *this;
+    }
+  };
   //! \brief how far must the center of an element be from the geometry relative to the nominal size
   //! \details Defaults to \f$ \frac{\sqrt{n_d}}{2} \f$. You can modify it, but it cannot be less than this.
   double buffer_dist;
@@ -121,10 +133,9 @@ class Accessible_mesh : public Mesh {
    * The surface boundary condition and geometry arguments must be specified
    * iff the original mesh had a surface geometry (else exception).
    */
-  Accessible_mesh(Storage_params, std::string file_name, std::vector<std::shared_ptr<Flow_bc>> extremal_bcs,
-                  Turbulence_model, std::shared_ptr<Surface_geom> = {}, std::shared_ptr<Flow_bc> surface_bc = {});
+  Accessible_mesh(Storage_params, std::string file_name, std::vector<std::shared_ptr<Flow_bc>> bcs, Turbulence_model);
   virtual ~Accessible_mesh();
-  double root_size() const override;
+  double root_size() const;
   inline Storage_params storage_params() {return params;}
   bool is_distributed() const;
   inline Sequence<Element&>& categorized_elements(bool is_deformed) {return _dereferenced_elems[is_deformed];}
@@ -136,20 +147,18 @@ class Accessible_mesh : public Mesh {
   inline next::Sequence<next::Vertex&> shape_vertices() {return _blocks.verts();}
   inline next::Sequence<next::Vertex&> shape_boundary_vertices() {return _blocks.boundary_verts();}
 
-  void add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, double root_size,
-                Mat<> origin = Mat<>::Zero(3)) override;
-  void set_geometry(std::shared_ptr<Surface_geom> geometry) override;
-  void set_surface(std::shared_ptr<Flow_bc> surface_bc,
-                   Eigen::VectorXd flood_fill_start = Eigen::VectorXd::Zero(3)) override;
-  void set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>> bcs) override;
-  void set_uncert() override;
+  void add_tree(std::vector<std::shared_ptr<Flow_bc>> bcs, double root_size,
+                Mat<> origin = Mat<>::Zero(3));
+  void set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>> bcs);
+  void set_geom(std::shared_ptr<Surface_geom>);
+  void set_surface(std::shared_ptr<Surface_geom>, Eigen::VectorXd flood_fill_start = Eigen::VectorXd::Zero(3));
+  void set_uncert();
   bool update(std::function<bool(Element&, int i_vertex)> refine_criterion,
-              std::function<bool(Element&, int i_vertex)> unrefine_criterion) override;
+              std::function<bool(Element&, int i_vertex)> unrefine_criterion);
   Adaptation_result plan_adaptation(std::function<bool(Element&, int)> refine_criterion,
                                     std::function<bool(Element&, int)> unrefine_criterion,
-                                    bool force_smooth) override;
-  void execute_adaptation() override;
-  inline Surface_geom& surface_geometry() {return *surf_geom;}
+                                    bool force_smooth);
+  void execute_adaptation();
 
   /*! \brief Creates a mask that allows kernel operations to be performed on a subset of the elements.
    * \details Supply a function that returns `true` for elements that should be operated on.
@@ -199,17 +208,17 @@ class Accessible_mesh : public Mesh {
   //! \returns a view of all connections between an element and a boundary condition
   next::Sequence<Boundary_connection&> boundary_connections();
   void transfer_face_data(bool direction, Int start, Int stop);
-  inline int n_elements() override {return elements().size();}
+  inline int n_elements() {return elements().size();}
   //! convenience typedef for the Vector_view used to access Vertex objects
   //! \note test for this is in `test_Solver.cpp` so that the result can be visualized
   void extrude(bool collapse = false, bool force = false);
   void connect_rest(int bc_sn);
-  void write(std::string file_name) override;
-  void export_polymesh(std::string dir_name) override;
+  void write(std::string file_name);
+  void export_polymesh(std::string dir_name);
   void visualize_deformed(std::string format, std::string file_name, double time = 0);
   void visualize(std::string format, std::string file_name, double time = 0, bool use_record = false);
-  inline const Stopwatch_tree& stopwatch_tree() const override {return _stopwatch;}
-  void balance_load(int n_target_procs = 0) override;
+  inline const Stopwatch_tree& stopwatch_tree() const {return _stopwatch;}
+  void balance_load(int n_target_procs = 0);
 };
 
 }

@@ -66,14 +66,14 @@ TEST_CASE("Face_permutation") {
   SECTION("2d") {
     hexed::Accessible_mesh mesh {{1, 4, 2, hexed::config::max_row_size}, hexed::laminar};
     std::vector<std::shared_ptr<hexed::Flow_bc>> bc_ptrs;
-    for (int i = 0; i < 4; ++i) bc_ptrs.push_back(std::make_shared<hexed::Copy>());
+    for (int i = 0; i < 5; ++i) bc_ptrs.push_back(std::make_shared<hexed::Copy>());
     mesh.add_tree(bc_ptrs, 1.);
     test_mesh(mesh);
   }
   SECTION("3d") {
     hexed::Accessible_mesh mesh {{1, 5, 3, hexed::config::max_row_size}, hexed::laminar};
     std::vector<std::shared_ptr<hexed::Flow_bc>> bc_ptrs;
-    for (int i = 0; i < 6; ++i) bc_ptrs.push_back(std::make_shared<hexed::Copy>());
+    for (int i = 0; i < 7; ++i) bc_ptrs.push_back(std::make_shared<hexed::Copy>());
     mesh.add_tree(bc_ptrs, 1.);
     test_mesh(mesh);
   }
