@@ -1,6 +1,14 @@
 #ifndef HEXED_ACCESSIBLE_MESH_HPP_
 #define HEXED_ACCESSIBLE_MESH_HPP_
 
+#include <string>
+#include "criteria.hpp"
+#include "Boundary_condition.hpp"
+#include "Layer_sequence.hpp"
+#include "Surface_geom.hpp"
+#include "Stopwatch_tree.hpp"
+#include "Kernel_connection.hpp"
+#include "Array.hpp"
 #include "Tree.hpp"
 #include "Kernel_mesh.hpp"
 #include "Gauss_lobatto.hpp"
