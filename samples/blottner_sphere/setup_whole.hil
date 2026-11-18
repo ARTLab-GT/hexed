@@ -7,9 +7,12 @@ domain_center0 = -20*radius
 flood_fill_start0 = -17.*radius
 flood_fill_start1 =  17.*radius
 flood_fill_start2 =  17.*radius
-extremal_bc20 = {nonpenetration}
-extremal_bc10 = {nonpenetration}
+extremal_bc00 = {freestream}
 extremal_bc01 = {pressure_outflow}
+extremal_bc20 = {freestream}
+extremal_bc10 = {freestream}
+extremal_bc21 = {freestream}
+extremal_bc11 = {freestream}
 geom0 = {whole.iges}
 
 freestream_temperature = 136.1*rankine
@@ -27,6 +30,6 @@ contour1 = {pos0 + 0.03}
 adapt_start_iter = 10^5
 vis_field = false
 
-working_dir = {hexed_out_whole_setup1_full}
+working_dir = {hexed_out_whole_setup2_full}
 
 $setup
