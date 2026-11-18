@@ -739,7 +739,7 @@ void Solver::update_wall_dist(Int n_iter) {
         for (Element* elem : sharp_elems) {
           Mat<> vert_dist(params.n_vertices());
           for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-            vert_dist(i_vert) = elem->shape().vertex(i_vert).wall_distance;
+            vert_dist(i_vert) = elem->vertex_wall_distance(i_vert);
           }
           Array<double> qpoint_dist({params.n_qpoint()}, elem->qpoint_wall_dist());
           qpoint_dist.vector() = math::hypercube_matvec(interp_mat, vert_dist);

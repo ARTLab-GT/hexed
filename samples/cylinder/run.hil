@@ -18,4 +18,5 @@ conductivity_model = air_const_prandtl_conductivity
 monitor_vars = {heating_rate = heating_rate;}
 capture_shocks = true
 
+vis_field_vars = vis_field_vars + {nearest_vert = nearest_vert; farthest_vert = farthest_vert;}
 $simulate
