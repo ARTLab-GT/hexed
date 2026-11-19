@@ -844,7 +844,7 @@ void Solver::set_art_visc_constant(double value) {
 
 void Solver::diffuse_art_visc(double diff_time) {
   // evaluate CFL condition
-  double diff_safety = _namespace->get<double>("av_diff_max_safety");
+  double diff_safety = _namespace->get<double>("av_diff_max_safety")*_namespace->get<double>("max_safety");
   double n_cheby = _namespace->get<double>("n_cheby_av");
   double cheby_safety = _namespace->get<double>("cheby_safety");
   Kernel_options opts {
@@ -881,7 +881,7 @@ bool Solver::update_art_visc_smoothness() {
   auto& sw_adv = stopwatch["artificial viscosity equations"]["advection"];
   sw_adv.start();
   compute_write_face(_kernel_mesh(), _get_ns_opts());
-  double adv_safety = _namespace->get<double>("av_advect_max_safety");
+  double adv_safety = _namespace->get<double>("av_advect_max_safety")*_namespace->get<double>("max_safety");
   Kernel_options opts {
     .stopwatch = stopwatch["artificial viscosity equations"]["advection"],
     .dt = 1.,
