@@ -274,6 +274,7 @@ void Checkpoint_vis::visualize_field(std::string format, std::string name, std::
               vpos(i_dim) = hdf5_utils::read<double>(order1_dset, i_shape, 6 + i_vert*3 + i_dim);
             }
             fake->vertex(i_vert).set_pos(vpos);
+            fake->vertex(i_vert).wall_distance = hdf5_utils::read<double>(order1_dset, i_shape, 6 + nv*3 + i_vert);
           }
           if (i_bf != next::Mesh_blocks::no_face) {
             Int i_bb = hdf5_utils::read<Int>(bf_dset, i_shape, 1);
@@ -294,10 +295,6 @@ void Checkpoint_vis::visualize_field(std::string format, std::string name, std::
             }
           }
           elem.glue_shape(fake, corners);
-        }
-        // set wall distance (which is unavailable) to NaN to prevent misinterpretation of zero values
-        for (int i_vert = 0; i_vert < elem.storage_params().n_vertices(); ++i_vert) {
-          elem.shape().vertex(i_vert).wall_distance = std::nan("");
         }
 
         // load the numeric state for this element
@@ -485,6 +482,7 @@ void Checkpoint_vis::visualize_surface(std::string format, std::string name, std
           vpos(j_dim) = hdf5_utils::read<double>(order1_dset, i_shape, 6 + i_vert*3 + j_dim);
         }
         fake->vertex(i_vert).set_pos(vpos);
+        fake->vertex(i_vert).wall_distance = hdf5_utils::read<double>(order1_dset, i_shape, 6 + nv*3 + i_vert);
       }
       Int i_bb = hdf5_utils::read<Int>(bf_dset, i_shape, 1);
       std::vector<Int> point_shape(nd - 1, _params.row_size);
@@ -499,10 +497,6 @@ void Checkpoint_vis::visualize_surface(std::string format, std::string name, std
         }
       }
       elem.glue_shape(fake, corners);
-      // set wall distance (which is unavailable) to NaN to prevent misinterpretation of zero values
-      for (int i_vert = 0; i_vert < elem.storage_params().n_vertices(); ++i_vert) {
-        elem.shape().vertex(i_vert).wall_distance = std::nan("");
-      }
       elem.set_jacobian(*_basis);
 
       hsize_t state_dims[3] {1, hsize_t(n_var_numeric), hsize_t(nq)};
@@ -652,10 +646,6 @@ void Checkpoint_vis::visualize_contour(std::string format, std::string name, std
             std::array<std::vector<double>, 2> cc;
             for (int s : {0, 1}) for (int d = 0; d < nd; ++d) cc[s].push_back(hdf5_utils::read<double>(corners, i_cat, nd*s + d));
             e.glue_shape(fake, cc);
-          }
-          // set wall distance (which is unavailable) to NaN to prevent misinterpretation of zero values
-          for (int i_vert = 0; i_vert < e.storage_params().n_vertices(); ++i_vert) {
-            e.shape().vertex(i_vert).wall_distance = std::nan("");
           }
         }
         hsize_t mdims[3] {1, hsize_t(nvn), hsize_t(nq)}, off[3] {hsize_t(i_elem), 0, 0}, stride[3] {1, 1, 1};

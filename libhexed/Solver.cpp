@@ -434,13 +434,12 @@ Solver::Solver(int n_dim, int row_size, Time_scheme time_scheme,
 
 Namespace& Solver::nspace() {return *_namespace;}
 
-Mesh& Solver::mesh() {return *acc_mesh;}
+Accessible_mesh& Solver::mesh() {return *acc_mesh;}
 Storage_params Solver::storage_params() {return params;}
 const Stopwatch_tree& Solver::stopwatch_tree() {return stopwatch;}
 
-void Solver::read_mesh(std::string file_name, std::vector<std::shared_ptr<Flow_bc>> extremal_bcs,
-                       std::shared_ptr<Surface_geom> geom, std::shared_ptr<Flow_bc> surface_bc) {
-  acc_mesh = std::make_unique<Accessible_mesh>(params, file_name, extremal_bcs, turb, geom, surface_bc);
+void Solver::read_mesh(std::string file_name, std::vector<std::shared_ptr<Flow_bc>> bcs) {
+  acc_mesh = std::make_unique<Accessible_mesh>(params, file_name, bcs, turb);
   calc_jacobian();
 }
 
@@ -739,7 +738,7 @@ void Solver::update_wall_dist(Int n_iter) {
         for (Element* elem : sharp_elems) {
           Mat<> vert_dist(params.n_vertices());
           for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-            vert_dist(i_vert) = elem->shape().vertex(i_vert).wall_distance;
+            vert_dist(i_vert) = elem->vertex_wall_distance(i_vert);
           }
           Array<double> qpoint_dist({params.n_qpoint()}, elem->qpoint_wall_dist());
           qpoint_dist.vector() = math::hypercube_matvec(interp_mat, vert_dist);
@@ -845,7 +844,7 @@ void Solver::set_art_visc_constant(double value) {
 
 void Solver::diffuse_art_visc(double diff_time) {
   // evaluate CFL condition
-  double diff_safety = _namespace->get<double>("av_diff_max_safety");
+  double diff_safety = _namespace->get<double>("av_diff_max_safety")*_namespace->get<double>("max_safety");
   double n_cheby = _namespace->get<double>("n_cheby_av");
   double cheby_safety = _namespace->get<double>("cheby_safety");
   Kernel_options opts {
@@ -882,7 +881,7 @@ bool Solver::update_art_visc_smoothness() {
   auto& sw_adv = stopwatch["artificial viscosity equations"]["advection"];
   sw_adv.start();
   compute_write_face(_kernel_mesh(), _get_ns_opts());
-  double adv_safety = _namespace->get<double>("av_advect_max_safety");
+  double adv_safety = _namespace->get<double>("av_advect_max_safety")*_namespace->get<double>("max_safety");
   Kernel_options opts {
     .stopwatch = stopwatch["artificial viscosity equations"]["advection"],
     .dt = 1.,
@@ -1585,8 +1584,10 @@ void Solver::compute_spectral_uncertainty() {
       mach_grad.vector() += math::dimension_matvec(diff_mat, normal_mach.vector(), i_dim)*shock_direction(i_dim);
     }
     elem.has_shock = false;
+    elem.has_no_shock = false;
     for (int i_qpoint = 0; i_qpoint < params.n_qpoint(); ++i_qpoint) {
       elem.has_shock = elem.has_shock || mach_grad[i_qpoint] < -2*std::abs(normal_mach[i_qpoint] - 1.);
+      elem.has_no_shock = elem.has_no_shock && mach_grad[i_qpoint] > -std::abs(normal_mach[i_qpoint] - 1.);
     }
   }
   stopwatch["uncertainty estimation"]["smoothness"].pause();

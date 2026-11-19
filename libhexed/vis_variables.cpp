@@ -10,7 +10,7 @@ void element(Namespace& space, Element& elem) {
   space.assign("mask", elem.mask());
   space.assign("tree_index", int(elem.tree->element_index()));
   space.assign("nominal_size", elem.nominal_size());
-  space.assign("farthest_vert", elem.wall_distance());
+  space.assign("farthest_vert", elem.wall_distance(true));
   space.assign("wall_dimension", elem.wall_dimension());
   space.assign("has_wall", int(elem.has_wall()));
   space.assign("uncertainty", elem.uncertainty);
@@ -31,8 +31,6 @@ void element(Namespace& space, Element& elem) {
   Array<double> bbox({2, 3});
   bbox(0) = huge;
   bbox(1) = -huge;
-  double sum_wd = 0;
-  double min_wd = huge;
   for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
     Mat<3> pos = elem.shape().vertex(i_vert).point({});
     for (int minmax : {0, 1}) {
@@ -40,12 +38,8 @@ void element(Namespace& space, Element& elem) {
         bbox(minmax)[i_dim] = math::extreme(minmax, bbox(minmax)[i_dim], pos(i_dim));
       }
     }
-    double wall_dist = elem.shape().vertex(i_vert).wall_distance;
-    sum_wd += wall_dist;
-    min_wd = std::min(min_wd, wall_dist);
   }
-  space.assign("average_wd", sum_wd/params.n_vertices());
-  space.assign("nearest_vert", min_wd);
+  space.assign("nearest_vert", elem.wall_distance(false));
   for (int i_dim = 0; i_dim < 3; ++i_dim) {
     space.assign(str_cat("center", i_dim), center(i_dim));
     for (int minmax : {0, 1}) {
@@ -62,6 +56,7 @@ void element(Namespace& space, Element& elem) {
   }
   space.assign("max_bulk_art_visc", Array<double>({params.n_qpoint()}, elem.bulk_av_coef()).extreme(1));
   space.assign<int>("has_shock", elem.has_shock);
+  space.assign<int>("has_no_shock", elem.has_no_shock);
   space.assign<int>("time_step_ratio_diffusion", elem.ts_ratio_diffusion);
   space.assign<int>("time_step_ratio_decay", elem.ts_ratio_decay);
   int has_sharp_boundary = 0;

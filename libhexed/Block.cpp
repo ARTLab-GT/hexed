@@ -97,10 +97,18 @@ double skip_tol = 1e-12;
 
 Vertex::Vertex(Mat<3> pos, int row_size)
 : Block(0, row_size)
+, offset{Mat<3>::Zero()}
 , snapped_point{-1}
 , snapped_edge{-1}
 , snapped_endpoint{-1}
 , snapping_problem{false}
+, dijkstra_point{Mat<3>::Zero()}
+, dijkstra_dist{0.}
+, dijkstra_updates{0}
+, dijkstra_prev_vert{nullptr}
+, dijkstra_prev_edge{nullptr}
+, dijkstra_curve_dist_sq{0.}
+, dijkstra_arc_len{0.}
 , incompatible_snap{false}
 , wall_distance{0.}
 , _pos{pos}
@@ -108,11 +116,14 @@ Vertex::Vertex(Mat<3> pos, int row_size)
 , _step{Mat<3>::Zero()}
 , _target{Mat<3>::Zero()}
 , _orig_target{Mat<3>::Zero()}
+, _orig_obj{0.}
 , _orig_dist{0.}
 , _step_sz{0.}
 , _improve_failed{false}
 , _improve_done{true}
 , _last_step_rejected{false}
+, _last_step_improved{false}
+, _improved{false}
 , _last_improve_iters{0}
 , _last_grad{Mat<3>::Zero()}
 , _edges(this)

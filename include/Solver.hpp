@@ -6,7 +6,6 @@
 #include "Iteration_status.hpp"
 #include "Stopwatch_tree.hpp"
 #include "Transport_model.hpp"
-#include "Mesh.hpp"
 #include "Accessible_mesh.hpp"
 #include "Namespace.hpp"
 #include "Visualizer.hpp"
@@ -104,15 +103,8 @@ class Solver {
   //! \name setup
   //!\{
   Namespace& nspace(); //! \brief Reference to the namespace which can be used to edit user-defined parameters
-  /*! \brief fetch the `Mesh`.
-   * \details An object the user can use to build the mesh.
-   * Note that whenever elements are added, the flow state, and Jacobian are uninitialized,
-   * the time step scale is uniformly 1,
-   * and the mesh quality may be poor.
-   * The functions below must be used to complete the setup
-   * before any flow calculation can begin.
-   */
-  Mesh& mesh();
+  //! \brief fetch the mesh object.
+  Accessible_mesh& mesh();
   inline const Basis& get_basis() const {return basis;}
   /*! \brief reads mesh from file
    * \details Wipes old mesh and flow state.
@@ -124,8 +116,7 @@ class Solver {
    * You still have to `initialize` (even if you already did before reading the new mesh),
    * but you don't have to `calc_jacobian` unless you further modify the mesh.
    */
-  void read_mesh(std::string file_name, std::vector<std::shared_ptr<Flow_bc>> extremal_bcs,
-                 std::shared_ptr<Surface_geom> = {}, std::shared_ptr<Flow_bc> surface_bc = {});
+  void read_mesh(std::string file_name, std::vector<std::shared_ptr<Flow_bc>> bcs);
   //! \brief Reads flow state from file.
   //! \details Essentially a substitute for `initialize`.
   //! `.state.h5` will be appended to file name

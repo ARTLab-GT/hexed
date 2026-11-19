@@ -15,7 +15,7 @@ freestream_temperature = 300/(1 + 0.2*freestream_mach^2)
 attack = 1.08*degree
 reynolds = 1.174e7
 
+capture_shocks = true
 monitor_vars = {lift_coef = lift_coef; drag_coef = drag_coef;}
 working_dir = {hexed_out_M0.7}
-$set_ramping
 $simulate

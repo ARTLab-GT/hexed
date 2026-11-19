@@ -195,36 +195,16 @@ Mat<3> Accessible_mesh::_get_snapping_target(next::Vertex& vert, Mat<3> pos) {
   Mat<3> orig_pos = pos;
   if (vert.record[2*params.n_dim]) {
     if (vert.snapped_point >= 0) {
-      return surf_geom->points()[vert.snapped_point];
+      return _surf_geom->points()[vert.snapped_point];
     } else if (vert.snapped_edge >= 0) {
-      auto& geom_edge = surf_geom->edges()[vert.snapped_edge];
+      auto& geom_edge = _surf_geom->edges()[vert.snapped_edge];
       if (vert.snapped_endpoint == -1) {
         pos = geom_edge.point(geom_edge.arg_nearest_point(pos));
       } else {
         pos = geom_edge.point(vert.snapped_endpoint);
       }
     } else {
-      int i_dim = -1;
-      int sign = -1;
-      for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
-        if (vert.record[i_face]) {
-          i_dim = i_face/2;
-          sign = i_face%2;
-        }
-      }
-      if (params.n_dim == 3 && i_dim >= 0) {
-        auto edges = surf_geom->edges();
-        Nearest_point<3> nearest_on_edge(pos);
-        for (auto& edge : edges) {
-          Mat<3> nearest = edge.point(edge.arg_nearest_point(pos));
-          if (std::abs(nearest(i_dim) - (_tree->origin()(i_dim) + sign*_tree->nominal_size())) < 1e-6*ns) {
-            nearest_on_edge.merge(nearest);
-          }
-        }
-        if (!nearest_on_edge.empty()) pos = nearest_on_edge.point();
-      } else {
-        pos(seq) = surf_geom->nearest_point(pos(seq), huge, ns/2).point();
-      }
+      pos(seq) = _surf_geom->nearest_point(pos(seq), huge, ns/2).point();
     }
     if (vert.snapping_problem) {
       pos = orig_pos + std::max(0., (pos - orig_pos).norm() - .1*ns)*(pos - orig_pos).normalized();
@@ -248,7 +228,7 @@ Mat<3> Accessible_mesh::_de_intersect(next::Vertex& vert, Mat<3> pos) {
     if (!n->is_surface()) {
       Mat<3> p0 = n->unwarped_point(true);
       found = true;
-      auto sects = surf_geom->intersections(resize(p0, params.n_dim), resize(pos, params.n_dim), true, 0., 1.);
+      auto sects = _surf_geom->intersections(resize(p0, params.n_dim), resize(pos, params.n_dim), true, 0., 1.);
       double best_sect = 1.;
       for (double sect : sects) {
         if (sect > 0 && sect < best_sect) best_sect = sect;
@@ -334,7 +314,7 @@ bool Accessible_mesh::_boundary_mismatch(Mat<3> point, next::Vertex& vert) {
 }
 
 void Accessible_mesh::_fit_surface() {
-  if (!_has_surface) return;
+  if (_surf_geom.use_count() == 0) return;
   Stopwatch_tree::Starter sw_fit(_stopwatch["update"]["fit surface"]);
   _blocks.edges_2d();
   _blocks.faces_3d();
@@ -377,7 +357,7 @@ void Accessible_mesh::_fit_surface() {
       face.edge(i_edge).snapped_edge = -1;
     }
   }
-  auto edges = surf_geom->edges();
+  auto edges = _surf_geom->edges();
 
   auto find_nearest_vert = [&](Mat<3> point, int i_geom_edge = -1)->next::Vertex* {
     next::Vertex* nearest_vert = nullptr;
@@ -524,7 +504,7 @@ void Accessible_mesh::_fit_surface() {
       }
     }
   } else if (params.n_dim == 2) {
-    auto points = surf_geom->points();
+    auto points = _surf_geom->points();
     for (int i_point = 0; i_point < points.size(); ++i_point) {
       Mat<3> point {points[i_point][0], points[i_point][1], 0.};
       next::Vertex* vert = find_nearest_vert(point);
@@ -1091,8 +1071,8 @@ void Accessible_mesh::_fit_surface() {
       p0 = line_points(0)(i_point).vector();
       Mat<3> p1;
       p1 = line_points(1)(i_point).vector();
-      auto sects = surf_geom->intersections(resize(p0, params.n_dim), resize(p1, params.n_dim),
-                                            true, _smooth_opts.edge_tol, 2.);
+      auto sects = _surf_geom->intersections(resize(p0, params.n_dim), resize(p1, params.n_dim),
+                                             true, _smooth_opts.edge_tol, 2.);
       if (sects.empty()) {
         block.snapping_problem = true;
       } else {
@@ -1204,7 +1184,7 @@ void Accessible_mesh::_fit_surface() {
     #pragma omp parallel for
     for (auto& vert : new_all_verts) {
       vert.remove_size_constraints();
-      vert.wall_distance = (vert.point({}) - resize(surf_geom->nearest_point(vert.point({})).point(), 3)).norm();
+      vert.wall_distance = (vert.point({}) - resize(_surf_geom->nearest_point(vert.point({})).point(), 3)).norm();
     }
   }
   _container.update_indices();
@@ -1223,7 +1203,7 @@ void Accessible_mesh::_optimize() {
   Stopwatch_tree::Starter sw_opt(_stopwatch["update"]["fit surface"]["optimization"]);
   auto verts = _blocks.verts();
   auto bverts = _blocks.boundary_verts();
-  auto edges = surf_geom->edges();
+  auto edges = _surf_geom->edges();
   // determine which vertices are on extremal boundaries
   #pragma omp parallel for
   for (auto& vert : verts) {
@@ -1475,7 +1455,6 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 , _dereferenced_elems{_elements[0], _elements[1]}
 , elems{_dereferenced_elems[0], _dereferenced_elems[1]}
 , kernel_elems{elems}
-, _has_surface{false}
 , _container(params.n_dim)
 , _tree{nullptr}
 , _mask_levels{0}
@@ -1752,7 +1731,7 @@ void request_connection(Element& elem, int n_dim, int i_dim, bool i_sign, int j_
 }
 
 void Accessible_mesh::extrude(bool collapse, bool force) {
-  if (!_has_surface) return;
+  if (_surf_geom.use_count() == 0) return;
   printers::log("start extrude\n");
   Stopwatch_tree::Starter sw_extrude(_stopwatch["update"]["extrusion"]);
   const int nd = params.n_dim;
@@ -1943,7 +1922,7 @@ void Accessible_mesh::extrude(bool collapse, bool force) {
   _n_verts = verts.size();
   #pragma omp parallel for
   for (auto& vert : verts) {
-    vert.wall_distance = (vert.point({}) - resize(surf_geom->nearest_point(vert.point({})).point(), 3)).norm();
+    vert.wall_distance = (vert.point({}) - resize(_surf_geom->nearest_point(vert.point({})).point(), 3)).norm();
   }
   #pragma omp parallel for
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
@@ -1963,10 +1942,10 @@ void Accessible_mesh::connect_rest(int bc_sn) {
   }
 }
 
-void Accessible_mesh::add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bcs, double root_size, Mat<> origin) {
+void Accessible_mesh::add_tree(std::vector<std::shared_ptr<Flow_bc>> bcs, double root_size, Mat<> origin) {
   HEXED_ASSERT(!_tree, "Each `Mesh` may only contain one tree.")
-  HEXED_ASSERT(int(extremal_bcs.size()) == 2*params.n_dim, "`extremal_bcs` has wrong number of elements.")
-  bound_conds = extremal_bcs;
+  HEXED_ASSERT(int(bcs.size()) == 2*params.n_dim + 1, "wrong number of `bcs`")
+  bound_conds = bcs;
   _tree = &_container.create(root_size, origin);
   _container.update_indices();
   auto& elem = _add_element(*_tree, false);
@@ -1981,29 +1960,27 @@ void Accessible_mesh::add_tree(std::vector<std::shared_ptr<Flow_bc>> extremal_bc
 void Accessible_mesh::set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>> bcs) {
   HEXED_ASSERT(world_rank() > 0, "`set_supporting_bcs` is only for meshes on a supporting process.")
   HEXED_ASSERT(!_tree, "Supporting processes shouldn't have a tree.")
+  HEXED_ASSERT(int(bcs.size()) == 2*params.n_dim + 1, "wrong number of `bcs`")
   bound_conds = bcs;
 }
 
 bool Accessible_mesh::intersects_surface(Tree* t) {
-  if (!_has_surface) return false;
-  return surf_geom->intersects_cube(resize(t->center(), 3), t->nominal_size()*(1 + 2*_edge_offset));
+  if (_surf_geom.use_count() == 0) return false;
+  return _surf_geom->intersects_cube(resize(t->center(), 3), t->nominal_size()*(1 + 2*_edge_offset));
 }
 
 bool Accessible_mesh::is_surface(Tree* t) {
   return t->get_status() == 0;
 }
 
-void Accessible_mesh::set_geometry(std::shared_ptr<Surface_geom> geometry) {
-  surf_geom = geometry;
+void Accessible_mesh::set_geom(std::shared_ptr<Surface_geom> surf_geom) {
+  _surf_geom = surf_geom;
 }
 
-void Accessible_mesh::set_surface(std::shared_ptr<Flow_bc> surface_bc,
+void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> surf_geom,
                                   Eigen::VectorXd flood_fill_start) {
   if (world_rank() == 0) printers::info("  Incorporating surface geometry...\n");
-  // take ownership of the surface geometries (do this first to avoid memory leak)
-  HEXED_ASSERT(surf_geom, "No surface geometry has been added (use `set_geometry`)")
-  bound_conds.push_back(surface_bc);
-  _has_surface = true;
+  _surf_geom = surf_geom;
   if (!_tree) return;
   // identify surface elements
   auto& elems = elements();
@@ -2366,7 +2343,7 @@ void Accessible_mesh::delete_bad_extrusions() {
               Mat<> center = both[i]->tree->center();
               double sz = both[i]->tree->nominal_size();
               // rough approximation to the distance of the farthest vertex from the surface
-              dist[i] = (center - surf_geom->nearest_point(center, huge, 2*sz).point()).norm() + sz/2;
+              dist[i] = (center - _surf_geom->nearest_point(center, huge, 2*sz).point()).norm() + sz/2;
             }
             both[dist[1] < dist[0]]->record = 3;
             changed = true;
@@ -2584,9 +2561,10 @@ void Accessible_mesh::purge() {
   printers::log("end purge\n");
 }
 
-Mesh::Adaptation_result Accessible_mesh::plan_adaptation(std::function<bool(Element&, int)> refine_criterion,
-                                                         std::function<bool(Element&, int)> unrefine_criterion,
-                                                         bool force_smooth) {
+Accessible_mesh::Adaptation_result
+Accessible_mesh::plan_adaptation(std::function<bool(Element&, int)> refine_criterion,
+                                 std::function<bool(Element&, int)> unrefine_criterion,
+                                 bool force_smooth) {
   Stopwatch_tree::Starter starter(_stopwatch["adapt"]["plan"]);
   ++_stopwatch["adapt"].work_units_completed;
   ++_stopwatch["adapt"]["plan"].work_units_completed;
@@ -2765,7 +2743,7 @@ void Accessible_mesh::execute_adaptation() {
             }
           }
         }
-        if (is_def) new_elem->glue_shape(elem, coords);
+        new_elem->glue_shape(elem, coords);
       }
       int n_unref = 0;
       if (ref_unref) for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) n_unref += is_modified[i_dim];
@@ -2877,16 +2855,6 @@ void Accessible_mesh::execute_adaptation() {
     _container.update_indices();
     connect_new();
   }
-  if (_has_surface) {
-    auto verts = _blocks.verts();
-    #if !HEXED_USE_MPI
-    #pragma omp parallel for
-    #endif
-    for (auto& vert : verts) {
-      vert.wall_distance = (resize(vert.point({}), params.n_dim)
-                            - surf_geom->nearest_point(vert.point({})).point()).norm();
-    }
-  }
   _container.check_tree_pointers();
   printers::log("end execute_adaptation\n");
 }
@@ -2900,7 +2868,7 @@ void Accessible_mesh::set_uncert() {
     elem.uncertainty = 0;
     #if 0
     if (!elem.is_extruded()) {
-      for (auto& geom_edge : surf_geom->edges()) {
+      for (auto& geom_edge : _surf_geom->edges()) {
         if (geom_edge.intersects_cube(elem.tree->center(), elem.tree->nominal_size()*(1 + _edge_offset)) &&
             elem.tree->nominal_size() > geom_edge.arc_length(1.)) {
           for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
@@ -3020,7 +2988,7 @@ bool Accessible_mesh::update(std::function<bool(Element&, int i_vert)> refine_cr
   extrude(true);
   #pragma omp parallel for
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) elems[i_elem].active_shape().snapping_problem = false;
-  if (_has_surface) {
+  if (_surf_geom.use_count()) {
     connect_rest(2*params.n_dim);
     _fit_surface();
     connect_rest(2*params.n_dim);
@@ -3034,9 +3002,9 @@ bool Accessible_mesh::update(std::function<bool(Element&, int i_vert)> refine_cr
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
     elems[i_elem].resolution_drl() = elems[i_elem].tree->anisotropic_refinement_level();
     elems[i_elem].has_surface = false;
-    if (surf_geom.use_count()) {
+    if (_surf_geom.use_count()) {
       Tree* t = elems[i_elem].tree.get();
-      auto nearest = surf_geom->nearest_point(t->center(), 2*buffer_dist*t->nominal_size());
+      auto nearest = _surf_geom->nearest_point(t->center(), 2*buffer_dist*t->nominal_size());
       elems[i_elem].has_surface = !nearest.empty();
     }
   }
@@ -3165,9 +3133,6 @@ void Accessible_mesh::write(std::string name) {
     H5Sclose(dsp);
     return dset;
   };
-  dims[0] = _dereferenced_elems[1].size();
-  dims[1] = 2*params.n_dim;
-  hid_t corner_dset = make_2d("elements/glued corners", hdf5_utils::type<double>(), dims);
   auto& all_elems = elements();
   #pragma omp parallel for
   for (Int i_elem = 0; i_elem < all_elems.size(); ++i_elem) {
@@ -3177,41 +3142,43 @@ void Accessible_mesh::write(std::string name) {
   for (bool is_def : {0, 1}) {
     auto& elem_view = _dereferenced_elems[is_def];
     dims[0] = elem_view.size();
-    dims[1] = 1 + params.n_dim + is_def;
+    dims[1] = 1 + params.n_dim + 1;
     hid_t elem_dset = make_2d(("elements/" + names[is_def]).c_str(), hdf5_utils::type<Int>(), dims);
+    dims[1] = 2*params.n_dim;
+    hid_t corner_dset = make_2d(("elements/" + names[is_def] + " glued corners").c_str(),
+                                hdf5_utils::type<double>(), dims);
     for (Int i_elem = 0; i_elem < elem_view.size(); ++i_elem) {
       auto& elem = elem_view[i_elem];
       hdf5_utils::write(elem_dset, i_elem, 0, elem.tree->total_index());
       for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
         hdf5_utils::write<Int>(elem_dset, i_elem, 1 + i_dim, elem.resolution_drl()[i_dim]);
       }
-      if (is_def) {
-        std::array<std::vector<double>, 2> corners;
-        if (elem.fake_shape()) {
-          if (elem.fake_shape()->record < 0) elem.fake_shape()->record = n_shape++;
-          hdf5_utils::write<Int>(elem_dset, i_elem, 1 + params.n_dim, elem.fake_shape()->record);
-          corners = elem.shape().glued_corners();
-          for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-            HEXED_ASSERT(corners[0][i_dim] < corners[1][i_dim],
-                         str_cat("Corners must be increasing. Actual: ", corners[0][i_dim], ", ", corners[1][i_dim]))
-          }
-        } else {
-          hdf5_utils::write<Int>(elem_dset, i_elem, 1 + params.n_dim, -1);
-          corners[0] = std::vector<double>(params.n_dim, 0.0);
-          corners[1] = std::vector<double>(params.n_dim, 0.0);
+      std::array<std::vector<double>, 2> corners;
+      if (elem.fake_shape()) {
+        if (elem.fake_shape()->record < 0) elem.fake_shape()->record = n_shape++;
+        hdf5_utils::write<Int>(elem_dset, i_elem, 1 + params.n_dim, elem.fake_shape()->record);
+        corners = elem.shape().glued_corners();
+        for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+          HEXED_ASSERT(corners[0][i_dim] < corners[1][i_dim],
+                       str_cat("Corners must be increasing. Actual: ", corners[0][i_dim], ", ", corners[1][i_dim]))
         }
-        for (int corner_sign : {0, 1}) {
-          for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-            hdf5_utils::write(corner_dset, i_elem, params.n_dim*corner_sign + i_dim, corners[corner_sign][i_dim]);
-          }
+      } else {
+        hdf5_utils::write<Int>(elem_dset, i_elem, 1 + params.n_dim, -1);
+        corners[0] = std::vector<double>(params.n_dim, 0.0);
+        corners[1] = std::vector<double>(params.n_dim, 0.0);
+      }
+      for (int corner_sign : {0, 1}) {
+        for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+          hdf5_utils::write(corner_dset, i_elem, params.n_dim*corner_sign + i_dim, corners[corner_sign][i_dim]);
         }
       }
     }
     H5Dclose(elem_dset);
+    H5Dclose(corner_dset);
   }
   H5Gclose(H5Gcreate(file, "shapes", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT));
   dims[0] = n_shape;
-  dims[1] = 8 + params.n_vertices()*3;
+  dims[1] = 8 + params.n_vertices()*4;
   hid_t order1_dset = make_2d("shapes/order1", hdf5_utils::type<double>(), dims);
   dims[1] = 2;
   hid_t bf_dset = make_2d("shapes/boundary faces", hdf5_utils::type<Int>(), dims);
@@ -3227,50 +3194,53 @@ void Accessible_mesh::write(std::string name) {
   }
   hid_t snapping_problem_dset = make_2d("snapping_problems", hdf5_utils::type<int>(), dims);
   Int i_bb = 0;
-  for (Int i_elem = 0; i_elem < _dereferenced_elems[1].size(); ++i_elem) {
-    auto& elem = _dereferenced_elems[1][i_elem];
-    if (elem.fake_shape()) if (!elem.fake_shape()->is_new) {
-      Int i_shape = elem.fake_shape()->record;
-      elem.fake_shape()->is_new = true;
-      Int i_bf = elem.fake_shape()->boundary_face();
-      hdf5_utils::write(bf_dset, i_shape, 0, i_bf);
-      Int j_bb = -1;
-      if (i_bf != next::Mesh_blocks::no_face) {
-        j_bb = i_bb++;
-        next::Boundary_block* bblock = elem.fake_shape()->boundary_block();
-        Array<double> points = bblock->points();
-        for (int i = 0; i < 3*params.n_face_qpoint(); ++i) {
-          hdf5_utils::write(bb_dset, j_bb, i, points[i]);
-        }
-        auto verts = bblock->vertices();
-        for (int i_vert = 0; i_vert < (int)verts.size(); ++i_vert) {
-          hdf5_utils::write<int>(snapping_problem_dset, j_bb, i_vert, verts[i_vert]->snapping_problem);
-        }
-        if (params.n_dim == 3) {
-          next::Surface_face* bf_3d = elem.fake_shape()->boundary_face_3d();
-          for (int i_edge = 0; i_edge < 4; ++i_edge) {
-            hdf5_utils::write<int>(snapping_problem_dset, j_bb, 4 + i_edge, bf_3d->edge(i_edge).snapping_problem);
+  for (bool is_def : {0, 1}) {
+    for (Int i_elem = 0; i_elem < _dereferenced_elems[is_def].size(); ++i_elem) {
+      auto& elem = _dereferenced_elems[is_def][i_elem];
+      if (elem.fake_shape()) if (!elem.fake_shape()->is_new) {
+        Int i_shape = elem.fake_shape()->record;
+        elem.fake_shape()->is_new = true;
+        Int i_bf = elem.fake_shape()->boundary_face();
+        hdf5_utils::write(bf_dset, i_shape, 0, i_bf);
+        Int j_bb = -1;
+        if (i_bf != next::Mesh_blocks::no_face) {
+          j_bb = i_bb++;
+          next::Boundary_block* bblock = elem.fake_shape()->boundary_block();
+          Array<double> points = bblock->points();
+          for (int i = 0; i < 3*params.n_face_qpoint(); ++i) {
+            hdf5_utils::write(bb_dset, j_bb, i, points[i]);
           }
-          hdf5_utils::write<int>(snapping_problem_dset, j_bb, 8, bf_3d->snapping_problem);
-        } else if (params.n_dim == 2) {
-          int snapping_problem = elem.fake_shape()->boundary_edge_2d()->snapping_problem;
-          hdf5_utils::write<int>(snapping_problem_dset, j_bb, 2, snapping_problem);
+          auto verts = bblock->vertices();
+          for (int i_vert = 0; i_vert < (int)verts.size(); ++i_vert) {
+            hdf5_utils::write<int>(snapping_problem_dset, j_bb, i_vert, verts[i_vert]->snapping_problem);
+          }
+          if (params.n_dim == 3) {
+            next::Surface_face* bf_3d = elem.fake_shape()->boundary_face_3d();
+            for (int i_edge = 0; i_edge < 4; ++i_edge) {
+              hdf5_utils::write<int>(snapping_problem_dset, j_bb, 4 + i_edge, bf_3d->edge(i_edge).snapping_problem);
+            }
+            hdf5_utils::write<int>(snapping_problem_dset, j_bb, 8, bf_3d->snapping_problem);
+          } else if (params.n_dim == 2) {
+            int snapping_problem = elem.fake_shape()->boundary_edge_2d()->snapping_problem;
+            hdf5_utils::write<int>(snapping_problem_dset, j_bb, 2, snapping_problem);
+          }
         }
-      }
-      hdf5_utils::write(bf_dset, i_shape, 1, j_bb);
-      for (int i_dim = 0; i_dim < 3; ++i_dim) {
-        hdf5_utils::write(order1_dset, i_shape,     i_dim, elem.fake_shape()->nominal_position()(i_dim));
-        hdf5_utils::write(order1_dset, i_shape, 3 + i_dim, elem.fake_shape()->nominal_shape()(i_dim));
-      }
-      for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-        Mat<3> pos = elem.fake_shape()->vertex(i_vert).point({});
+        hdf5_utils::write(bf_dset, i_shape, 1, j_bb);
         for (int i_dim = 0; i_dim < 3; ++i_dim) {
-          hdf5_utils::write(order1_dset, i_shape, 6 + i_vert*3 + i_dim, pos(i_dim));
+          hdf5_utils::write(order1_dset, i_shape,     i_dim, elem.fake_shape()->nominal_position()(i_dim));
+          hdf5_utils::write(order1_dset, i_shape, 3 + i_dim, elem.fake_shape()->nominal_shape()(i_dim));
+        }
+        for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
+          auto& vert = elem.fake_shape()->vertex(i_vert);
+          Mat<3> pos = vert.point({});
+          for (int i_dim = 0; i_dim < 3; ++i_dim) {
+            hdf5_utils::write(order1_dset, i_shape, 6 + i_vert*3 + i_dim, pos(i_dim));
+          }
+          hdf5_utils::write(order1_dset, i_shape, 6 + params.n_vertices()*3 + i_vert, vert.wall_distance);
         }
       }
     }
   }
-  H5Dclose(corner_dset);
   H5Dclose(order1_dset);
   H5Dclose(bf_dset);
   H5Dclose(bb_dset);
@@ -3285,20 +3255,11 @@ void Accessible_mesh::write(std::string name) {
 }
 
 Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
-                                 std::vector<std::shared_ptr<Flow_bc>> extremal_bcs,
-                                 Turbulence_model turb, std::shared_ptr<Surface_geom> geometry,
-                                 std::shared_ptr<Flow_bc> surface_bc)
+                                 std::vector<std::shared_ptr<Flow_bc>> bcs, Turbulence_model turb)
 : Accessible_mesh(par, turb) {
   printers::log("start construct mesh from file\n");
-  HEXED_ASSERT(int(extremal_bcs.size()) == 2*params.n_dim, "Wrong number of `extremal_bcs`")
-  bound_conds = extremal_bcs;
-  HEXED_ASSERT(bool(surface_bc) == bool(geometry.use_count()),
-               "You must specify both surface geometry and surface boundary condition or neither.");
-  if (surface_bc) {
-    bound_conds.push_back(surface_bc);
-    surf_geom = geometry;
-    _has_surface = true;
-  }
+  HEXED_ASSERT(int(bcs.size()) == 2*params.n_dim + 1, "Wrong number of `bcs`")
+  bound_conds = bcs;
   _container.read(file_name);
   _container.check_tree_pointers();
   int has_elems = bool(_container.size());
@@ -3333,6 +3294,8 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
           vert_pos(i_dim) = hdf5_utils::read<double>(order1_dset, i_shape, 6 + i_vert*3 + i_dim);
         }
         shape.vertex(i_vert).set_pos(vert_pos);
+        shape.vertex(i_vert).wall_distance = hdf5_utils::read<double>(order1_dset, i_shape,
+                                                                      6 + params.n_vertices()*3 + i_vert);
       }
       if (i_bf != next::Mesh_blocks::no_face) {
         Int i_bb = hdf5_utils::read<Int>(bf_dset, i_shape, 1);
@@ -3359,9 +3322,9 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
       }
     }
     std::string names [2] {"cartesian", "deformed"};
-    hid_t corner_dset = H5Dopen(file, "elements/glued corners", H5P_DEFAULT);
     for (bool is_def : {0, 1}) {
       hid_t elem_dset = H5Dopen(file, ("elements/" + names[is_def]).c_str(), H5P_DEFAULT);
+      hid_t corner_dset = H5Dopen(file, ("elements/" + names[is_def] + " glued corners").c_str(), H5P_DEFAULT);
       {
         hid_t sp = H5Dget_space(elem_dset);
         H5Sget_simple_extent_dims(sp, dims, nullptr);
@@ -3377,23 +3340,21 @@ Accessible_mesh::Accessible_mesh(Storage_params par, std::string file_name,
         for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
           elem.resolution_drl()[i_dim] = hdf5_utils::read<Int>(elem_dset, i_elem, 1 + i_dim);
         }
-        if (is_def) {
-          Int fake_shape = hdf5_utils::read<Int>(elem_dset, i_elem, 1 + params.n_dim);
-          if (fake_shape >= 0) {
-            std::array<std::vector<double>, 2> corners;
-            for (int corner_sign : {0, 1}) {
-              for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-                double c = hdf5_utils::read<double>(corner_dset, i_elem, params.n_dim*corner_sign + i_dim);
-                corners[corner_sign].push_back(c);
-              }
+        Int fake_shape = hdf5_utils::read<Int>(elem_dset, i_elem, 1 + params.n_dim);
+        if (fake_shape >= 0) {
+          std::array<std::vector<double>, 2> corners;
+          for (int corner_sign : {0, 1}) {
+            for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+              double c = hdf5_utils::read<double>(corner_dset, i_elem, params.n_dim*corner_sign + i_dim);
+              corners[corner_sign].push_back(c);
             }
-            elem.glue_shape(shapes[fake_shape], corners);
           }
+          elem.glue_shape(shapes[fake_shape], corners);
         }
       }
       H5Dclose(elem_dset);
+      H5Dclose(corner_dset);
     }
-    H5Dclose(corner_dset);
     H5Dclose(order1_dset);
     H5Dclose(bf_dset);
     H5Dclose(bb_dset);
@@ -3569,7 +3530,8 @@ void Accessible_mesh::balance_load(int n_target_procs) {
   if (n_target_procs == 0) n_target_procs = ws;
   printers::log(" for ", n_target_procs, " procs\n");
   HEXED_ASSERT(n_target_procs <= ws, "`n_target_procs` must not exceed `world_size()`");
-  int vert_size = 3*params.n_vertices();
+  int vert_pos_size = 3*params.n_vertices();
+  int vert_size = vert_pos_size + params.n_vertices();
   int n_edges = 4*(params.n_dim == 3);
   _is_distributed = true;
   _container.update_indices();
@@ -3663,40 +3625,39 @@ void Accessible_mesh::balance_load(int n_target_procs) {
           MPI_Send(coords.data(), coords.size(), mpi_Int, rank, tag::send_elem, MPI_COMM_WORLD);
           _container.send(t, rank);
           MPI_Send(elem.state(), elem.data_size(), MPI_DOUBLE, rank, tag::send_elem, MPI_COMM_WORLD);
-          if (elem.deformed()) {
-            Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
-            auto& ac = elem.active_shape();
-            Array<double> vertex_data = shape_data(0, vert_size).reshaped({whatever, 3});
+          Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
+          auto& ac = elem.active_shape();
+          Array<double> vertex_pos_data = shape_data(0, vert_pos_size).reshaped({whatever, 3});
+          for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
+            auto& vert = ac.vertex(i_vert);
+            vertex_pos_data(i_vert).vector() = vert.point({});
+            shape_data[vert_pos_size + i_vert] = vert.wall_distance;
+          }
+          shape_data(vert_size, vert_size + params.n_dim).vector() = ac.nominal_position();
+          shape_data(vert_size + params.n_dim, vert_size + 2*params.n_dim).vector() = ac.nominal_shape();
+          auto gc = elem.shape().glued_corners();
+          for (int sign : {0, 1}) {
+            for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+              shape_data[vert_size + 6 + sign*params.n_dim + i_dim] = gc[sign][i_dim];
+            }
+          }
+          MPI_Send(shape_data.data(), shape_data.size(), MPI_DOUBLE, rank, tag::send_shape, MPI_COMM_WORLD);
+          if (elem.active_shape().boundary_face() != next::Mesh_blocks::no_face) {
+            auto& shape = elem.active_shape();
+            Array<double> points = shape.boundary_block()->points();
+            MPI_Send(points.data(), points.size(), MPI_DOUBLE, rank, tag::send_shape, MPI_COMM_WORLD);
+            std::vector<Int> snapping_info(3*params.n_vertices() + n_edges + 1);
             for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-              auto& vert = ac.vertex(i_vert);
-              vertex_data(i_vert).vector() = vert.point({});
+              auto& vert = shape.vertex(i_vert);
+              snapping_info[3*i_vert] = vert.snapped_point;
+              snapping_info[3*i_vert + 1] = vert.snapped_edge;
+              snapping_info[3*i_vert + 2] = vert.snapped_endpoint;
             }
-            shape_data(vert_size, vert_size + params.n_dim).vector() = ac.nominal_position();
-            shape_data(vert_size + params.n_dim, vert_size + 2*params.n_dim).vector() = ac.nominal_shape();
-            auto gc = elem.shape().glued_corners();
-            for (int sign : {0, 1}) {
-              for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-                shape_data[3*params.n_vertices() + 6 + sign*params.n_dim + i_dim] = gc[sign][i_dim];
-              }
+            for (int i_edge = 0; i_edge < n_edges; ++i_edge) {
+              snapping_info[3*params.n_vertices() + i_edge] = shape.boundary_face_3d()->edge(i_edge).snapped_edge;
             }
-            MPI_Send(shape_data.data(), shape_data.size(), MPI_DOUBLE, rank, tag::send_shape, MPI_COMM_WORLD);
-            if (elem.active_shape().boundary_face() != next::Mesh_blocks::no_face) {
-              auto& shape = elem.active_shape();
-              Array<double> points = shape.boundary_block()->points();
-              MPI_Send(points.data(), points.size(), MPI_DOUBLE, rank, tag::send_shape, MPI_COMM_WORLD);
-              std::vector<Int> snapping_info(3*params.n_vertices() + n_edges + 1);
-              for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-                auto& vert = shape.vertex(i_vert);
-                snapping_info[3*i_vert] = vert.snapped_point;
-                snapping_info[3*i_vert + 1] = vert.snapped_edge;
-                snapping_info[3*i_vert + 2] = vert.snapped_endpoint;
-              }
-              for (int i_edge = 0; i_edge < n_edges; ++i_edge) {
-                snapping_info[3*params.n_vertices() + i_edge] = shape.boundary_face_3d()->edge(i_edge).snapped_edge;
-              }
-              snapping_info[3*params.n_vertices() + n_edges] = shape.snapping_problem;
-              MPI_Send(snapping_info.data(), snapping_info.size(), mpi_Int, rank, tag::send_shape, MPI_COMM_WORLD);
-            }
+            snapping_info[3*params.n_vertices() + n_edges] = shape.snapping_problem;
+            MPI_Send(snapping_info.data(), snapping_info.size(), mpi_Int, rank, tag::send_shape, MPI_COMM_WORLD);
           }
           elem.record = 2;
         }
@@ -3745,44 +3706,43 @@ void Accessible_mesh::balance_load(int n_target_procs) {
         elem.has_shock = data_light[params.n_dim + 3];
         MPI_Recv(elem.state(), elem.data_size(), MPI_DOUBLE, send_rank, tag::send_elem, MPI_COMM_WORLD,
                  MPI_STATUS_IGNORE);
-        if (elem.deformed()) {
-          Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
-          MPI_Recv(shape_data.data(), shape_data.size(), MPI_DOUBLE, send_rank, tag::send_shape, MPI_COMM_WORLD,
-                   MPI_STATUS_IGNORE);
-          Mat<3> nom_pos = resize(shape_data(vert_size, vert_size + params.n_dim).vector(), 3);
-          Mat<3> nom_shape = resize(shape_data(vert_size + params.n_dim, vert_size + 2*params.n_dim).vector(), 3);
-          auto shape = std::make_shared<next::Element_shape>(_blocks.create_element(nom_pos, nom_shape, bf));
-          Array<double> vertex_data = shape_data(0, vert_size).reshaped({whatever, 3});
-          for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-            shape->vertex(i_vert).set_pos(vertex_data(i_vert).vector());
-          }
-          if (bf != next::Mesh_blocks::no_face) {
-            Array<double> points({3, math::pow(shape->row_size(), params.n_dim - 1)});
-            MPI_Recv(points.data(), points.size(), MPI_DOUBLE, send_rank, tag::send_shape, MPI_COMM_WORLD,
-                     MPI_STATUS_IGNORE);
-            shape->boundary_block()->set_points(points());
-            std::vector<Int> snapping_info(3*params.n_vertices() + n_edges + 1);
-            MPI_Recv(snapping_info.data(), snapping_info.size(), mpi_Int, send_rank, tag::send_shape, MPI_COMM_WORLD,
-                     MPI_STATUS_IGNORE);
-            for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-              auto& vert = shape->vertex(i_vert);
-              vert.snapped_point = snapping_info[3*i_vert];
-              vert.snapped_edge = snapping_info[3*i_vert + 1];
-              vert.snapped_endpoint = snapping_info[3*i_vert + 2];
-            }
-            for (int i_edge = 0; i_edge < n_edges; ++i_edge) {
-              shape->boundary_face_3d()->edge(i_edge).snapped_edge = snapping_info[3*params.n_vertices() + i_edge];
-            }
-            shape->snapping_problem = snapping_info[3*params.n_vertices() + n_edges];
-          }
-          std::array<std::vector<double>, 2> glued_corners;
-          for (int sign : {0, 1}) {
-            for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
-              glued_corners[sign].push_back(shape_data[3*params.n_vertices() + 6 + sign*params.n_dim + i_dim]);
-            }
-          }
-          elem.glue_shape(shape, glued_corners);
+        Array<double> shape_data({vert_size + 6 + 2*params.n_dim});
+        MPI_Recv(shape_data.data(), shape_data.size(), MPI_DOUBLE, send_rank, tag::send_shape, MPI_COMM_WORLD,
+                 MPI_STATUS_IGNORE);
+        Mat<3> nom_pos = resize(shape_data(vert_size, vert_size + params.n_dim).vector(), 3);
+        Mat<3> nom_shape = resize(shape_data(vert_size + params.n_dim, vert_size + 2*params.n_dim).vector(), 3);
+        auto shape = std::make_shared<next::Element_shape>(_blocks.create_element(nom_pos, nom_shape, bf));
+        Array<double> vertex_data = shape_data(0, vert_pos_size).reshaped({whatever, 3});
+        for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
+          shape->vertex(i_vert).set_pos(vertex_data(i_vert).vector());
+          shape->vertex(i_vert).wall_distance = shape_data[vert_pos_size + i_vert];
         }
+        if (bf != next::Mesh_blocks::no_face) {
+          Array<double> points({3, math::pow(shape->row_size(), params.n_dim - 1)});
+          MPI_Recv(points.data(), points.size(), MPI_DOUBLE, send_rank, tag::send_shape, MPI_COMM_WORLD,
+                   MPI_STATUS_IGNORE);
+          shape->boundary_block()->set_points(points());
+          std::vector<Int> snapping_info(3*params.n_vertices() + n_edges + 1);
+          MPI_Recv(snapping_info.data(), snapping_info.size(), mpi_Int, send_rank, tag::send_shape, MPI_COMM_WORLD,
+                   MPI_STATUS_IGNORE);
+          for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
+            auto& vert = shape->vertex(i_vert);
+            vert.snapped_point = snapping_info[3*i_vert];
+            vert.snapped_edge = snapping_info[3*i_vert + 1];
+            vert.snapped_endpoint = snapping_info[3*i_vert + 2];
+          }
+          for (int i_edge = 0; i_edge < n_edges; ++i_edge) {
+            shape->boundary_face_3d()->edge(i_edge).snapped_edge = snapping_info[3*params.n_vertices() + i_edge];
+          }
+          shape->snapping_problem = snapping_info[3*params.n_vertices() + n_edges];
+        }
+        std::array<std::vector<double>, 2> glued_corners;
+        for (int sign : {0, 1}) {
+          for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+            glued_corners[sign].push_back(shape_data[vert_size + 6 + sign*params.n_dim + i_dim]);
+          }
+        }
+        elem.glue_shape(shape, glued_corners);
       }
       printers::log("end receive leaves. start receiving parents\n");
       MPI_Request request;
@@ -3811,16 +3771,6 @@ void Accessible_mesh::balance_load(int n_target_procs) {
     printers::log("end send from rank ", send_rank, "\n");
   }
   connect_new();
-  if (_has_surface) {
-    auto verts = _blocks.verts();
-    #if !HEXED_USE_MPI
-    #pragma omp parallel for
-    #endif
-    for (auto& vert : verts) {
-      vert.wall_distance = (resize(vert.point({}), params.n_dim)
-                            - surf_geom->nearest_point(vert.point({})).point()).norm();
-    }
-  }
   _container.check_tree_pointers();
   _container.update_indices();
   if (is_distributed()) MPI_Barrier(MPI_COMM_WORLD);

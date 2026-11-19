@@ -25,6 +25,7 @@ Element::Element(Storage_params params_arg, Tree& t, bool is_def)
 , residual{0.}
 , flux_uncert{0.}
 , has_shock{false}
+, has_no_shock{false}
 , is_target{false}
 , has_surface{false}
 {
@@ -208,12 +209,32 @@ int Element::refinement_level() {return tree.value().refinement_level();}
 Array<int> Element::resolution_drl() {return _refinement_data();}
 Array<Int> Element::nominal_position() {return tree.value().coordinates();}
 
-double Element::wall_distance() const {
-  double dist = 0;
+double Element::wall_distance(bool farthest) const {
+  if (_fake_shape.use_count() == 0) return std::nan("");
+  int nv = params.n_vertices();
+  Mat<> vert_wall_dist(nv);
+  for (int i_vert = 0; i_vert < nv; ++i_vert) vert_wall_dist(i_vert) = _fake_shape->vertex(i_vert).wall_distance;
+  double dist = -math::sign(farthest)*huge;
   for (int i_vert = 0; i_vert < params.n_vertices(); ++i_vert) {
-    dist = math::max(dist, shape().vertex(i_vert).wall_distance);
+    Mat<> coords(params.n_dim);
+    for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+      coords(i_dim) = shape().glued_corners()[math::row_coordinate(params.n_dim, 2, i_dim, i_vert)][i_dim];
+    }
+    dist = math::extreme(farthest, dist, math::interp(vert_wall_dist, coords));
   }
   return dist;
+}
+
+double Element::vertex_wall_distance(int i_vert) const {
+  if (_fake_shape.use_count() == 0) return std::nan("");
+  int nv = params.n_vertices();
+  Mat<> vert_wall_dist(nv);
+  for (int j_vert = 0; j_vert < nv; ++j_vert) vert_wall_dist(j_vert) = _fake_shape->vertex(j_vert).wall_distance;
+  Mat<> coords(params.n_dim);
+  for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
+    coords(i_dim) = shape().glued_corners()[math::row_coordinate(params.n_dim, 2, i_dim, i_vert)][i_dim];
+  }
+  return math::interp(vert_wall_dist, coords);
 }
 
 int Element::wall_dimension() {

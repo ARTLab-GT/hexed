@@ -11,17 +11,17 @@ TEST_CASE("Tree meshing", "[.slow]") {
   REQUIRE_THROWS(mesh.update([](hexed::Element&, int){return true;}, [](hexed::Element&, int){return false;}));
   SECTION("wrong number of BCs") {
     std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
-    for (int i = 0; i < 4; ++i) bcs.emplace_back(new hexed::Copy);
+    for (int i = 0; i < 5; ++i) bcs.emplace_back(new hexed::Copy);
     REQUIRE_THROWS(mesh.add_tree(bcs, .7));
   }
   {
     std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
-    for (int i = 0; i < 6; ++i) bcs.emplace_back(new hexed::Copy);
+    for (int i = 0; i < 7; ++i) bcs.emplace_back(new hexed::Copy);
     mesh.add_tree(bcs, .7);
   }
   SECTION("multiple `add_tree` calls") {
     std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
-    for (int i = 0; i < 6; ++i) bcs.emplace_back(new hexed::Copy);
+    for (int i = 0; i < 7; ++i) bcs.emplace_back(new hexed::Copy);
     REQUIRE_THROWS(mesh.add_tree(bcs, .7));
   }
   REQUIRE(mesh.elements().size() == 1);
@@ -72,7 +72,7 @@ TEST_CASE("Tree meshing", "[.slow]") {
     SECTION("neighbors with different ref levels") {
       hexed::Accessible_mesh mesh1({1, 5, 3, hexed::config::max_row_size}, hexed::laminar);
       std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
-      for (int i = 0; i < 6; ++i) bcs.push_back(std::make_shared<hexed::Copy>());
+      for (int i = 0; i < 7; ++i) bcs.push_back(std::make_shared<hexed::Copy>());
       mesh1.add_tree(bcs, .7);
       mesh1.update([](hexed::Element&, int){return true;}, [](hexed::Element&, int){return false;});
       mesh1.update([](hexed::Element&, int){return true;}, [](hexed::Element&, int){return false;});
@@ -93,8 +93,7 @@ TEST_CASE("Tree meshing", "[.slow]") {
     triangles[1] << 2.1/8, 2.1/8, 2.1/8,
                     2.1/8, 2.1/8, 2.1/8,
                        0.,    0.,    .7;
-    mesh.set_geometry(std::make_shared<hexed::Simplex_geom<3>>(triangles));
-    mesh.set_surface(std::make_shared<hexed::Copy>(), hexed::Mat<3>{.6, .6, .6});
+    mesh.set_surface(std::make_shared<hexed::Simplex_geom<3>>(triangles), hexed::Mat<3>{.6, .6, .6});
     // count number of non-extruded elements
     int count = 0;
     auto& elems = mesh.elements();
@@ -121,13 +120,12 @@ TEST_CASE("mesh I/O") {
     { // create a mesh and write it to a file
       hexed::Accessible_mesh mesh(params, hexed::laminar);
       std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
-      for (int i = 0; i < 4; ++i) bcs.push_back(std::make_shared<hexed::Copy>());
+      for (int i = 0; i < 5; ++i) bcs.push_back(std::make_shared<hexed::Copy>());
       mesh.add_tree(bcs, .8, hexed::Mat<2>{0.1, 0.2});
       mesh.update([](hexed::Element&, int){return true;}, [](hexed::Element&, int){return false;});
       mesh.update([](hexed::Element& elem, int){return elem.nominal_position()[0] != elem.nominal_position()[1];},
                   [](hexed::Element&, int){return false;});
-      mesh.set_geometry(geom);
-      mesh.set_surface(std::make_shared<hexed::Nonpenetration>(), hexed::Mat<2>{0.101, 0.201});
+      mesh.set_surface(geom, hexed::Mat<2>{0.101, 0.201});
       mesh.plan_adaptation([](hexed::Element& elem, int i_dim){return elem.has_wall();},
                            [](hexed::Element&, int){return false;}, false);
       mesh.execute_adaptation();
@@ -161,10 +159,10 @@ TEST_CASE("mesh I/O") {
       }
     }
     { // read the above mesh from the file and check that it's the same
-      std::vector<std::shared_ptr<hexed::Flow_bc>> extr_bcs;
-      for (int i = 0; i < 4; ++i) extr_bcs.push_back(std::make_shared<hexed::Copy>());
-      auto surf_bc = std::make_shared<hexed::Nonpenetration>();
-      hexed::Accessible_mesh mesh(params, "io_test", extr_bcs, hexed::laminar, geom, surf_bc);
+      std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
+      for (int i = 0; i < 5; ++i) bcs.push_back(std::make_shared<hexed::Copy>());
+      hexed::Accessible_mesh mesh(params, "io_test", bcs, hexed::laminar);
+      mesh.set_geom(geom);
       mesh.visualize("default", "io_test_reconstructed");
       REQUIRE(mesh.root_size() == Catch::Approx(0.8));
       REQUIRE(mesh.categorized_elements(0).size() == 6);
@@ -195,7 +193,8 @@ TEST_CASE("mesh I/O") {
       REQUIRE(sum_vertices(1) == Catch::Approx(correct_sum_vertices(1)));
       REQUIRE(area == Catch::Approx(.8*.8 - hexed::constants::pi*.1*.1/4).margin(1e-5));
       // refine the mesh and check that it's the same as refining the original mesh
-      mesh.update([](hexed::Element& elem, int){return elem.tree->center()(0) > .5;}, [](hexed::Element&, int){return false;});
+      mesh.update([](hexed::Element& elem, int){return elem.tree->center()(0) > .5;},
+                  [](hexed::Element&, int){return false;});
       mesh.visualize("default", "io_test_refined_reconstructed");
       int n_car_after = 0;
       int n_def_after = 0;
@@ -207,10 +206,10 @@ TEST_CASE("mesh I/O") {
       REQUIRE(n_def_after == correct_n_def_after);
     }
   } else {
-    std::vector<std::shared_ptr<hexed::Flow_bc>> extr_bcs;
-    for (int i = 0; i < 4; ++i) extr_bcs.push_back(std::make_shared<hexed::Copy>());
+    std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
+    for (int i = 0; i < 5; ++i) bcs.push_back(std::make_shared<hexed::Copy>());
     auto surf_bc = std::make_shared<hexed::Nonpenetration>();
-    hexed::Accessible_mesh mesh(params, "io_test", extr_bcs, hexed::laminar, geom, surf_bc);
+    hexed::Accessible_mesh mesh(params, "io_test", bcs, hexed::laminar);
   }
   hexed::world_barrier();
 }
@@ -221,7 +220,7 @@ TEST_CASE("masking") {
     hexed::Accessible_mesh mesh({2, 4, 2, 2}, hexed::laminar);
     hexed::Gauss_legendre basis(2);
     std::vector<std::shared_ptr<hexed::Flow_bc>> bcs;
-    for (int i = 0; i < 4; ++i) bcs.emplace_back(new hexed::Copy);
+    for (int i = 0; i < 5; ++i) bcs.emplace_back(new hexed::Copy);
     mesh.add_tree(bcs, 1.);
     mesh.update([](hexed::Element&, int){return true;}, [](hexed::Element&, int){return false;});
     mesh.update([](hexed::Element& elem, int){return elem.nominal_position()[0] == elem.nominal_position()[1];},

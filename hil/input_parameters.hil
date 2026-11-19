@@ -181,7 +181,7 @@ implicit_scheme = {backward Euler}
 preti = false
 amr = true
 automate_adapt_schedule = true
-adapt_start_iter = 0
+adapt_start_iter = 5*10^4
 refine_start_iter = 0
 adapt_stop_iter = huge_int
 first_refine_residual = 1e-4
@@ -620,8 +620,8 @@ resolution_coarsen_if = {(
     & !(has_wall & i_dim == wall_dimension & flux_uncertainty > flux_tol*general_tolerance*.5^(row_size - 2))
 )}
 shock_width_expr = {((nearest_vert + combined_mws)*shock_width_growth*shock_width_growth_far*(shock_width_far_dist + (nearest_vert + combined_mws))/((nearest_vert + combined_mws)*shock_width_growth + shock_width_growth_far*(shock_width_far_dist + (nearest_vert + combined_mws))))}
-shock_refine_if  = {( has_shock & $({mean_shape} + i_dim) >    shock_size_ratio*($shock_width_expr))}
-shock_coarsen_if = {(!has_shock | $({mean_shape} + i_dim) < .5*shock_size_ratio*($shock_width_expr))}
+shock_refine_if  = {(has_shock    & $({mean_shape} + i_dim) >    shock_size_ratio*($shock_width_expr))}
+shock_coarsen_if = {(has_no_shock | $({mean_shape} + i_dim) < .5*shock_size_ratio*($shock_width_expr))}
 
 adapt_residual_factor = .5
 residual_stagnation_tol = 1e-2

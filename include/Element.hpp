@@ -57,6 +57,7 @@ class Element : public Kernel_element, public Mortal {
   double flux_uncert;
   Lock lock; //!< \brief for any tasks where multiple threads might access an element simultaneously
   bool has_shock;
+  bool has_no_shock;
   bool is_target;
   bool has_surface;
 
@@ -79,7 +80,9 @@ class Element : public Kernel_element, public Mortal {
   int refinement_level();
   Array<int> resolution_drl();
   Array<Int> nominal_position();
-  double wall_distance() const; //!< \brief The distance from the farthest vertex to the wall.
+  //!< \brief If `farthest == true`, the distance of the farthest vertex from the wall, else nearest.
+  double wall_distance(bool farthest = true) const;
+  double vertex_wall_distance(int i_vertex) const;
   int wall_dimension();
   int boundary_face();
   bool has_wall();
