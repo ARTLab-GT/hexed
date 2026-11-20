@@ -337,7 +337,7 @@ void Accessible_mesh::_fit_surface() {
   _offset_vertices(.1, false);
   {
     printers::info("    Pre-edge-matching mesh optimization...\n");
-    _optimize();
+    _optimize(300);
     printers::info("    done\n");
   }
   auto verts = _blocks.boundary_verts();
@@ -1012,7 +1012,7 @@ void Accessible_mesh::_fit_surface() {
   Int n_failed = 0;
   {
     printers::info("    Post-edge-matching mesh optimization...\n");
-    _optimize();
+    _optimize(1000);
     printers::info("    done\n");
     for (auto& vert : all_verts) {
       bool failed = vert.last_snap_failed();
@@ -1024,7 +1024,7 @@ void Accessible_mesh::_fit_surface() {
     }
     if (n_failed) {
       printers::info("    Snap failure mitigation optimization...\n");
-      _optimize();
+      _optimize(100);
       printers::info("    done\n");
     }
   }
@@ -1199,7 +1199,7 @@ std::function<Mat<3>(Mat<3>)> Accessible_mesh::_make_snap_function(next::Vertex*
   };
 }
 
-void Accessible_mesh::_optimize() {
+void Accessible_mesh::_optimize(int max_iters) {
   Stopwatch_tree::Starter sw_opt(_stopwatch["update"]["fit surface"]["optimization"]);
   auto verts = _blocks.verts();
   auto bverts = _blocks.boundary_verts();
@@ -1262,7 +1262,7 @@ void Accessible_mesh::_optimize() {
     vert->init_smoothing(_make_snap_function(vert));
   }
   double starting_objective = objective;
-  for (Int i_relax = 0, last_change_iter = 0, last_failed_iter = 0; i_relax < 1000; ++i_relax) {
+  for (Int i_relax = 0, last_change_iter = 0, last_failed_iter = 0; i_relax < max_iters; ++i_relax) {
     double last_dist = total_dist;
     {
       Stopwatch_tree::Starter sw_relax(_stopwatch["update"]["fit surface"]["optimization"]["relaxation"]);
