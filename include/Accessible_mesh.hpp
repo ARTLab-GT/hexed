@@ -158,7 +158,7 @@ class Accessible_mesh {
                 Mat<> origin = Mat<>::Zero(3));
   void set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>> bcs);
   void set_geom(std::shared_ptr<Surface_geom>);
-  void set_surface(std::shared_ptr<Surface_geom>, Eigen::VectorXd flood_fill_start = Eigen::VectorXd::Zero(3));
+  void set_surface(Eigen::VectorXd flood_fill_start = Eigen::VectorXd::Zero(3));
   void set_uncert();
   bool update(std::function<bool(Element&, int i_vertex)> refine_criterion,
               std::function<bool(Element&, int i_vertex)> unrefine_criterion);

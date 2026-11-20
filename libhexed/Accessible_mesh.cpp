@@ -1977,11 +1977,10 @@ void Accessible_mesh::set_geom(std::shared_ptr<Surface_geom> surf_geom) {
   _surf_geom = surf_geom;
 }
 
-void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> surf_geom,
-                                  Eigen::VectorXd flood_fill_start) {
+void Accessible_mesh::set_surface(Eigen::VectorXd flood_fill_start) {
   if (world_rank() == 0) printers::info("  Incorporating surface geometry...\n");
-  _surf_geom = surf_geom;
   if (!_tree) return;
+  HEXED_ASSERT(_surf_geom.use_count(), "Must `set_geom` before `set_surface`.")
   // identify surface elements
   auto& elems = elements();
   {

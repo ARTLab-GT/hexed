@@ -93,7 +93,8 @@ TEST_CASE("Tree meshing", "[.slow]") {
     triangles[1] << 2.1/8, 2.1/8, 2.1/8,
                     2.1/8, 2.1/8, 2.1/8,
                        0.,    0.,    .7;
-    mesh.set_surface(std::make_shared<hexed::Simplex_geom<3>>(triangles), hexed::Mat<3>{.6, .6, .6});
+    mesh.set_geom(std::make_shared<hexed::Simplex_geom<3>>(triangles));
+    mesh.set_surface(hexed::Mat<3>{.6, .6, .6});
     // count number of non-extruded elements
     int count = 0;
     auto& elems = mesh.elements();
@@ -125,7 +126,8 @@ TEST_CASE("mesh I/O") {
       mesh.update([](hexed::Element&, int){return true;}, [](hexed::Element&, int){return false;});
       mesh.update([](hexed::Element& elem, int){return elem.nominal_position()[0] != elem.nominal_position()[1];},
                   [](hexed::Element&, int){return false;});
-      mesh.set_surface(geom, hexed::Mat<2>{0.101, 0.201});
+      mesh.set_geom(geom);
+      mesh.set_surface(hexed::Mat<2>{0.101, 0.201});
       mesh.plan_adaptation([](hexed::Element& elem, int i_dim){return elem.has_wall();},
                            [](hexed::Element&, int){return false;}, false);
       mesh.execute_adaptation();
