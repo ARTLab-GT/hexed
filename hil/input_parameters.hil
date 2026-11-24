@@ -593,7 +593,7 @@ you can achieve this by comparing `i_dim` to `wall_dimension`.
 The default value of `final_refine_if` will refine the wall elements
 such that the wall spacing will satisfy the \ref max_wall_spacing and \ref max_wall_reynolds everywhere.
 "}
-final_refine_if = {(has_wall & (($wall_spacing_criterion) | ($sharp_spacing_criterion)))}
+final_refine_if = {(has_wall & (($wall_spacing_criterion) | ($sharp_spacing_criterion)) & $({mean_shape} + i_dim) > ($min_elem_size)*($size_tolerance))}
 {"
 Unrefinement criterion for final refinement.
 Like \ref final_refine_if, this is also anisotropic.
@@ -812,6 +812,9 @@ elements will not be refined if their nominal edge length is less than this.
 "}
 min_geom_elem_size = {(3e-3*reference_length*($size_tolerance))}
 
+{" Used in \ref max_surf_elem_size "}
+surface_elem_size_ratio = 0.4
+
 {"
 Expression defining the maximum nominal size for elements on the surface during geometry refinement.
 Sometimes, for simple geometry, the surface smoothness criteria will be met with a very coarse mesh.
@@ -820,7 +823,7 @@ This causes nearly the entire mesh to consist of deformed elements, which is sub
 If you set \ref reference_length to an extreme value, you may have to modify this expression.
 \see \ref geom_refine_if
 "}
-max_surf_elem_size = {(0.4*reference_length*($size_tolerance))}
+max_surf_elem_size = {(surface_elem_size_ratio*reference_length*($size_tolerance))}
 
 {"
 When performing numerical operations on the surface geometry,
