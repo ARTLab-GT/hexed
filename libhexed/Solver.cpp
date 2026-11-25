@@ -1682,6 +1682,8 @@ void Solver::compute_spectral_uncertainty() {
 }
 
 void Solver::update_bound_conds() {
+  _namespace->assign("hexed_max_roughness", std::nan(""));
+  _namespace->assign("hexed_surface_roughness", std::nan(""));
   double max_rough = _max_roughness();
   if (_namespace->get<int>("adaptive_roughness")) {
     if (_namespace->get<int>("local_roughness")) {
