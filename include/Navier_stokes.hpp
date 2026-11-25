@@ -179,6 +179,8 @@ class Navier_stokes {
           double strain_term = (strain_rate - 1./3.*divergence*identity).squaredNorm() + (3 - n_dim)*divergence*divergence/9;
           double omega_hat = std::max(turb_diss, c_lim*std::sqrt(2*strain_term/beta_s));
           total_conductivity += heat_rat*mass*stke/omega_hat/turb_prandtl;
+          debug_vars_set = true;
+          debug_variables(0) = mass*stke/omega_hat;
           Mat<n_dim, n_dim> turb_stress_per_k = 2*mass/omega_hat*strain_rate - 2./3.*mass*(1. + divergence/omega_hat)*identity;
           stress += turb_stress_per_k*stke;
           // note that unlike in the turbulent viscosity, here we do _not_ use `omega_hat`
