@@ -2,6 +2,7 @@
 #include <hexed/math.hpp>
 #include <hexed/Face.hpp>
 #include <hexed/Tree.hpp>
+#include <hexed/Printer.hpp>
 
 namespace hexed {
 
@@ -451,6 +452,7 @@ void Element::glue_shape(Element& glue_to, std::array<std::vector<double>, 2> gl
     for (int i_dim = 0; i_dim < params.n_dim; ++i_dim) {
       double gc = glue_corners[i][i_dim];
       glue_corners[i][i_dim] = (1. - gc)*corners[0][i_dim] + gc*corners[1][i_dim];
+      HEXED_ASSERT(-1e-12 < glue_corners[i][i_dim] && glue_corners[i][i_dim] < 1 + 1e-12, "Invalid `glue_corners`.")
     }
   }
   _shape->glue(glue_to.active_shape(), glue_corners);

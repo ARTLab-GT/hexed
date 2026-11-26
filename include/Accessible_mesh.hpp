@@ -56,6 +56,7 @@ class Accessible_mesh {
   int _n_offsets = 0;
   int _n_optimization = 0;
   std::shared_ptr<Surface_geom> _surf_geom;
+  bool _has_surface;
 
   // masked sequences
   template <typename view_t, typename storage_t>
@@ -159,6 +160,7 @@ class Accessible_mesh {
   void set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>> bcs);
   void set_geom(std::shared_ptr<Surface_geom>);
   void set_surface(Eigen::VectorXd flood_fill_start = Eigen::VectorXd::Zero(3));
+  void set_has_surface();
   void set_uncert();
   bool update(std::function<bool(Element&, int i_vertex)> refine_criterion,
               std::function<bool(Element&, int i_vertex)> unrefine_criterion);
