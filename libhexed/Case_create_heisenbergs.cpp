@@ -313,7 +313,9 @@ void hexed::Case::_create_heisenbergs() {
     }
     refine_isotropic("init", "Initial", false, false);
     if (_input.inter.variables->exists_recursive("geom0")) {
-      if (!_vari("hexed_surface_fit_done")) {
+      if (_vari("hexed_surface_fit_done")) {
+        if (world_rank() == 0) _solver().mesh().set_has_surface();
+      } else {
         if (world_rank() == 0) {
           auto geom = _make_geom();
           printers::info("Fitting geometry...\n");
@@ -327,7 +329,6 @@ void hexed::Case::_create_heisenbergs() {
         _input.inter.variables->assign("hexed_surface_fit_done", 1);
         _cheap_barrier();
         write();
-      } else if (world_rank() == 0 && !_vari("hexed_geom_refinement_done")) {
       }
       refine_isotropic("geom", "Geometry", true, true);
     }
