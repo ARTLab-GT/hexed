@@ -51,6 +51,7 @@ class Face : public Mortal {
   Element* find_element();
   std::string connection_descript() const;
   std::string association_descript() const;
+  int w_f;
 
   private:
   Storage_params _params;

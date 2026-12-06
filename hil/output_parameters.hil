@@ -73,7 +73,7 @@ However, in order to match a specific simulation with a known (and coarse) wall 
 it may be necessary to exactly match their \f$ \omega_w \f$.
 To accomplish this, set \ref adaptive_roughness to \ref false and \ref surface_roughness to
 `roughness_per_spacing` times _their_ value of \f$ d_1 \f$
-(not the wall spacing that you use for you Hexed simulation).
+(__not__ the wall spacing that you use for you Hexed simulation).
 "}
 roughness_per_spacing = sqrt(4e4*0.0708/60.)
 
