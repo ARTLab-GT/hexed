@@ -3,8 +3,7 @@
 namespace hexed {
 
 Face::Face(Storage_params params, int i_d, int s, bool is_def, double* data)
-: w_f{0}
-, _params{params}
+: _params{params}
 , _i_dim{i_d}
 , _sign{s}
 , _is_def{is_def}

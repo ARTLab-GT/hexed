@@ -1606,11 +1606,9 @@ void Solver::compute_spectral_uncertainty() {
       #endif
       for (auto& con : acc_mesh->neighbor_connections(true)) {
         auto dir = con.get_direction();
-        con.face(0).w_f = con.face(1).w_f = 0;
         if (!con.has_elements() || dir.i_dim[0] != dir.i_dim[1] || dir.rotate) continue;
         if (!con.face(0).element()->is_extruded() || !con.face(1).element()->is_extruded()) continue;
         if (dir.i_dim[0] != con.face(0).element()->wall_dimension()) continue;
-        con.face(0).w_f = con.face(1).w_f = 1;
         Array<double> flux_diff = con.face(0).flow_state()(1) - con.face(1).flow_state()(1);
         Array<double> flux_avg  = con.face(0).flow_state()(1) + con.face(1).flow_state()(1);
         Array<double> nrml = con.face(0).normal();
@@ -1952,7 +1950,6 @@ class Vis_evaluator {
         Array<double> edges {vis_dat.edges(n_sample)};
         for (int i_dim = 0; i_dim < _n_dim_topo; ++i_dim) {
           for (int i_edge = 0; i_edge < edges(i_dim).shape()[0]; ++i_edge) {
-            edges(i_dim)(i_edge) = _face_wf(seq[i], i_dim, i_edge);
             #pragma omp critical(hexed_visualize)
             visualizer->write_block(edges(i_dim)(i_edge)(0, _n_dim),
                                     edges(i_dim)(i_edge)(_n_dim, _n_dim + _n_var));
@@ -1973,8 +1970,6 @@ class Vis_evaluator {
   }
 
   private:
-  template <typename U>
-  int _face_wf(U&, int i_dim, int i_edge) {return false;}
   Interpreter _inter;
   std::function<void(Namespace&, T&)> _assign;
   std::string _expr;
@@ -1984,10 +1979,6 @@ class Vis_evaluator {
   std::vector<Int> _shape;
   std::vector<std::string> _var_names;
 };
-
-template<> int Visualizer::_face_wf<Element>(Element& elem, int i_dim, int i_edge) {
-  return elem.face(2*i_dim + i_edge).w_f;
-}
 //! \endcond
 
 void Solver::bounds_surface(std::string expr, int bc_sn, int n_sample = 20) {
