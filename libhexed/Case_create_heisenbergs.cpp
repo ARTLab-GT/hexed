@@ -304,14 +304,22 @@ void hexed::Case::_create_heisenbergs() {
       _input.inter.variables->assign("hexed_meshing_sweep", 0);
       if (world_rank() == 0) _input.inter.sub_exec("write_status");
     };
+    if (world_rank() == 0 && !_vari("hexed_geom_refinement_done")) {
+      auto geom = _make_geom();
+      if (geom.use_count()) {
+        _solver().mesh().set_geom(geom);
+        _input.inter.variables->assign("has_geometry", 1);
+      }
+    }
     refine_isotropic("init", "Initial", false, false);
     if (_input.inter.variables->exists_recursive("geom0")) {
-      if (!_vari("hexed_surface_fit_done")) {
+      if (_vari("hexed_surface_fit_done")) {
+        if (world_rank() == 0) _solver().mesh().set_has_surface();
+      } else {
         if (world_rank() == 0) {
           auto geom = _make_geom();
           printers::info("Fitting geometry...\n");
-          _input.inter.variables->assign("has_geometry", 1);
-          _solver().mesh().set_surface(geom, _get_vector("flood_fill_start", _vari("n_dim")));
+          _solver().mesh().set_surface(_get_vector("flood_fill_start", _vari("n_dim")));
           _solver().calc_jacobian();
           _solver().mesh().set_uncert();
           _input.inter.variables->assign("flow_time", 0.);
@@ -321,8 +329,6 @@ void hexed::Case::_create_heisenbergs() {
         _input.inter.variables->assign("hexed_surface_fit_done", 1);
         _cheap_barrier();
         write();
-      } else if (world_rank() == 0 && !_vari("hexed_geom_refinement_done")) {
-        _solver().mesh().set_geom(_make_geom());
       }
       refine_isotropic("geom", "Geometry", true, true);
     }

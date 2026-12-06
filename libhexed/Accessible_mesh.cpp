@@ -314,7 +314,7 @@ bool Accessible_mesh::_boundary_mismatch(Mat<3> point, next::Vertex& vert) {
 }
 
 void Accessible_mesh::_fit_surface() {
-  if (_surf_geom.use_count() == 0) return;
+  if (!_has_surface) return;
   Stopwatch_tree::Starter sw_fit(_stopwatch["update"]["fit surface"]);
   _blocks.edges_2d();
   _blocks.faces_3d();
@@ -337,7 +337,7 @@ void Accessible_mesh::_fit_surface() {
   _offset_vertices(.1, false);
   {
     printers::info("    Pre-edge-matching mesh optimization...\n");
-    _optimize();
+    _optimize(300);
     printers::info("    done\n");
   }
   auto verts = _blocks.boundary_verts();
@@ -1012,7 +1012,7 @@ void Accessible_mesh::_fit_surface() {
   Int n_failed = 0;
   {
     printers::info("    Post-edge-matching mesh optimization...\n");
-    _optimize();
+    _optimize(1000);
     printers::info("    done\n");
     for (auto& vert : all_verts) {
       bool failed = vert.last_snap_failed();
@@ -1024,7 +1024,7 @@ void Accessible_mesh::_fit_surface() {
     }
     if (n_failed) {
       printers::info("    Snap failure mitigation optimization...\n");
-      _optimize();
+      _optimize(100);
       printers::info("    done\n");
     }
   }
@@ -1199,7 +1199,7 @@ std::function<Mat<3>(Mat<3>)> Accessible_mesh::_make_snap_function(next::Vertex*
   };
 }
 
-void Accessible_mesh::_optimize() {
+void Accessible_mesh::_optimize(int max_iters) {
   Stopwatch_tree::Starter sw_opt(_stopwatch["update"]["fit surface"]["optimization"]);
   auto verts = _blocks.verts();
   auto bverts = _blocks.boundary_verts();
@@ -1262,7 +1262,7 @@ void Accessible_mesh::_optimize() {
     vert->init_smoothing(_make_snap_function(vert));
   }
   double starting_objective = objective;
-  for (Int i_relax = 0, last_change_iter = 0, last_failed_iter = 0; i_relax < 1000; ++i_relax) {
+  for (Int i_relax = 0, last_change_iter = 0, last_failed_iter = 0; i_relax < max_iters; ++i_relax) {
     double last_dist = total_dist;
     {
       Stopwatch_tree::Starter sw_relax(_stopwatch["update"]["fit surface"]["optimization"]["relaxation"]);
@@ -1465,6 +1465,7 @@ Accessible_mesh::Accessible_mesh(Storage_params params_arg, Turbulence_model tur
 , _turb{turb}
 , _is_distributed{false}
 , _edge_offset{.03}
+, _has_surface{false}
 , buffer_dist{std::sqrt(params.n_dim)/2} // if you're getting snapping problems, try multiplying this by 2
 {
   _stopwatch.emplace("adapt", "adaptation");
@@ -1731,7 +1732,7 @@ void request_connection(Element& elem, int n_dim, int i_dim, bool i_sign, int j_
 }
 
 void Accessible_mesh::extrude(bool collapse, bool force) {
-  if (_surf_geom.use_count() == 0) return;
+  if (!_has_surface) return;
   printers::log("start extrude\n");
   Stopwatch_tree::Starter sw_extrude(_stopwatch["update"]["extrusion"]);
   const int nd = params.n_dim;
@@ -1977,13 +1978,13 @@ void Accessible_mesh::set_geom(std::shared_ptr<Surface_geom> surf_geom) {
   _surf_geom = surf_geom;
 }
 
-void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> surf_geom,
-                                  Eigen::VectorXd flood_fill_start) {
+void Accessible_mesh::set_surface(Eigen::VectorXd flood_fill_start) {
   if (world_rank() == 0) printers::info("  Incorporating surface geometry...\n");
-  _surf_geom = surf_geom;
   if (!_tree) return;
+  HEXED_ASSERT(_surf_geom.use_count(), "Must `set_geom` before `set_surface`.")
   // identify surface elements
   auto& elems = elements();
+  _has_surface = true;
   {
     if (world_rank() == 0) printers::info("    Determining inside/outside...");
     #pragma omp parallel for
@@ -2019,6 +2020,10 @@ void Accessible_mesh::set_surface(std::shared_ptr<Surface_geom> surf_geom,
   connect_rest(2*params.n_dim);
   _n_verts = _blocks.verts().size();
   if (world_rank() == 0) printers::info("  done.\n");
+}
+
+void Accessible_mesh::set_has_surface() {
+  _has_surface = true;
 }
 
 // forms connections for new tree elements of type `element_t` starting with the `starting_at`th one
@@ -2634,6 +2639,9 @@ Accessible_mesh::plan_adaptation(std::function<bool(Element&, int)> refine_crite
             for (int i_face = 0; i_face < 2*params.n_dim; ++i_face) {
               can_unref = can_unref && !info->fake_parent(i_face);
             }
+            auto glued_corners = elem.shape().glued_corners();
+            // make sure this isn't an original element that takes up its entire fake shape
+            can_unref = can_unref && glued_corners[1][i_dim] - glued_corners[0][i_dim] < .5 + 1e-12;
             if (can_unref) {
               for (Tree::Address child_addr : parent.unique_children()) {
                 if (!child_addr.is_local()) {
@@ -2988,7 +2996,7 @@ bool Accessible_mesh::update(std::function<bool(Element&, int i_vert)> refine_cr
   extrude(true);
   #pragma omp parallel for
   for (int i_elem = 0; i_elem < elems.size(); ++i_elem) elems[i_elem].active_shape().snapping_problem = false;
-  if (_surf_geom.use_count()) {
+  if (_has_surface) {
     connect_rest(2*params.n_dim);
     _fit_surface();
     connect_rest(2*params.n_dim);

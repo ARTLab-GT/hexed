@@ -1124,8 +1124,8 @@ void Element_shape::glue(Element_shape& that, std::array<std::vector<double>, 2>
   }
   for (int i_side : {0, 1}) HEXED_ASSERT(Int(corners[i_side].size()) == n_dim(), "wrong number of corner coordinates")
   for (int i_dim = 0; i_dim < n_dim(); ++i_dim) {
-    HEXED_ASSERT(corners[0][i_dim] > -1 - 1e-6, str_cat("Coordinates must be >= 0. Actual: ", corners[0][i_dim]))
-    HEXED_ASSERT(corners[1][i_dim] <  2 + 1e-6, str_cat("Coordinates must be <= 1. Actual: ", corners[0][i_dim]))
+    HEXED_ASSERT(corners[0][i_dim] > -1 - 1e-6, str_cat("Coordinates must be >= -1. Actual: ", corners[0][i_dim]))
+    HEXED_ASSERT(corners[1][i_dim] <  2 + 1e-6, str_cat("Coordinates must be <=  2. Actual: ", corners[1][i_dim]))
     HEXED_ASSERT(corners[0][i_dim] < corners[1][i_dim],
                  str_cat("Coordinates must be increasing. Actual: ", corners[0][i_dim], ", ", corners[1][i_dim]))
   }

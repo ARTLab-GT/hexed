@@ -327,12 +327,16 @@ void No_slip::set_prescribed(Interpreter& inter, Boundary_connection& con) {
     Array<double> state = con.state_cache();
     Array<double> flux = con.flux_cache();
     Array<double> normal = con.normal();
+    double max_rough = inter.variables->get<double>("hexed_max_roughness");
+    double max_plus = inter.variables->get<double>("max_roughness_plus");
+    // this is overwritten later for local adaptive roughness
+    double roughness = inter.variables->get<double>("hexed_surface_roughness");
     double area = con.inside().nominal_area();
-    bool local = inter.variables->get<int>("local_roughness") && inter.variables->get<int>("adaptive_roughness");
-    if (local) {
-      double max_rough = inter.variables->get<double>("hexed_max_roughness");
-      double max_plus = inter.variables->get<double>("max_roughness_plus");
-      for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
+    for (int i_qpoint = 0; i_qpoint < nq; ++i_qpoint) {
+      double density = state(nd)[i_qpoint];
+      double temperature = state(nd + 1)[i_qpoint]*(_heat_rat - 1)/density/constants::specific_gas_air;
+      double dyn_visc = _viscosity.coefficient(std::sqrt(temperature));
+      if (inter.variables->get<int>("local_roughness") && inter.variables->get<int>("adaptive_roughness")) {
         double nrml = 0;
         double stress = 0;
         for (int i_dim = 0; i_dim < nd; ++i_dim) {
@@ -340,17 +344,12 @@ void No_slip::set_prescribed(Interpreter& inter, Boundary_connection& con) {
           nrml += math::pow(normal(i_dim)[i_qpoint], 2);
         }
         stress = std::sqrt(stress/nrml)/area;
-        double density = state(nd)[i_qpoint];
-        double temperature = state(nd + 1)[i_qpoint]*(_heat_rat - 1)/density/constants::specific_gas_air;
-        double dyn_visc = _viscosity.coefficient(std::sqrt(temperature));
         double friction_veloc = std::sqrt(stress/density);
         double inv_length = (friction_veloc*density)/dyn_visc;
-        double roughness = 1./std::pow(1./math::pow(max_rough, 4) + math::pow(inv_length/max_plus, 4), .25);
-        double omega_wall = 4e4*dyn_visc/(density*roughness*roughness);
-        data(nd)[i_qpoint] = std::log(omega_wall)*density;
+        roughness = 1./std::pow(1./math::pow(max_rough, 4) + math::pow(inv_length/max_plus, 4), .25);
       }
-    } else {
-      data(nd) = inter.variables->get<double>("hexed_surface_roughness");
+      double omega_wall = 4e4*dyn_visc/(density*roughness*roughness);
+      data(nd)[i_qpoint] = std::log(omega_wall)*density;
     }
   }
 }

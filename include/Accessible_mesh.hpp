@@ -56,6 +56,7 @@ class Accessible_mesh {
   int _n_offsets = 0;
   int _n_optimization = 0;
   std::shared_ptr<Surface_geom> _surf_geom;
+  bool _has_surface;
 
   // masked sequences
   template <typename view_t, typename storage_t>
@@ -108,7 +109,7 @@ class Accessible_mesh {
   bool _boundary_mismatch(Mat<3> point, next::Vertex&);
   void _fit_surface();
   std::function<Mat<3>(Mat<3>)> _make_snap_function(next::Vertex*);
-  void _optimize();
+  void _optimize(int max_iters);
   void _clean_up_refinement();
 
   public:
@@ -158,7 +159,8 @@ class Accessible_mesh {
                 Mat<> origin = Mat<>::Zero(3));
   void set_supporting_bcs(std::vector<std::shared_ptr<Flow_bc>> bcs);
   void set_geom(std::shared_ptr<Surface_geom>);
-  void set_surface(std::shared_ptr<Surface_geom>, Eigen::VectorXd flood_fill_start = Eigen::VectorXd::Zero(3));
+  void set_surface(Eigen::VectorXd flood_fill_start = Eigen::VectorXd::Zero(3));
+  void set_has_surface();
   void set_uncert();
   bool update(std::function<bool(Element&, int i_vertex)> refine_criterion,
               std::function<bool(Element&, int i_vertex)> unrefine_criterion);
