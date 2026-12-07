@@ -20,6 +20,7 @@ class Hexed(bu.C_project):
         self.builder.add_options({
             "build_mode": bu.Option("release", convert=lambda s: s.lower(),
                                     assertions=bu.assert_true(lambda s: s in ["release", "debug"])),
+            "compiler": bu.Option("mpicc"),
             "max_row_size": bu.Option(8, convert=int,
                                       assertions=bu.assert_true(lambda n: n >= 2, "max_row_size must be at least 2")),
             "threaded": bu.Option(True, convert=bu.as_bool),
