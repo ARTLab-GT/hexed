@@ -43,22 +43,23 @@ I wanted a packaging system that:
 
 Currently, Python packages are the only system that appears to meet these requirements.
 
-\section install_py_pack Install from Python package (the easy way)
+\subsection install_prereq_comiler Git and Compilers
 
-The easiest way to install Hexed is via the [Python package](https://test.pypi.org/project/hexedpy/)
-with [pip](https://packaging.python.org/en/latest/key_projects/#pip):
+To build Hexed, you will also need some basic development tools including Git, a compiler, and OpenMP/MPI libraries.
+You likely already have these, but if not, you can install them with:
 ```{.sh}
-python3 -m pip install --index-url https://test.pypi.org/simple/ hexedpy
+sudo apt install build-essential git libopenmpi-dev
 ```
-\note You can't just do `pip install hexedpy` because, for now,
-Hexed is only on the [TestPyPI](https://test.pypi.org/), not the [real PyPI](https://pypi.org/).
+You can also substitute a different MPI library.
+Hexed has currently been tested with OpenMPI and MVAPICH.
+If you want to compile with Clang instead of GCC,
+you will need the following packages as well:
+```{.sh}
+sudo apt install clang libomp-dev
+```
+\see \ref compiler for the corresponding build option.
 
-Once you do this, you can run Hexed with the command \ref hexecute.
-You will also be able to use the \ref hexedpy module in Python.
-At this time, the pre-compiled Python package is neither as optimized or as portable as the source code,
-so if you have the time, it is generally recommended to compile from source instead, as described below.
-
-\section install_source Building from source (the harder way)
+\section install_source Building from Source
 
 For optimal performance, or if you want to modify the source code,
 you will need to build Hexed from source.
@@ -156,10 +157,13 @@ in an automatically-created virtual environment in the build directory.
 If false they will be installed in your current Python environment (not recommended).
 
 \subsubsection compiler
-__Expects:__ `gcc` or `clang` \n
-__Default:__ `gcc` \n
+__Expects:__ `mpicc`, `gcc`, or `clang` \n
+__Default:__ `mpicc` \n
 Which compiler family to use.
-The vast majority of development and testing has been performed with GCC, so `gcc` is recommended.
+By default, it will call the `mpicc`/`mpic++` wrapper,
+regardless of whatever underlying compiler that wraps on your system.
+If you choose `gcc` or `clang`,
+this will specify the exact compiler collection but disable MPI.
 
 \subsubsection verbose
 __Expects:__ Boolean \n
