@@ -880,7 +880,7 @@ class Builder:
         if not self._options[name].modified:
             self._options[name].set_to(match.group(2))
 
-    def __init__(self, opts=sys.argv[1:]):
+    def __init__(self, opts=sys.argv[1:], change_defaults=[]):
         self._options = {
             "source_dir": Option.directory(os.getcwd()),
             "build_dir": Option("build", convert=lambda p: absolute(slash(p))),
@@ -896,7 +896,7 @@ class Builder:
         }
         self.rpath = ""
         self.indent = ""
-        for opt in opts:
+        for opt in opts + change_defaults:
             self._merge_option(opt)
         assert self.build_dir.split("/")[-2].startswith("build"), "build directory names must start with `build`"
         self.mkdir(self.build_dir)
