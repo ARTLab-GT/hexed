@@ -1,3 +1,4 @@
+shell {python3 ../make_geom.py}
 n_dim = 2
 row_size = 6
 reference_length = 1.
