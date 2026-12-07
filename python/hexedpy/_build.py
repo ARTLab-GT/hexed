@@ -27,7 +27,7 @@ class Hexed(bu.C_project):
             "n_threads": bu.Option(os.cpu_count(), convert=int, assertions=bu.assert_nonneg),
             "profile": bu.Option(False, convert=bu.as_bool),
             "global_hacks": bu.Option(False, convert=bu.as_bool),
-            "use_xdmf": bu.Option(True, convert=bu.as_bool),
+            "use_xdmf": bu.Option(False, convert=bu.as_bool),
             "use_tecio": bu.Option(False, convert=bu.as_bool),
             "build_tests": bu.Option(True, convert=bu.as_bool),
             "build_docs": bu.Option(False, convert=bu.as_bool),
