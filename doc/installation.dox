@@ -232,7 +232,7 @@ This will slow down the execution.
 
 \subsubsection use_xdmf
 __Expects:__ Boolean \n
-__Default:__ True \n
+__Default:__ False \n
 If true, compile with the XDMF library to enable writing visualization files in XDMF.
 
 \subsubsection use_tecio
@@ -264,6 +264,13 @@ __Default:__ False \n
 If true (and \ref run_tests is true), rather than running the unit tests directly
 it will start a [GDB](https://sourceware.org/gdb/current/onlinedocs/gdb.html/) session
 and load the unit test executable.
+
+\subsubsection mpi_command
+__Expects:__ Any string \n
+__Default:__ `mpirun -np 4` \n
+Command used to launch the unit test executable when \ref compiler is `mpicc`.
+You can use this to control the number of MPI ranks (e.g., `--mpi_command="mpirun -np 1"`) or to pass other MPI options.
+Has no effect when \ref compiler is `gcc` or `clang`.
 
 \subsubsection build_docs
 __Expects:__ Boolean \n
