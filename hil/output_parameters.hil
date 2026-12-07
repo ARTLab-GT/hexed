@@ -96,6 +96,9 @@ has_geometry = false
 {"The number of elements currently in the mesh (including all MPI ranks)"}
 n_elements = 0
 
+{"The Reynolds number per unit length, i.e. \f$ \rho V / \mu \f$."}
+reynolds_per_length = 0.
+
 extremal_bc_is_smooth00 = 0
 extremal_bc_is_smooth01 = 0
 extremal_bc_is_smooth10 = 0
