@@ -190,7 +190,8 @@ Current wall clock time: 47.7184 0:0:0:47
 
 ~~~
 \f$\vdots\f$
-etc.
+
+Etc.
 
 The `iteration` column tells you what iteration you're on (note that it doesn't print output on every iteration)
 and the `normalized_residual` column tells you the \f$ L^2 \f$ norm residual of the Navier-Stokes equations,
@@ -236,12 +237,10 @@ or else the results will not be accurate.
 
 When the simulation is completed, you should see something like:
 ~~~{.unparsed}
-           2100,      8.18880490e-05,  2.52000000e+04,  1.00000000e+00,    3.52859250e-06
 simulation complete
-wall clock time = 52.5361s = 0.875602min = 0.0145934hr
-writing mesh... done
-writing state... done
-writing status... done
+Writing mesh...done
+Writing state... done
+Writing status... done
 visualizing... done
 ~~~
 `simulation complete` tells you that the user-specified termination condition was met (see \ref done).
