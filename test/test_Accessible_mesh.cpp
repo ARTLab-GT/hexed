@@ -153,7 +153,8 @@ TEST_CASE("mesh I/O") {
       REQUIRE(area == Catch::Approx(.8*.8 - hexed::constants::pi*.1*.1/4).margin(1e-5));
       // refine the mesh again and count the number of Cartesian and deformed elements
       // to make sure the recreated mesh behaves the same way
-      mesh.update([](hexed::Element& elem, int){return elem.tree->center()(0) > .5;}, [](hexed::Element&, int){return false;});
+      mesh.update([](hexed::Element& elem, int){return elem.tree->center()(0) > .5;},
+                  [](hexed::Element&, int){return false;});
       mesh.visualize("default", "io_test_refined_orig");
       for (int i_elem = 0; i_elem < elems.size(); ++i_elem) {
         if (elems[i_elem].deformed()) ++correct_n_def_after;
@@ -165,6 +166,7 @@ TEST_CASE("mesh I/O") {
       for (int i = 0; i < 5; ++i) bcs.push_back(std::make_shared<hexed::Copy>());
       hexed::Accessible_mesh mesh(params, "io_test", bcs, hexed::laminar);
       mesh.set_geom(geom);
+      mesh.set_has_surface();
       mesh.visualize("default", "io_test_reconstructed");
       REQUIRE(mesh.root_size() == Catch::Approx(0.8));
       REQUIRE(mesh.categorized_elements(0).size() == 6);
