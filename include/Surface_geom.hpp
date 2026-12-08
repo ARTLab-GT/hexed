@@ -64,7 +64,6 @@ class Surface_geom {
    * \f$ [\text{point0}] + t [\text{point1}] \f$ for all \f$ t \in \mathbb{R} \f$.
    * Returns the (potentially empty) set of \f$ t \f$ values where the line intersects the surface.
    * Only \f$ t \f$ values in the interval `[min_sect, max_sect]` are returned.
-   * \deprecated Newer methods should be based purely on nearest point projections.
    */
   virtual std::vector<double> intersections(Mat<> point0, Mat<> point1, bool high_precision = true,
                                             double min_sect = -huge, double max_sect = huge) = 0;

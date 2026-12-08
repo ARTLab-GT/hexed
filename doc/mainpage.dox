@@ -27,14 +27,13 @@ Specifically, it addresses the following problems with conventional CFD:
 - The results are highly dependent on user inputs,
   as there are usually not sufficient computational resources to obtain a fully grid- and time-converged solution.
   User inexperience or insufficient effort can lead to results that look plausible but in fact are completely incorrect.
-  For this reason, many engineers distrust CFD.
+  For this reason, some engineers distrust CFD.
 
 Hexed (or perhaps "Vexed", as a certain insightful friend suggested it might be more aptly named)
 is a combined mesh generator and solver.
-It couples a highly automated all-hex meshing algorithm for complex 2D and 3D geometry
-with a highly accurate discontinuous Galerkin solver for the laminar, calorically perfect Navier-Stokes equations.
-Currently, it only supports execution on a single CPU.
-Support for turbulent flows, adaptive meshing, and massively parallel execution are planned for future releases.
+It couples a highly automated all-hex meshing algorithm for complex 2D and 3D geometry,
+octree-based AMR,
+and a highly accurate discontinuous Galerkin solver for the calorically perfect Navier-Stokes/RANS equations.
 
 \subsection citing Citing and Usage Guidelines
 Hexed is open source under terms specified in the [license](https://github.com/ARTLab-GT/hexed/blob/v0.1.1/LICENSE.txt).
@@ -42,7 +41,7 @@ This is Version 0, the prototype.
 You are encouraged to study and experiment with it,
 but it is missing some important features and probably riddled with bugs,
 and future versions may include substantial changes to the source code and user interface.
-We hope to release a stable and more feature-complete Version 1 in the next year or two.
+We hope to release a stable, production-ready Version 1 in the future.
 As a personal (non-legally-binding) request,
 if you modify or improve this code, please share your work and credit our original version.
 If you use Hexed in any academic research, please cite one or both of the following publications:
