@@ -38,7 +38,8 @@ class Timing_data:
         axs = axs[1:]
         components = [data for data in self.children if data.n_units]
         times = np.array([data.time for data in components])/self.time
-        plt.pie(times, normalize = False, labels = [data.name for data in components], autopct = "%.1f%%")
+        if np.any(times > 0):
+            plt.pie(times, normalize = False, labels = [data.name for data in components], autopct = "%.1f%%")
         plt.title(f"{self.name}:\n{self.n_units} {self.unit}s in {self.time:.3g} s\nat {self.time/self.n_units:.3g} per {self.unit}")
         for data in components:
             if data.children:

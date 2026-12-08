@@ -474,7 +474,7 @@ This is only relevant when \ref turbulence_model is set to \f$ k\text{-}\omega \
 in which case it controls the boundary condition for \f$ \omega \f$:
 \f$ \omega_w = \frac{4 \times 10^4 \nu_w}{k_s} \f$ .
 If negative, `surface_roughness` will be automatically initialized
-to min(\ref max_roughness_absolute, \ref max_roughness_relative * \ref reference_length).
+to min(\ref max_roughness_absolute, \ref max_roughness_reynolds / \ref reynolds_per_length).
 
 \attention
 If \ref adaptive_roughness is \ref true (the default),
@@ -491,12 +491,12 @@ The default value effectively does not constrain the surface roughness.
 max_roughness_absolute = huge
 
 {"
-Maximum allowable surface roughness height as a fraction of the \ref reference_length "geometry length"
+Maximum allowable surface roughness height expressed as a reynolds number
 when adaptive roughness is used (\ref update_roughness_freq > 0).
 The default value stipulates a very rough surface, but this is unlikely to be a problem,
 as the roughness is usually constrained by \ref max_roughness_plus.
 As long as \ref max_roughness_plus is set to a reasonable value,
-`max_roughness_relative` will generally only be an active constraint when the skin friction vanishes
+`max_roughness_reynolds` will generally only be an active constraint when the skin friction vanishes
 (which is important to avoid singularities at stagnation/separation points when \ref local_roughness = \ref true).
 "}
 max_roughness_reynolds = 1e3
@@ -521,7 +521,7 @@ local_roughness = true
 If \ref true, during the simulation, \ref surface_roughness (aka \f$ k_s \f$) will be adaptively updated
 to be the (approximately) largest possible value that satisfies the criteria
 \f$ k_s^+ = k_s u_\tau/\nu \le \f$ \ref max_roughness_plus
-and \f$ k_s \le \f$ min(\ref max_roughness_absolute, \ref max_roughness_relative * \ref reference_length).
+and \f$ k_s \le \f$ min(\ref max_roughness_absolute, \ref max_roughness_reynolds / \ref reynolds_per_length).
 The former criterion is derived from Wilcox \cite wilcox_k_omega ,
 who recommends that \f$ k_s^+ \f$ be less than 5 for hydraulically smooth surfaces.
 In general, specifying small values for the various roughness constraints

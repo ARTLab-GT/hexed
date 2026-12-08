@@ -3,7 +3,7 @@ import os
 import re
 
 class Hexed(bu.C_project):
-    version = "0.4.0"
+    version = "0.5.0"
     installed_files = {"bin":["hil", "hexecute"], "include":["hexed"], "lib":["hexed"]}
 
     def __init__(self, builder):
@@ -26,7 +26,7 @@ class Hexed(bu.C_project):
             "n_threads": bu.Option(os.cpu_count(), convert=int, assertions=bu.assert_nonneg),
             "profile": bu.Option(False, convert=bu.as_bool),
             "global_hacks": bu.Option(False, convert=bu.as_bool),
-            "use_xdmf": bu.Option(True, convert=bu.as_bool),
+            "use_xdmf": bu.Option(False, convert=bu.as_bool),
             "use_tecio": bu.Option(False, convert=bu.as_bool),
             "build_tests": bu.Option(True, convert=bu.as_bool),
             "build_docs": bu.Option(False, convert=bu.as_bool),
@@ -222,5 +222,5 @@ class Hexed(bu.C_project):
         return self.builder.subproc(args)
 
 if __name__ == "__main__":
-    builder = bu.Builder()
+    builder = bu.Builder(change_defaults=["--compiler=mpicc"])
     builder[Hexed]().do
